@@ -15,6 +15,10 @@ interface Props {
   intro?: string;
   onVerified: (proofId: string) => void;
   onSkip: () => void;
+  /** Overrides the skip button text. */
+  skipLabel?: string;
+  /** Called once when a code could not be sent (delivery/rate-limit/server). */
+  onSendFailed?: (reason: string) => void;
 }
 
 const reasonText: Record<string, string> = {
@@ -27,7 +31,7 @@ const reasonText: Record<string, string> = {
   invalid: "Send a new code. / Envía un código nuevo.",
 };
 
-export function ContactCodeDialog({ open, onOpenChange, context, contactType, contact, intro, onVerified, onSkip }: Props) {
+export function ContactCodeDialog({ open, onOpenChange, context, contactType, contact, intro, onVerified, onSkip, skipLabel, onSendFailed }: Props) {
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,7 +43,7 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
     const r = await sendContactCode(context, contactType, contact);
     setBusy(false);
     if (r.sent === true) setVerificationId(r.verification_id);
-    else { setVerificationId(null); setMessage(reasonText[(r as { reason: string }).reason] ?? reasonText.error); }
+    else { const reason = (r as { reason: string }).reason; setVerificationId(null); setMessage(reasonText[reason] ?? reasonText.error); onSendFailed?.(reason); }
   };
 
   useEffect(() => {
@@ -81,9 +85,10 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
           <Button onClick={verify} disabled={busy || !verificationId || code.length !== 6} className="w-full">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm / Confirmar"}
           </Button>
+          {skipLabel && <p className="text-center text-sm text-muted-foreground">Didn't get the code? / ¿No recibiste el código?</p>}
           <Button variant="outline" onClick={send} disabled={busy} className="w-full">Send a new code / Enviar código nuevo</Button>
           <Button variant="ghost" onClick={() => { onSkip(); onOpenChange(false); }} disabled={busy} className="w-full">
-            I can't get the code / No recibo el código
+            {skipLabel ?? "I can't get the code / No recibo el código"}
           </Button>
         </DialogFooter>
       </DialogContent>

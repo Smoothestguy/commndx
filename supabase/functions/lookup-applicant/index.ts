@@ -53,6 +53,7 @@ serve(async (req) => {
     let query = supabase
       .from("applicants")
       .select("id, first_name, last_name, phone, email, address, city, state, home_zip, photo_url")
+      .is("merged_into_id", null)
       .order("created_at", { ascending: false })
       .limit(1);
 
@@ -74,15 +75,6 @@ serve(async (req) => {
       );
     }
 
-    if (!applicants || applicants.length === 0) {
-      return new Response(
-        JSON.stringify({ found: false }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    const applicant: ApplicantData = applicants[0];
-
     // Profile data only with a valid proof for the looked-up contact; check is read-only (submit consumes it).
     let verified = false;
     if (proof_id) {
@@ -94,6 +86,26 @@ serve(async (req) => {
       });
       verified = !proofErr && ok === true;
     }
+    if (!applicants || applicants.length === 0) {
+      // Personnel-only match (phone proof required): basic contact profile, no previous answers.
+      if (verified && phone && !email) {
+        const { data: ppl } = await supabase.from("personnel")
+          .select("first_name, last_name, email, phone, zip, photo_url")
+          .eq("phone", phone.replace(/\D/g, "").slice(-10)).is("deleted_at", null)
+          .order("created_at", { ascending: false }).limit(1);
+        const p = ppl?.[0];
+        if (p) {
+          return new Response(JSON.stringify({ found: true, applicant: { id: null, first_name: p.first_name, last_name: p.last_name, email: p.email ?? "", phone: p.phone, address: null, city: null, state: null, home_zip: p.zip ?? null, photo_url: p.photo_url ?? null }, previousAnswers: null, previousFields: [], previousSmsConsent: false }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+      }
+      return new Response(
+        JSON.stringify({ found: false }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const applicant: ApplicantData = applicants[0];
+
     if (!verified) {
       return new Response(JSON.stringify({ found: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }

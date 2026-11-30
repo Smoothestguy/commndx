@@ -201,13 +201,16 @@ export default function PublicApplicationForm() {
   const [coreFieldsLocked, setCoreFieldsLocked] = useState(false);
   const [customFieldsLocked, setCustomFieldsLocked] = useState(false);
   const [lockedAnswerIds, setLockedAnswerIds] = useState<Set<string>>(new Set());
-  const { isLookingUp, foundApplicant, clearApplicant } = useApplicantLookup();
+  const { lookupApplicant, isLookingUp, foundApplicant, clearApplicant } = useApplicantLookup();
 
   // Express apply gate
   type ExpressPath = null | "returning" | "new";
   const [expressPath, setExpressPath] = useState<ExpressPath>(null);
-  const [expressContact, setExpressContact] = useState("");
+  const [stepPhone, setStepPhone] = useState("");
   const [expressChecking, setExpressChecking] = useState(false);
+  const [phoneCodeOpen, setPhoneCodeOpen] = useState(false);
+  // Returning via verified phone: email stays editable; the phone proof lets submit update it.
+  const [phoneProofMode, setPhoneProofMode] = useState(false);
   const [positionApplyingFor, setPositionApplyingFor] = useState<string>("");
   const isExpressMode = expressPath === "returning";
 
@@ -602,6 +605,8 @@ export default function PublicApplicationForm() {
 
   // Clear auto-fill and allow editing
   const handleClearAutoFill = useCallback(() => {
+    setPhoneProofMode(false);
+    verificationRef.current = undefined;
     setIsReturningApplicant(false);
     setCoreFieldsLocked(false);
     setCustomFieldsLocked(false);
@@ -628,43 +633,58 @@ export default function PublicApplicationForm() {
     toast.info("You can now enter new information.");
   }, [clearApplicant, form, customFields]);
 
-  // Express apply: check if the contact matches any existing applicant/personnel record.
-  // The RPC returns ONLY a boolean — no stored profile data is fetched or rendered.
-  const handleExpressCheck = useCallback(async () => {
-    const contact = expressContact.trim();
-    if (!contact) {
-      toast.error("Enter your email or phone number");
+  // Phone-first step: check_returning_contact returns ONLY a boolean. Known numbers get a texted code;
+  // profile data is fetched only after verification (lookup-applicant checks the proof without consuming it).
+  const toFullFormWithPhone = useCallback(() => {
+    setPhoneCodeOpen(false);
+    setExpressPath("new");
+  }, []);
+
+  const handlePhoneContinue = useCallback(async () => {
+    const digits = stepPhone.replace(/\D/g, "").slice(-10);
+    if (digits.length !== 10) {
+      toast.error("Enter a 10-digit mobile number / Ingresa un número de 10 dígitos");
       return;
     }
+    form.setValue("phone", digits);
+    logEvent("phone_step_submitted");
     setExpressChecking(true);
     try {
-      const { data, error } = await supabase.rpc("check_returning_contact", { _contact: contact });
+      const { data, error } = await supabase.rpc("check_returning_contact", { _contact: digits });
       if (error) throw error;
       if (data === true) {
-        setExpressPath("returning");
-        // Prefill the matching field so they don't have to retype it.
-        const isEmail = contact.includes("@");
-        if (isEmail) {
-          form.setValue("email", contact.toLowerCase());
-        } else {
-          const digits = contact.replace(/\D/g, "").slice(-10);
-          if (digits.length === 10) form.setValue("phone", digits);
-        }
-        toast.success("Welcome back — we already have your file on record.");
+        logEvent("phone_returning_found");
+        setPhoneCodeOpen(true);
       } else {
         setExpressPath("new");
-        toast.info("No prior record found — please fill out the full application.");
       }
     } catch (err: any) {
-      console.error("[Express] check_returning_contact failed:", err);
       logEvent("express_check_error", { message: err?.message || String(err) });
-      toast.error("Couldn't check your record right now. Continuing with full application.");
       setExpressPath("new");
-
     } finally {
       setExpressChecking(false);
     }
-  }, [expressContact, form, logEvent]);
+  }, [stepPhone, form, logEvent]);
+
+  const handlePhoneVerified = useCallback(async (proof_id: string) => {
+    logEvent("phone_code_verified");
+    verificationRef.current = { proof_id };
+    const digits = form.getValues("phone");
+    const result = await lookupApplicant(undefined, digits, proof_id);
+    if (result?.applicant) {
+      handleAutoFill(result);
+      form.setValue("phone", digits);
+      setPhoneProofMode(true);
+      setExpressPath("returning");
+    } else {
+      setExpressPath("new");
+    }
+  }, [form, lookupApplicant, handleAutoFill, logEvent]);
+
+  const maskedStepPhone = (() => {
+    const d = (form.getValues("phone") || "").replace(/\D/g, "");
+    return `(XXX) XXX-${d.slice(-4)}`;
+  })();
 
   // ---------------------------------------------------------------------------
   // Social prefill (Google / Facebook). Prefill ONLY — no auth account is
@@ -1467,6 +1487,20 @@ export default function PublicApplicationForm() {
           onSkip={() => { verificationRef.current = { skip: true }; logEvent("verification_skipped"); void form.handleSubmit(onSubmit)(); }}
         />
       )}
+      {phoneCodeOpen && posting && (
+        <ContactCodeDialog
+          open={phoneCodeOpen}
+          onOpenChange={(o) => { if (!o) setPhoneCodeOpen(false); }}
+          context={{ kind: "apply", posting_id: posting.id, posting_token: token, agency_token: searchParams.get("agency") || undefined }}
+          contactType="phone"
+          contact={form.getValues("phone")}
+          intro={`Welcome back! We texted a code to ${maskedStepPhone}. / ¡Bienvenido de nuevo! Te enviamos un código al ${maskedStepPhone}.`}
+          skipLabel="Continue without code / Continuar sin código"
+          onVerified={(proof_id) => { void handlePhoneVerified(proof_id); }}
+          onSkip={() => { logEvent("phone_code_skipped"); toFullFormWithPhone(); }}
+          onSendFailed={(reason) => { logEvent("verification_send_failed", { stage: "phone_step", message: reason }); toast.info("We couldn't text a code — please continue with the form. / No pudimos enviar el código — continúa con la solicitud."); toFullFormWithPhone(); }}
+        />
+      )}
       <SEO 
         title={`Apply - ${taskOrder.title}`}
         description={taskOrder.job_description?.slice(0, 160) || "Submit your job application"}
@@ -1567,11 +1601,7 @@ export default function PublicApplicationForm() {
           </CardContent>
         </Card>
 
-        {/* Social prefill (hidden entirely unless a provider is enabled) */}
-        <SocialPrefillButtons onProfile={handleSocialProfile} />
-
-
-        {/* Express Apply gate */}
+        {/* Phone-first step */}
         {expressPath === null && (
           <Card
             className={cn(theme.backgroundImage && "backdrop-blur-sm")}
@@ -1580,47 +1610,20 @@ export default function PublicApplicationForm() {
             } : undefined}
           >
             <CardHeader>
-              <CardTitle className="text-lg">Have you worked with Fairfield before or applied previously?</CardTitle>
-              <CardDescription>
-                If yes, we can skip the long form — just enter your email or phone.
-              </CardDescription>
+              <CardTitle className="text-lg">Enter your mobile number / Ingresa tu número de celular</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <Input
-                placeholder="Email or phone number"
-                value={expressContact}
-                onChange={(e) => setExpressContact(e.target.value)}
-                inputMode="email"
-                autoComplete="off"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") { e.preventDefault(); handleExpressCheck(); }
-                }}
-              />
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Button
-                  type="button"
-                  onClick={handleExpressCheck}
-                  disabled={expressChecking || !expressContact.trim()}
-                  className="flex-1"
-                >
-                  {expressChecking ? (
-                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Checking...</>
-                  ) : (
-                    <>Yes — check my record</>
-                  )}
+            <CardContent className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); void handlePhoneContinue(); }} className="space-y-3">
+                <FormattedPhoneInput label="Mobile / Celular" value={stepPhone} onChange={setStepPhone} showIcon />
+                <Button type="submit" size="lg" className="w-full h-12 text-base" disabled={expressChecking || stepPhone.replace(/\D/g, "").length < 10}>
+                  {expressChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : "Continue / Continuar"}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setExpressPath("new")}
-                  className="flex-1"
-                >
-                  I'm new — start full application
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Your record is never shown here — we only confirm whether we can shorten the form.
-              </p>
+              </form>
+              <button type="button" className="block w-full text-center text-sm text-muted-foreground underline underline-offset-2" onClick={() => setExpressPath("new")}>
+                Start a new application / Empezar nueva solicitud
+              </button>
+              {/* Social prefill (hidden entirely unless a provider is enabled) */}
+              <SocialPrefillButtons onProfile={handleSocialProfile} />
             </CardContent>
           </Card>
         )}
@@ -1816,15 +1819,15 @@ export default function PublicApplicationForm() {
                                 placeholder="john@example.com" 
                                 className={cn(
                                   "pl-12 rounded-l-none",
-                                  coreFieldsLocked && "bg-muted cursor-not-allowed opacity-70"
+                                  coreFieldsLocked && !phoneProofMode && "bg-muted cursor-not-allowed opacity-70"
                                 )}
                                 {...field}
-                                readOnly={coreFieldsLocked}
+                                readOnly={coreFieldsLocked && !phoneProofMode}
                                 onBlur={() => field.onBlur()}
                               />
                             </div>
                           </FormControl>
-                          {!coreFieldsLocked && (() => {
+                          {(!coreFieldsLocked || phoneProofMode) && (() => {
                             const fix = suggestEmailFix(field.value || "");
                             return fix ? (
                               <button
