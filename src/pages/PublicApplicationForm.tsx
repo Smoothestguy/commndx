@@ -47,6 +47,7 @@ import { PublicJobFactsPanel } from "@/components/staffing/PublicJobFactsPanel";
 import { SocialPrefillButtons, SocialProfile } from "@/components/staffing/SocialPrefillButtons";
 import { CertificationsFormSection, saveCertifications, type CertEntry } from "@/components/staffing/CertificationsFormSection";
 import { ContactCodeDialog } from "@/components/verification/ContactCodeDialog";
+import { clearStoredDevice, readStoredDevice, writeStoredDevice, type StoredDevice } from "@/lib/applyDevice";
 import { VerificationRequiredError } from "@/integrations/supabase/hooks/useStaffingApplications";
 import { CONNECTION_SAVED_MESSAGE, isSubmitNetworkError, readApplicationDraft } from '@/lib/applicationSubmit';
 
@@ -170,6 +171,8 @@ export default function PublicApplicationForm() {
   const [searchParams] = useSearchParams();
   // Workforce invite deep link: /apply/<public_token>?inv=<invite_token>
   const inviteToken = searchParams.get("inv");
+  // Personal one-time link from texting JOBS: /apply/<public_token>?t=<token>
+  const linkToken = inviteToken ? null : searchParams.get("t");
   const [submitted, setSubmitted] = useState(false);
   const [customFields, setCustomFields] = useState<FormFieldType[]>([]);
   const [customLayout, setCustomLayout] = useState<FormRow[]>([]);
@@ -211,6 +214,10 @@ export default function PublicApplicationForm() {
   const [phoneCodeOpen, setPhoneCodeOpen] = useState(false);
   // Returning via verified phone: email stays editable; the phone proof lets submit update it.
   const [phoneProofMode, setPhoneProofMode] = useState(false);
+  // Remembered device ("Apply as Juan G.?"); token issued only after a trusted submission.
+  const [deviceInfo, setDeviceInfo] = useState<StoredDevice | null>(() => readStoredDevice());
+  const [deviceBusy, setDeviceBusy] = useState(false);
+  const [linkState, setLinkState] = useState<"idle" | "redeeming" | "invalid">(linkToken ? "redeeming" : "idle");
   const [positionApplyingFor, setPositionApplyingFor] = useState<string>("");
   const isExpressMode = expressPath === "returning";
 
@@ -666,8 +673,8 @@ export default function PublicApplicationForm() {
     }
   }, [stepPhone, form, logEvent]);
 
-  const handlePhoneVerified = useCallback(async (proof_id: string) => {
-    logEvent("phone_code_verified");
+  // Shared by code verification, remembered device and texted links: all end with a fresh phone proof.
+  const applyPhoneProof = useCallback(async (proof_id: string) => {
     verificationRef.current = { proof_id };
     const digits = form.getValues("phone");
     const result = await lookupApplicant(undefined, digits, proof_id);
@@ -679,7 +686,71 @@ export default function PublicApplicationForm() {
     } else {
       setExpressPath("new");
     }
-  }, [form, lookupApplicant, handleAutoFill, logEvent]);
+  }, [form, lookupApplicant, handleAutoFill]);
+
+  const handlePhoneVerified = useCallback(async (proof_id: string) => {
+    logEvent("phone_code_verified");
+    await applyPhoneProof(proof_id);
+  }, [applyPhoneProof, logEvent]);
+
+  const showDeviceOffer = !!deviceInfo && !inviteToken && !linkToken && !savedDraft && expressPath === null;
+  const deviceOfferLogged = useRef(false);
+  useEffect(() => {
+    if (!showDeviceOffer || !posting?.id || deviceOfferLogged.current) return;
+    deviceOfferLogged.current = true;
+    logEvent("device_offer_shown");
+  }, [showDeviceOffer, posting?.id, logEvent]);
+
+  const forgetDevice = useCallback(() => { clearStoredDevice(); setDeviceInfo(null); }, []);
+
+  const handleDeviceApply = useCallback(async () => {
+    if (!deviceInfo || !token) return;
+    setDeviceBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("redeem-apply-device", { body: { token: deviceInfo.token, posting_token: token } });
+      if (error || !data?.valid || !data?.proof_id || !data?.phone) {
+        logEvent("device_invalid", { message: error?.message });
+        forgetDevice();
+        return;
+      }
+      logEvent("device_apply");
+      form.setValue("phone", data.phone);
+      setStepPhone(data.phone);
+      await applyPhoneProof(data.proof_id);
+    } finally {
+      setDeviceBusy(false);
+    }
+  }, [deviceInfo, token, form, applyPhoneProof, logEvent, forgetDevice]);
+
+  const handleDeviceNotMe = useCallback(() => { logEvent("device_not_me"); forgetDevice(); }, [logEvent, forgetDevice]);
+
+  // ?t= texted link: redeem once, then known numbers go to Express, others to the full form with phone prefilled.
+  const linkStarted = useRef(false);
+  useEffect(() => {
+    if (!linkToken || !token || !posting?.id || linkStarted.current) return;
+    if (savedDraft) { setLinkState("idle"); return; }
+    linkStarted.current = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke("redeem-apply-link", { body: { token: linkToken, posting_token: token } });
+        if (error || !data?.valid || !data?.proof_id || !data?.phone) {
+          logEvent("sms_link_invalid", { message: error?.message });
+          setLinkState("invalid");
+          return;
+        }
+        logEvent("sms_link_redeemed");
+        form.setValue("phone", data.phone);
+        setStepPhone(data.phone);
+        const { data: known, error: kErr } = await supabase.rpc("check_returning_contact", { _contact: data.phone });
+        if (!kErr && known === true) await applyPhoneProof(data.proof_id);
+        else setExpressPath("new");
+        setLinkState("idle");
+      } catch (err: any) {
+        logEvent("sms_link_invalid", { message: err?.message || String(err) });
+        setLinkState("invalid");
+      }
+    })();
+  }, [linkToken, token, posting?.id, savedDraft, form, applyPhoneProof, logEvent]);
 
   const maskedStepPhone = (() => {
     const d = (form.getValues("phone") || "").replace(/\D/g, "");
@@ -993,6 +1064,10 @@ export default function PublicApplicationForm() {
         verification: verificationRef.current,
       });
       verificationRef.current = undefined;
+      if ((submitResult as any)?.device_token) {
+        const r = submitResult as any;
+        writeStoredDevice({ token: r.device_token, label: r.device_label || data.first_name });
+      }
       {
         const r = submitResult as any;
         const appId = r?.application?.id ?? r?.id ?? null;
@@ -1601,8 +1676,36 @@ export default function PublicApplicationForm() {
           </CardContent>
         </Card>
 
+        {/* Remembered device */}
+        {showDeviceOffer && linkState !== "redeeming" && (
+          <Card
+            className={cn(theme.backgroundImage && "backdrop-blur-sm")}
+            style={theme.backgroundImage ? {
+              backgroundColor: `hsl(var(--background) / ${(theme.cardOpacity ?? 90) / 100})`
+            } : undefined}
+          >
+            <CardHeader>
+              <CardTitle className="text-lg">Apply as {deviceInfo!.label}? / ¿Aplicar como {deviceInfo!.label}?</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Button type="button" size="lg" className="w-full h-12 text-base" disabled={deviceBusy} onClick={() => { void handleDeviceApply(); }}>
+                {deviceBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Apply / Aplicar"}
+              </Button>
+              <button type="button" className="block w-full text-center text-sm text-muted-foreground underline underline-offset-2" disabled={deviceBusy} onClick={handleDeviceNotMe}>
+                Not me / No soy yo
+              </button>
+            </CardContent>
+          </Card>
+        )}
+
+        {expressPath === null && linkState === "redeeming" && (
+          <div className="flex items-center justify-center gap-2 py-6 text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" /> Opening your link… / Abriendo tu enlace…
+          </div>
+        )}
+
         {/* Phone-first step */}
-        {expressPath === null && (
+        {expressPath === null && !showDeviceOffer && linkState !== "redeeming" && (
           <Card
             className={cn(theme.backgroundImage && "backdrop-blur-sm")}
             style={theme.backgroundImage ? {
@@ -1613,6 +1716,9 @@ export default function PublicApplicationForm() {
               <CardTitle className="text-lg">Enter your mobile number / Ingresa tu número de celular</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {linkState === "invalid" && (
+                <p className="text-sm text-muted-foreground">That link expired or was already used — enter your number below. / Ese enlace venció o ya se usó — ingresa tu número abajo.</p>
+              )}
               <form onSubmit={(e) => { e.preventDefault(); void handlePhoneContinue(); }} className="space-y-3">
                 <FormattedPhoneInput label="Mobile / Celular" value={stepPhone} onChange={setStepPhone} showIcon />
                 <Button type="submit" size="lg" className="w-full h-12 text-base" disabled={expressChecking || stepPhone.replace(/\D/g, "").length < 10}>

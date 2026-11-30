@@ -722,6 +722,13 @@
       "when": 1796071125080,
       "tag": "0102_apply_phone_dedupe_and_proof_check",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796071967877,
+      "tag": "0103_apply_device_and_link_tokens",
+      "breakpoints": true
     }
   ]
 }

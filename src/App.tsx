@@ -3,6 +3,7 @@ import { RouteSkeleton } from "@/components/layout/RouteSkeleton";
 
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
+import { HireMatchPrompt } from "@/components/staffing/HireMatchPrompt";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -224,6 +225,7 @@ const App = () => {
         <TooltipProvider>
           <Toaster />
           <Sonner />
+          <HireMatchPrompt />
           <SheetReopenDialog />
           <Router>
             <AuthProvider>

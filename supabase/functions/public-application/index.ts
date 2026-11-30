@@ -2,6 +2,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
 import { mayAttributeAgency } from '../_shared/agencyRules.ts';
+import { DEVICE_TTL_DAYS, normPhone, randomToken, sha256Hex } from '../_shared/applyShortcuts.ts';
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('submit'), agency_token: z.string().uuid().optional(), posting_token: z.string().min(16).max(200).optional(), posting_id: z.string().uuid(), applicant: z.object({ first_name: z.string().trim().min(1).max(100), last_name: z.string().trim().min(1).max(100), email: z.string().trim().toLowerCase().email().max(255), phone: z.string().max(40), address: z.string().max(500).optional(), city: z.string().max(100).optional(), state: z.string().max(100).optional(), home_zip: z.string().max(20).optional(), photo_url: z.string().max(2000).optional() }), answers: z.record(z.unknown()), geo: z.object({ lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable(), accuracy: z.number().min(0).nullable(), source: z.enum(['device','ip_fallback']).nullable(), capturedAt: z.string().nullable(), error: z.string().nullable() }).optional(), clientSubmittedAt: z.string().datetime().optional(), userAgent: z.string().max(1000).optional(), smsConsent: z.boolean().optional(), smsConsentPhone: z.string().max(40).optional(), smsConsentTextVersion: z.string().max(100).optional(), verification: z.object({ proof_id: z.string().uuid().optional(), skip: z.boolean().optional() }).optional() }),
   z.object({ action: z.literal('quick'), agency_token: z.string().uuid(), token: z.string().min(1).max(200), phone: z.string().max(40).nullable(), email: z.string().trim().toLowerCase().email().max(255).nullable() }),
@@ -29,6 +30,27 @@ Deno.serve(async req => {
     const { data: posting, error: pe } = await postingQuery.maybeSingle();if(pe)throw pe;if(!posting)return json({error:'Posting unavailable'},403);
     const {data:receipt,error}=await db.rpc('submit_public_application',{p_posting:posting.id,p_applicant:{...v.applicant,email:v.applicant.email.trim().toLowerCase()},p_submission:v,p_vendor:vendor?.id??null});
     if(error)throw error;
+    if(receipt?.id){ try { const device=await mintDevice(db,receipt,v.verification); if(device)return json({...receipt,...device}); } catch(e){ console.error('Device token mint skipped',(e as {code?:string})?.code); } }
     return json(receipt);
   } catch (error) { console.error('Application submit failed', {code:(error as {code?:string})?.code}); return json({ error: 'Application could not be submitted' }, 500); }
 });
+
+// Remember a device only when identity is trustworthy: a brand-new applicant, or a verified proof for this
+// applicant's own phone/email used in this session. The skip/unverified path never mints. Raw token returned once.
+// deno-lint-ignore no-explicit-any
+async function mintDevice(db:any,receipt:{id:string;agency_retained?:boolean},verification?:{proof_id?:string;skip?:boolean}){
+  if(verification?.skip)return null;
+  const app=await db.from('applications').select('applicant_id').eq('id',receipt.id).single();if(app.error)throw app.error;
+  const a=await db.from('applicants').select('id,first_name,last_name,email,phone,merged_into_id').eq('id',app.data.applicant_id).single();if(a.error)throw a.error;
+  const phone=normPhone(a.data.phone);if(!phone||a.data.merged_into_id)return null;
+  let trusted=receipt.agency_retained===false;
+  if(!trusted&&verification?.proof_id){
+    const p=await db.from('contact_verification_codes').select('contact_type,contact,verified_at').eq('id',verification.proof_id).eq('purpose','apply').maybeSingle();if(p.error)throw p.error;
+    const fresh=p.data?.verified_at&&Date.now()-new Date(p.data.verified_at).getTime()<30*60_000;
+    trusted=!!fresh&&(p.data.contact_type==='phone'?p.data.contact===phone:p.data.contact===String(a.data.email??'').trim().toLowerCase());
+  }
+  if(!trusted)return null;
+  const raw=randomToken(32);
+  const ins=await db.from('applicant_device_tokens').insert({applicant_id:a.data.id,token_hash:await sha256Hex(raw),expires_at:new Date(Date.now()+DEVICE_TTL_DAYS*86400_000).toISOString()});if(ins.error)throw ins.error;
+  return {device_token:raw,device_label:`${String(a.data.first_name??'').trim()} ${String(a.data.last_name??'').trim().charAt(0).toUpperCase()}.`.trim()};
+}

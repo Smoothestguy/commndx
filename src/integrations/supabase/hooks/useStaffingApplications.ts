@@ -1,7 +1,8 @@
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { parseDuplicateError } from "@/lib/contactMatches";
+import { createPersonnelOverride, findContactMatches, logCreateAnyway, parseDuplicateError } from "@/lib/contactMatches";
+import { askHireMatch, HireCancelledError, hireMatchesFrom } from "@/lib/hireMatch";
 import { retryApplicationSubmit } from '@/lib/applicationSubmit';
 import { readPersonnelHistories } from '@/lib/personnelHistoryReader';
 import { personnelDeleteBlocked, personnelHistorySummary } from '@/lib/personnelHistory';
@@ -561,7 +562,7 @@ export const useSubmitApplication = () => {
       if (!data?.id) throw new Error(data?.error || "Application could not be submitted");
       return data;
       });
-      const application = data as { id: string; intake_token: string };
+      const application = data as { id: string; intake_token: string; device_token?: string; device_label?: string };
 
       // Send SMS confirmation if consent was given
       if (data.created && smsConsent && smsConsentPhone) {
@@ -622,6 +623,8 @@ export const useApproveApplicationWithType = () => {
       }
 
       const applicant = application.applicants as Applicant;
+      // Ask about matching personnel before any write, so Cancel leaves the application untouched.
+      const hireDecision = recordType === "personnel" || recordType === "personnel_vendor" ? await resolveHireDecision(applicant) : null;
 
       // Update application status
       const { error: appUpdateError } = await supabase
@@ -645,50 +648,14 @@ export const useApproveApplicationWithType = () => {
 
       // Create records based on record type
       if (recordType === "personnel" || recordType === "personnel_vendor") {
-        // Check if personnel already exists with same email
-        const { data: existingPersonnel } = await supabase
-          .from("personnel")
-          .select("id")
-          .eq("email", applicant.email)
-          .maybeSingle();
-
-      if (existingPersonnel) {
-          // Update existing personnel with applicant_id if not set
-          await supabase
-            .from("personnel")
-            .update({ applicant_id: applicant.id, ...(applicant.vendor_id ? { vendor_id: applicant.vendor_id } : {}) } as any)
-            .eq("id", existingPersonnel.id);
-          createdPersonnel = { ...existingPersonnel, _linkedExisting: true };
-        } else {
-          // Create personnel record
-          const { data: personnel, error: personnelError } = await supabase
-            .from("personnel")
-            .insert({
-              first_name: applicant.first_name,
-              last_name: applicant.last_name,
-              email: applicant.email,
-              phone: applicant.phone,
-              applicant_id: applicant.id,
-              vendor_id: applicant.vendor_id || null,
-              status: 'active' as const,
-            } as any)
-            .select()
-            .single();
-
-          const dupMatch = parseDuplicateError(personnelError);
-          if (dupMatch) {
-            await supabase.from("personnel").update({ applicant_id: applicant.id } as any).eq("id", dupMatch.entity_id).is("applicant_id", null);
-            createdPersonnel = { id: dupMatch.entity_id, _linkedExisting: true } as any;
-            toast.info(`Linked to existing ${dupMatch.ref_number ?? ""} ${dupMatch.full_name}`.trim());
-          } else {
-          if (personnelError) throw personnelError;
-          createdPersonnel = personnel;
-
+        const hired = await hirePersonnel(applicant, hireDecision!);
+        createdPersonnel = hired.personnel;
+        if (!hired.linked) {
           // Send onboarding email
           try {
             await supabase.functions.invoke("send-personnel-onboarding-email", {
               body: {
-                personnelId: personnel.id,
+                personnelId: hired.personnel.id,
                 email: applicant.email,
                 firstName: applicant.first_name,
                 lastName: applicant.last_name,
@@ -696,7 +663,6 @@ export const useApproveApplicationWithType = () => {
             });
           } catch (emailErr) {
             console.error("[Approve] Error sending onboarding email:", emailErr);
-          }
           }
         }
       }
@@ -730,7 +696,7 @@ export const useApproveApplicationWithType = () => {
           createdVendor = vendor;
 
           // Link personnel to vendor if both were created
-          if (createdPersonnel && createdVendor && !applicant.vendor_id) {
+          if (createdPersonnel && createdVendor && !applicant.vendor_id && !createdPersonnel._linkedExisting) {
             await supabase
               .from("personnel")
               .update({ vendor_id: createdVendor.id } as any)
@@ -768,7 +734,7 @@ export const useApproveApplicationWithType = () => {
       }
 
       // For personnel-only type, always create a linked vendor for QuickBooks sync
-      if (recordType === 'personnel' && createdPersonnel && !createdVendor && !applicant.vendor_id) {
+      if (recordType === 'personnel' && createdPersonnel && !createdPersonnel._linkedExisting && !createdVendor && !applicant.vendor_id) {
         console.log('[Approve] Personnel-only type, creating linked vendor for QB sync');
         const { data: existingVendorByEmail } = await supabase
           .from("vendors")
@@ -876,38 +842,7 @@ export const useApproveApplication = () => {
 
       const applicant = application.applicants as Applicant;
 
-      // Check if personnel already exists with same email (prevent duplicates)
-      const { data: existingPersonnel } = await supabase
-        .from("personnel")
-        .select("id")
-        .eq("email", applicant.email)
-        .maybeSingle();
-
-      if (existingPersonnel) {
-        // Personnel already exists - just update application status and link
-        const { error: appUpdateError } = await supabase
-          .from("applications")
-          .update({ status: 'approved', notes })
-          .eq("id", applicationId);
-
-        if (appUpdateError) throw appUpdateError;
-
-        // Update applicant status
-        const { error: applicantUpdateError } = await supabase
-          .from("applicants")
-          .update({ status: 'approved' })
-          .eq("id", application.applicant_id);
-
-        if (applicantUpdateError) throw applicantUpdateError;
-
-        // Update existing personnel with applicant_id if not set
-        await supabase
-          .from("personnel")
-          .update({ applicant_id: applicant.id, ...(applicant.vendor_id ? { vendor_id: applicant.vendor_id } : {}) } as any)
-          .eq("id", existingPersonnel.id);
-
-        return existingPersonnel;
-      }
+      const hireDecision = await resolveHireDecision(applicant);
 
       // Update application status
       const { error: appUpdateError } = await supabase
@@ -925,28 +860,9 @@ export const useApproveApplication = () => {
 
       if (applicantUpdateError) throw applicantUpdateError;
 
-      // Create personnel record (only if none exists with this email)
-      const { data: personnel, error: personnelError } = await supabase
-        .from("personnel")
-        .insert({
-          first_name: applicant.first_name,
-          last_name: applicant.last_name,
-          email: applicant.email,
-          phone: applicant.phone,
-          applicant_id: applicant.id,
-          vendor_id: applicant.vendor_id || null,
-          status: 'active' as const,
-        } as any)
-        .select()
-        .single();
-
-      const dupMatch = parseDuplicateError(personnelError);
-      if (dupMatch) {
-        // Database duplicate guard matched an existing person: attach instead of creating.
-        await supabase.from("personnel").update({ applicant_id: applicant.id } as any).eq("id", dupMatch.entity_id).is("applicant_id", null);
-        return { id: dupMatch.entity_id, _linkedExisting: true } as any;
-      }
-      if (personnelError) throw personnelError;
+      const hired = await hirePersonnel(applicant, hireDecision);
+      if (hired.linked) return hired.personnel;
+      const personnel = hired.personnel;
 
       // Send onboarding email
       try {
@@ -1344,3 +1260,58 @@ export const useApplicationByPersonnelId = (personnelId: string | undefined) => 
     enabled: !!personnelId,
   });
 };
+
+
+// ============ HIRE MATCHING ============
+type HireDecisionResolved = { action: "link"; personnelId: string } | { action: "create"; reason?: string };
+
+/** Same normalized phone/email on existing personnel → manager chooses Link (default) or Create new anyway. */
+async function resolveHireDecision(applicant: Applicant): Promise<HireDecisionResolved> {
+  const matches = hireMatchesFrom(await findContactMatches({ first_name: applicant.first_name, last_name: applicant.last_name, email: applicant.email, phone: applicant.phone }));
+  if (!matches.length) return { action: "create" };
+  const decision = await askHireMatch(`${applicant.first_name} ${applicant.last_name}`.trim(), matches);
+  if (!decision) throw new HireCancelledError();
+  return decision;
+}
+
+/** Link sets only an empty applicant_id; nothing else on the existing worker changes. */
+async function hirePersonnel(applicant: Applicant, decision: HireDecisionResolved): Promise<{ personnel: any; linked: boolean }> {
+  if (decision.action === "link") {
+    const { error } = await supabase.from("personnel").update({ applicant_id: applicant.id } as any).eq("id", decision.personnelId).is("applicant_id", null);
+    if (error) throw error;
+    return { personnel: { id: decision.personnelId, _linkedExisting: true }, linked: true };
+  }
+  const payload = {
+    first_name: applicant.first_name,
+    last_name: applicant.last_name,
+    email: applicant.email,
+    phone: applicant.phone,
+    applicant_id: applicant.id,
+    vendor_id: applicant.vendor_id || null,
+    status: 'active' as const,
+  };
+  const { data: personnel, error } = await supabase.from("personnel").insert(payload as any).select().single();
+  const dup = parseDuplicateError(error);
+  if (dup && decision.reason) {
+    // Explicit "Create new anyway": admin-only override with an audited reason.
+    try {
+      const id = await createPersonnelOverride(payload, decision.reason);
+      const { data, error: readErr } = await supabase.from("personnel").select().eq("id", id).single();
+      if (readErr) throw readErr;
+      await logCreateAnyway("hire", payload, [dup], decision.reason, id);
+      return { personnel: data, linked: false };
+    } catch (e: any) {
+      if (e?.code === "42501" || /not authorized|admin/i.test(String(e?.message ?? ""))) throw new Error("Only an admin can create a duplicate worker. Choose Link to this worker instead.");
+      throw e;
+    }
+  }
+  if (dup) {
+    // Race with a match created after the check: attach instead of failing with a raw error.
+    await supabase.from("personnel").update({ applicant_id: applicant.id } as any).eq("id", dup.entity_id).is("applicant_id", null);
+    toast.info(`Linked to existing ${dup.ref_number ?? ""} ${dup.full_name}`.trim());
+    return { personnel: { id: dup.entity_id, _linkedExisting: true }, linked: true };
+  }
+  if (error) throw error;
+  if (decision.reason) await logCreateAnyway("hire", payload, [], decision.reason, personnel.id);
+  return { personnel, linked: false };
+}

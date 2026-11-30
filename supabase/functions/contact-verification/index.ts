@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
       if (!contact) return json({ error: 'Invalid contact' }, 400);
       if (!(await contextValid(db, v.context))) return json({ error: 'Link unavailable' }, 403);
       const since = new Date(Date.now() - 3600_000).toISOString();
-      const recent = await db.from('contact_verification_codes').select('id', { count: 'exact', head: true }).eq('contact_type', v.contact_type).eq('contact', contact).gte('created_at', since);
+      const recent = await db.from('contact_verification_codes').select('id', { count: 'exact', head: true }).eq('contact_type', v.contact_type).eq('contact', contact).not('send_status', 'in', '(device,sms_link)').gte('created_at', since);
       if (recent.error) throw recent.error;
       if ((recent.count ?? 0) >= MAX_SENDS_PER_HOUR) return json({ sent: false, reason: 'rate_limited' });
       if (v.contact_type === 'phone') {

@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildMetadata, previewFor, storeMedia, type MediaItem } from "../_shared/smsMedia.ts";
+import { decideJobsReply, isJobsKeyword, LINK_TTL_HOURS, MAX_JOBS_IN_REPLY, randomToken, safeEqual, sha256Hex, twilioSignature, twiml } from "../_shared/applyShortcuts.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,6 +24,7 @@ Deno.serve(async (req: Request) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  let jobsReply: string | null = null;
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -46,12 +48,22 @@ Deno.serve(async (req: Request) => {
     if (!from || (!body && numMedia === 0)) {
       console.error("Missing required fields: From or Body");
       return new Response(
-        '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+        twiml(jobsReply),
         { headers: { ...corsHeaders, "Content-Type": "application/xml" } }
       );
     }
 
     const phoneDigits = getPhoneDigits(from);
+
+    // JOBS keyword: exact match only, signed Twilio requests only (the reply carries personal links).
+    // The message itself still flows through normal conversation logging below.
+    if (isJobsKeyword(body)) {
+      try {
+        jobsReply = await buildJobsReply(req, formData, supabase, phoneDigits, body);
+      } catch (e) {
+        console.error("JOBS reply failed", (e as Error).message);
+      }
+    }
     console.log(`Looking for phone digits: ${phoneDigits}`);
 
     // Find ALL personnel with this phone number
@@ -112,7 +124,7 @@ Deno.serve(async (req: Request) => {
     if (possibleSenders.length === 0) {
       console.warn(`Unknown sender phone: ${phoneDigits}. Message not stored.`);
       return new Response(
-        '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+        twiml(jobsReply),
         { headers: { ...corsHeaders, "Content-Type": "application/xml" } }
       );
     }
@@ -198,7 +210,7 @@ Deno.serve(async (req: Request) => {
       if (!primaryUser) {
         console.error("No user found to create conversation");
         return new Response(
-          '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+          twiml(jobsReply),
           { headers: { ...corsHeaders, "Content-Type": "application/xml" } }
         );
       }
@@ -220,7 +232,7 @@ Deno.serve(async (req: Request) => {
       if (convError || !newConversation) {
         console.error("Error creating conversation:", convError);
         return new Response(
-          '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+          twiml(jobsReply),
           { headers: { ...corsHeaders, "Content-Type": "application/xml" } }
         );
       }
@@ -290,15 +302,53 @@ Deno.serve(async (req: Request) => {
 
     // Return empty TwiML response (no auto-reply)
     return new Response(
-      '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+      twiml(jobsReply),
       { headers: { ...corsHeaders, "Content-Type": "application/xml" } }
     );
   } catch (error) {
     console.error("Twilio webhook error:", error);
     
     return new Response(
-      '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+      twiml(jobsReply),
       { headers: { ...corsHeaders, "Content-Type": "application/xml" } }
     );
   }
 });
+
+
+// deno-lint-ignore no-explicit-any
+async function buildJobsReply(req: Request, formData: FormData, supabase: any, phone: string, body: string): Promise<string | null> {
+  const authToken = Deno.env.get("TWILIO_AUTH_TOKEN");
+  const given = req.headers.get("x-twilio-signature") || "";
+  if (!authToken || !given || phone.length !== 10) { console.warn("JOBS: unsigned or invalid request ignored"); return null; }
+  const params: Record<string, string> = {};
+  formData.forEach((v, k) => { if (typeof v === "string") params[k] = v; });
+  const u = new URL(req.url);
+  const candidates = [`${Deno.env.get("SUPABASE_URL")}/functions/v1/twilio-webhook${u.search}`, `https://${u.host}${u.pathname}${u.search}`];
+  let ok = false;
+  for (const url of candidates) if (safeEqual(await twilioSignature(authToken, url, params), given)) { ok = true; break; }
+  if (!ok) { console.warn("JOBS: Twilio signature mismatch; no reply"); return null; }
+
+  const { data: opted, error: optErr } = await supabase.from("applicants").select("id, phone").eq("sms_opted_out", true).ilike("phone", `%${phone.slice(-4)}`);
+  if (optErr) throw optErr; // fail closed: no reply when opt-out status is unknown
+  const optedOut = (opted || []).some((a: { phone: string | null }) => getPhoneDigits(a.phone || "") === phone);
+  if (optedOut) return decideJobsReply({ body, optedOut: true, links: [] }).reply;
+
+  const { data: postings, error } = await supabase.from("job_postings")
+    .select("id, public_token, created_at, project_task_orders(title)")
+    .eq("is_open", true).not("public_token", "is", null)
+    .order("created_at", { ascending: false }).limit(MAX_JOBS_IN_REPLY);
+  if (error) throw error;
+  const site = (Deno.env.get("SITE_URL") || "https://fairfieldrg.com").replace(/\/$/, "");
+  const links: { title: string; url: string }[] = [];
+  for (const p of postings || []) {
+    const raw = randomToken(16);
+    const ins = await supabase.from("apply_link_tokens").insert({
+      token_hash: await sha256Hex(raw), phone, job_posting_id: p.id,
+      expires_at: new Date(Date.now() + LINK_TTL_HOURS * 3600_000).toISOString(),
+    });
+    if (ins.error) throw ins.error;
+    links.push({ title: (p.project_task_orders?.title || "Open position").slice(0, 60), url: `${site}/apply/${p.public_token}?t=${raw}` });
+  }
+  return decideJobsReply({ body, optedOut: false, links }).reply;
+}

@@ -484,6 +484,44 @@ export type Database = {
           },
         ]
       }
+      applicant_device_tokens: {
+        Row: {
+          applicant_id: string
+          created_at: string
+          expires_at: string
+          id: string
+          last_used_at: string | null
+          revoked_at: string | null
+          token_hash: string
+        }
+        Insert: {
+          applicant_id: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          applicant_id?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "applicant_device_tokens_applicant_id_fkey"
+            columns: ["applicant_id"]
+            isOneToOne: false
+            referencedRelation: "applicants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       applicant_messages: {
         Row: {
           applicant_id: string
@@ -1038,6 +1076,44 @@ export type Database = {
           },
           {
             foreignKeyName: "applications_job_posting_id_fkey"
+            columns: ["job_posting_id"]
+            isOneToOne: false
+            referencedRelation: "job_postings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      apply_link_tokens: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          job_posting_id: string
+          phone: string
+          token_hash: string
+          used_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          job_posting_id: string
+          phone: string
+          token_hash: string
+          used_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          job_posting_id?: string
+          phone?: string
+          token_hash?: string
+          used_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "apply_link_tokens_job_posting_id_fkey"
             columns: ["job_posting_id"]
             isOneToOne: false
             referencedRelation: "job_postings"
