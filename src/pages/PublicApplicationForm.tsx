@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { SignaturePad } from "@/components/form-builder/SignaturePad";
 import { FormFileUpload } from "@/components/form-builder/FormFileUpload";
 import { useApplicantLookup, FoundApplicantData, LookupResult } from "@/hooks/useApplicantLookup";
+import { suggestEmailFix } from "@/lib/emailTypo";
 import { SEO } from "@/components/SEO";
 import { IntakeConsentBlock } from "@/components/intake/IntakeConsentBlock";
 import { GenderRadio } from "@/components/intake/GenderRadio";
@@ -200,7 +201,7 @@ export default function PublicApplicationForm() {
   const [coreFieldsLocked, setCoreFieldsLocked] = useState(false);
   const [customFieldsLocked, setCustomFieldsLocked] = useState(false);
   const [lockedAnswerIds, setLockedAnswerIds] = useState<Set<string>>(new Set());
-  const { lookupApplicant, isLookingUp, foundApplicant, clearApplicant } = useApplicantLookup();
+  const { isLookingUp, foundApplicant, clearApplicant } = useApplicantLookup();
 
   // Express apply gate
   type ExpressPath = null | "returning" | "new";
@@ -597,26 +598,7 @@ export default function PublicApplicationForm() {
     toast.success("Welcome back! We've pre-filled your information from your previous application.");
   }, [form, customFields, savedDraft]);
 
-  // Handle email/phone lookup on blur
-  const handleEmailBlur = useCallback(async (email: string) => {
-    if (!email || !email.includes("@") || isReturningApplicant) return;
-    
-    const result = await lookupApplicant(email, undefined);
-    if (result) {
-      handleAutoFill(result);
-    }
-  }, [lookupApplicant, handleAutoFill, isReturningApplicant]);
-
-  const handlePhoneBlur = useCallback(async (phone: string) => {
-    if (!phone || isReturningApplicant) return;
-    const normalizedPhone = phone.replace(/\D/g, "");
-    if (normalizedPhone.length !== 10) return;
-    
-    const result = await lookupApplicant(undefined, normalizedPhone);
-    if (result) {
-      handleAutoFill(result);
-    }
-  }, [lookupApplicant, handleAutoFill, isReturningApplicant]);
+  // Contact lookups no longer prefill on blur: profile data requires a verified code proof (lookup-applicant).
 
   // Clear auto-fill and allow editing
   const handleClearAutoFill = useCallback(() => {
@@ -1838,15 +1820,22 @@ export default function PublicApplicationForm() {
                                 )}
                                 {...field}
                                 readOnly={coreFieldsLocked}
-                                onBlur={(e) => {
-                                  field.onBlur();
-                                  if (!coreFieldsLocked) {
-                                    handleEmailBlur(e.target.value);
-                                  }
-                                }}
+                                onBlur={() => field.onBlur()}
                               />
                             </div>
                           </FormControl>
+                          {!coreFieldsLocked && (() => {
+                            const fix = suggestEmailFix(field.value || "");
+                            return fix ? (
+                              <button
+                                type="button"
+                                className="text-left text-sm text-primary underline underline-offset-2"
+                                onClick={() => form.setValue("email", fix, { shouldValidate: true, shouldDirty: true })}
+                              >
+                                Did you mean {fix}? / ¿Quisiste decir {fix}?
+                              </button>
+                            ) : null;
+                          })()}
                           <FormMessage />
                         </FormItem>
                       )}

@@ -14064,6 +14064,15 @@ export type Database = {
         }
         Returns: string
       }
+      check_contact_proof: {
+        Args: {
+          p_contact: string
+          p_proof: string
+          p_purpose: string
+          p_type: string
+        }
+        Returns: boolean
+      }
       check_returning_contact: { Args: { _contact: string }; Returns: boolean }
       complete_personnel_onboarding:
         | {

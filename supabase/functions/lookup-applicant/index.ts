@@ -1,15 +1,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { z } from "npm:zod@3";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-interface LookupRequest {
-  email?: string;
-  phone?: string;
-}
+// Public endpoint: without a verified (unconsumed) apply-code proof for the same contact it returns only { found }.
+const BodySchema = z.object({
+  email: z.string().trim().max(255).optional(),
+  phone: z.string().trim().max(32).optional(),
+  proof_id: z.string().uuid().optional(),
+});
 
 interface ApplicantData {
   id: string;
@@ -27,11 +26,15 @@ interface ApplicantData {
 serve(async (req) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
+    return new Response('ok', { headers: corsHeaders });
   }
 
   try {
-    const { email, phone }: LookupRequest = await req.json();
+    const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ found: false, error: parsed.error.flatten().fieldErrors }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    const { email, phone, proof_id } = parsed.data;
 
     // Validate input
     if (!email && !phone) {
@@ -80,6 +83,21 @@ serve(async (req) => {
 
     const applicant: ApplicantData = applicants[0];
 
+    // Profile data only with a valid proof for the looked-up contact; check is read-only (submit consumes it).
+    let verified = false;
+    if (proof_id) {
+      const { data: ok, error: proofErr } = await supabase.rpc("check_contact_proof", {
+        p_proof: proof_id,
+        p_type: email ? "email" : "phone",
+        p_contact: email ? email : phone!,
+        p_purpose: "apply",
+      });
+      verified = !proofErr && ok === true;
+    }
+    if (!verified) {
+      return new Response(JSON.stringify({ found: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     // Fetch the most recent application's answers for this applicant
     // Also fetch the form template fields so we can do smart matching by label
     const { data: applications, error: appError } = await supabase
@@ -119,7 +137,7 @@ serve(async (req) => {
       }
     }
 
-    console.log(`[lookup-applicant] Found applicant: ${applicant.id} for ${email || phone}, has previous answers: ${!!previousAnswers}, fields: ${previousFields.length}`);
+    console.log(`[lookup-applicant] Verified lookup for applicant ${applicant.id}, has previous answers: ${!!previousAnswers}, fields: ${previousFields.length}`);
 
     return new Response(
       JSON.stringify({ 
