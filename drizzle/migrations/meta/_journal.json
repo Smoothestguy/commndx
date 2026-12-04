@@ -729,6 +729,13 @@
       "when": 1796071967877,
       "tag": "0103_apply_device_and_link_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796397358934,
+      "tag": "0104_tighten_public_read_and_anon_apply",
+      "breakpoints": true
     }
   ]
 }
