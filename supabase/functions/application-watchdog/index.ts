@@ -678,6 +678,32 @@ async function runWatchdog(
       }
     }
 
+    // ---- k. auto-resolve quiet low-severity / user-caused incidents ------
+    {
+      const weekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const { data: quiet } = await service
+        .from("watchdog_incidents")
+        .select("id, severity, recommended_action, last_seen")
+        .in("status", ["open", "auto_fixed"])
+        .lt("last_seen", weekAgo);
+      for (const inc of quiet ?? []) {
+        const userCaused = (inc.recommended_action as AnyRec | null)?.likely_cause === "user";
+        if (inc.severity !== "low" && !(userCaused && inc.severity !== "high")) continue;
+        const { error } = await service
+          .from("watchdog_incidents")
+          .update({ status: "resolved" })
+          .eq("id", inc.id)
+          .in("status", ["open", "auto_fixed"]);
+        if (error) continue;
+        await service.from("watchdog_actions").insert({
+          incident_id: inc.id,
+          action_type: "auto_resolved",
+          target: { incident_id: inc.id, reason: "no_recurrence_7d", last_seen: inc.last_seen },
+        });
+        auto_resolved += 1;
+      }
+    }
+
     await service
       .from("watchdog_settings")
       .update({

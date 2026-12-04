@@ -1,7 +1,8 @@
 // Classifies labor-pool applicants into capability categories (multi-label) using
-// the Lovable AI gateway. Unauthenticated callers may only drain the unclassified
-// queue; force_reclassify / applicant_ids require an admin or manager JWT.
+// the Lovable AI gateway. Callers: the managed hourly schedule, its own self-chain
+// (service key), or an admin/manager JWT. force_reclassify / applicant_ids need admin/manager.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
+import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,6 +17,7 @@ const json = (body: unknown, status = 200) =>
 
 const MODEL = "google/gemini-2.5-flash";
 const MAX_HOPS = 60;
+const MAX_ATTEMPTS = 3;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const clip = (v: unknown, n: number) =>
@@ -78,9 +80,14 @@ Deno.serve(async (req) => {
     const chain: boolean = body?.chain !== false;
     const hop: number = Number(body?.hop) || 0;
 
-    // Privileged options require an admin/manager JWT
-    if (force || (applicantIds && applicantIds.length)) {
-      const authHeader = req.headers.get("Authorization");
+    const authHeader = req.headers.get("Authorization");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const isJob =
+      (!!serviceKey && authHeader === `Bearer ${serviceKey}`) ||
+      (!!Deno.env.get("LOVABLE_CRON_SECRET") && authenticateCronRequest(req) === null);
+
+    // Every caller must be the schedule/self-chain or an admin/manager (protects AI credits).
+    if (!isJob || force || (applicantIds && applicantIds.length)) {
       if (!authHeader) return json({ error: "Unauthorized" }, 401);
       const { data: { user }, error: authErr } = await service.auth.getUser(
         authHeader.replace("Bearer ", "")
@@ -110,13 +117,14 @@ Deno.serve(async (req) => {
     // Applicant selection
     let q = service
       .from("applicants")
-      .select("id, first_name, last_name, city, state, home_zip, status, created_at, email")
+      .select("id, first_name, last_name, city, state, home_zip, status, created_at, email, capabilities_attempts")
       .order("created_at", { ascending: true })
       .limit(batchSize);
     if (applicantIds && applicantIds.length) {
       q = q.in("id", applicantIds);
     } else if (!force) {
-      q = q.is("capabilities_classified_at", null);
+      // Skip records that already failed 3 times so they cannot stall the queue.
+      q = q.is("capabilities_classified_at", null).lt("capabilities_attempts", MAX_ATTEMPTS);
     }
     const { data: applicants, error: appErr } = await q;
     if (appErr) return json({ error: appErr.message }, 500);
@@ -127,6 +135,12 @@ Deno.serve(async (req) => {
     let reason: string | undefined;
 
     for (const a of applicants ?? []) {
+      if (!applicantIds?.length && !force) {
+        await service
+          .from("applicants")
+          .update({ capabilities_attempts: ((a as any).capabilities_attempts ?? 0) + 1 })
+          .eq("id", a.id);
+      }
       try {
         // --- Applications for this applicant ---
         const { data: apps } = await service
@@ -251,6 +265,10 @@ RULES:
         if (aiRes.status === 429 || aiRes.status === 402) {
           paused = true;
           reason = aiRes.status === 429 ? "Rate limited by AI gateway" : "AI credits exhausted";
+          // A pause is not this applicant's fault: give the attempt back.
+          if (!applicantIds?.length && !force) {
+            await service.from("applicants").update({ capabilities_attempts: (a as any).capabilities_attempts ?? 0 }).eq("id", a.id);
+          }
           break;
         }
         if (!aiRes.ok) {
@@ -332,10 +350,11 @@ RULES:
     const { count: remaining } = await service
       .from("applicants")
       .select("id", { count: "exact", head: true })
-      .is("capabilities_classified_at", null);
+      .is("capabilities_classified_at", null)
+      .lt("capabilities_attempts", MAX_ATTEMPTS);
 
     const shouldChain =
-      chain && !paused && !applicantIds?.length && !force && (remaining ?? 0) > 0 && hop < MAX_HOPS;
+      chain && !paused && !applicantIds?.length && !force && (applicants?.length ?? 0) > 0 && (remaining ?? 0) > 0 && hop < MAX_HOPS && !!serviceKey;
 
     if (shouldChain) {
       const next = fetch(`${supabaseUrl}/functions/v1/classify-applicants`, {
@@ -343,6 +362,7 @@ RULES:
         headers: {
           "Content-Type": "application/json",
           apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+          Authorization: `Bearer ${serviceKey}`,
         },
         body: JSON.stringify({ batch_size: batchSize, chain: true, hop: hop + 1 }),
       }).catch((e) => console.error("[classify-applicants] chain failed", e));

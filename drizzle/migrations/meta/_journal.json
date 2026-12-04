@@ -736,6 +736,13 @@
       "when": 1796397358934,
       "tag": "0104_tighten_public_read_and_anon_apply",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796397720550,
+      "tag": "0105_smoke_test_fixes_dedupe_settings_classify",
+      "breakpoints": true
     }
   ]
 }

@@ -60,10 +60,15 @@ function renderFieldsWithLayout(
   errors: Record<string, string> = {}
 ) {
   const wrap = (field: FormFieldType) => (
-    <div key={field.id} data-field-id={field.id} className="scroll-mt-24">
+    <div
+      key={field.id}
+      data-field-id={field.id}
+      aria-invalid={errors[field.id] ? true : undefined}
+      className={errors[field.id] ? "scroll-mt-24 rounded-lg border-2 border-destructive bg-destructive/5 p-3" : "scroll-mt-24"}
+    >
       {renderField(field)}
       {errors[field.id] && (
-        <p className="mt-1.5 text-sm font-medium text-destructive">{errors[field.id]}</p>
+        <p role="alert" className="mt-1.5 text-sm font-medium text-destructive">{errors[field.id]}</p>
       )}
     </div>
   );
@@ -838,9 +843,23 @@ export default function PublicApplicationForm() {
   // Scroll the first field that failed validation into view.
   const focusField = (fieldId: string) => {
     if (typeof document === "undefined") return;
-    const el = document.querySelector(`[data-field-id="${fieldId}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const el = document.querySelector<HTMLElement>(`[data-field-id="${fieldId}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const target = el.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select, button[role="radio"], button[role="combobox"], button[role="checkbox"], button');
+    target?.focus({ preventScroll: true });
   };
+
+  // Drop a field's highlight as soon as the applicant answers it.
+  useEffect(() => {
+    setCustomFieldErrors((prev) => {
+      const keys = Object.keys(prev).filter((id) => {
+        const v = customAnswers[id];
+        return v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+      });
+      return keys.length === Object.keys(prev).length ? prev : Object.fromEntries(keys.map((k) => [k, prev[k]]));
+    });
+  }, [customAnswers]);
 
   const validateCustomFields = () => {
     // In express mode, skip non-required custom fields entirely.
@@ -858,7 +877,7 @@ export default function PublicApplicationForm() {
       const value = customAnswers[field.id];
 
       if (value === undefined || value === "" || value === null) {
-        fail(field, `${field.label} is required`);
+        fail(field, `Required / Obligatorio: ${field.label}`);
         continue;
       }
 
@@ -880,7 +899,7 @@ export default function PublicApplicationForm() {
       }
 
       if (field.type === "multiselect" && Array.isArray(value) && value.length === 0) {
-        fail(field, `${field.label} is required`);
+        fail(field, `Required / Obligatorio: ${field.label}`);
       }
     }
 
@@ -927,7 +946,16 @@ export default function PublicApplicationForm() {
     return () => subscription.unsubscribe();
   }, [draftKey, form, customAnswers, expressPath, positionApplyingFor, smsConsent, photoConsent, gender, certEntries, submitted]);
 
+  // One submit at a time: a second tap while intake/certs are still saving used to
+  // re-submit and rotate the intake receipt, so the first tap's consents were rejected.
+  const submitLockRef = useRef(false);
   const onSubmit = async (data: z.infer<typeof baseSchema>) => {
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    try { await onSubmitInner(data); } finally { submitLockRef.current = false; }
+  };
+
+  const onSubmitInner = async (data: z.infer<typeof baseSchema>) => {
     if (!posting) return;
 
     // Clear previous errors
@@ -1072,7 +1100,7 @@ export default function PublicApplicationForm() {
         const r = submitResult as any;
         const appId = r?.application?.id ?? r?.id ?? null;
         if (appId) {
-          const { error: intakeErr } = await supabase.rpc("record_applicant_intake_secure", {
+          const recordIntake = () => supabase.rpc("record_applicant_intake_secure", {
             p_application: appId, p_receipt: r.intake_token, p_intake: {
             gender: gender,
             photo_url: data.photo_url || null,
@@ -1082,6 +1110,13 @@ export default function PublicApplicationForm() {
             photo_version: PHOTO_CONSENT_VERSION,
             language: intakeLang(currentLanguage), },
           });
+          let { error: intakeErr } = await recordIntake();
+          // One quiet retry for a dropped connection; the application itself is already saved,
+          // so a failure here never blocks the applicant.
+          if (intakeErr && isSubmitNetworkError(intakeErr)) {
+            await new Promise((res) => setTimeout(res, 1500));
+            ({ error: intakeErr } = await recordIntake());
+          }
           if (intakeErr) logEvent("submit_error", { stage: "intake_consents", message: intakeErr.message });
         }
       }

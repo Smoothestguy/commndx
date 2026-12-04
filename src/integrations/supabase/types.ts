@@ -599,6 +599,7 @@ export type Database = {
           available_from: string | null
           background_consent_at: string | null
           background_consent_version: string | null
+          capabilities_attempts: number
           capabilities_classified_at: string | null
           capabilities_model: string | null
           city: string | null
@@ -642,6 +643,7 @@ export type Database = {
           available_from?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
+          capabilities_attempts?: number
           capabilities_classified_at?: string | null
           capabilities_model?: string | null
           city?: string | null
@@ -684,6 +686,7 @@ export type Database = {
           available_from?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
+          capabilities_attempts?: number
           capabilities_classified_at?: string | null
           capabilities_model?: string | null
           city?: string | null
