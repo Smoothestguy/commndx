@@ -1,0 +1,1 @@
+- Scheduled jobs use managed HTTP schedules (`authenticateCronRequest`, also accepted by `signinJobs.authorize`); classify-applicants admits only schedule/self-chain/admin callers and skips rows after 3 attempts. Why: legacy cron tokens drifted; anonymous calls burned AI credits.
