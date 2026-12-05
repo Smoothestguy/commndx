@@ -85,7 +85,7 @@ export function useUnreadNotificationCount() {
       
       const { count, error } = await supabase
         .from("admin_notifications")
-        .select("*", { count: "exact", head: true })
+        .select("id", { count: "exact", head: true })
         .eq("user_id", user.id)
         .eq("is_read", false);
 

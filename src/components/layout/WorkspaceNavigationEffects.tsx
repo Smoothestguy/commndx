@@ -2,6 +2,8 @@ import { useEffect,useRef } from 'react';
 import { useLocation,useNavigationType } from 'react-router-dom';
 import { useAppTabs,shouldTrackWorkspace } from '@/hooks/useAppTabs';
 import { useAuth } from '@/contexts/AuthContext';
+import { Helmet } from 'react-helmet-async';
+import { getPageName } from '@/hooks/useRecentPages';
 export function WorkspaceNavigationEffects(){
  const tabs=useAppTabs(),location=useLocation(),action=useNavigationType(),{user}=useAuth();
  const scope=`workspaceScroll:${user?.id||'signed-out'}`;
@@ -23,5 +25,6 @@ export function WorkspaceNavigationEffects(){
   let timer=setTimeout(restore,30);const stop=()=>{stopped=true;restoring.current=false;clearTimeout(timer);};window.addEventListener('wheel',stop,{once:true});window.addEventListener('touchstart',stop,{once:true});
   return ()=>{stop();window.removeEventListener('wheel',stop);window.removeEventListener('touchstart',stop);};
  },[location.key,action]);
- return null;
+ // Default "<Page> | Command X" title for every workspace route; pages rendering <SEO> mount later and override it.
+ return <Helmet><title>{`${getPageName(location.pathname)} | Command X`}</title></Helmet>;
 }

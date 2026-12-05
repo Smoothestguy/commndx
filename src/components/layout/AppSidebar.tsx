@@ -20,7 +20,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { useUserRole } from "@/hooks/useUserRole";
+import { useUserRole, readCachedNavRole } from "@/hooks/useUserRole";
+import { useAuth } from "@/contexts/AuthContext";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useTotalUnreadCount } from "@/integrations/supabase/hooks/useConversations";
 import { cn } from "@/lib/utils";
 import { sections, isItemVisible, isSectionVisible, isNavItemActive, type NavItem as Item } from "./navConfig";
@@ -48,7 +50,12 @@ function SidebarNavItem({ item, isActive, unreadCount }: { item: Item; isActive:
 export function AppSidebar() {
   const modules=useAppModules();
   const { pathname, search } = useLocation();
-  const { isAdmin, isManager, isAccounting } = useUserRole();
+  const { user } = useAuth();
+  const live = useUserRole();
+  // Until roles load, render the last-known role's menu (display only) or a skeleton — never a wrong cut-down menu.
+  const navRole = live.loading ? readCachedNavRole(user?.id) : live.role;
+  const rolePending = live.loading && !navRole;
+  const isAdmin = navRole === "admin", isManager = navRole === "manager", isAccounting = navRole === "accounting";
   const { data: unreadCount = 0 } = useTotalUnreadCount();
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
@@ -65,7 +72,11 @@ export function AppSidebar() {
       {/* Spacer under the fixed top bar (which holds the logo) so menu items never slide beneath it. */}
       <SidebarHeader className="h-12 shrink-0 p-0 border-b border-sidebar-border" aria-hidden />
       <SidebarContent>
-        {sections.map((section, idx) => {
+        {rolePending ? (
+          <div className="space-y-2 p-3" aria-busy="true" aria-label="Loading menu">
+            {Array.from({ length: 10 }).map((_, i) => <Skeleton key={i} className="h-7 w-full" />)}
+          </div>
+        ) : sections.map((section, idx) => {
           if (!isSectionVisible(section, isAdmin, isManager, isAccounting)) return null;
 
 

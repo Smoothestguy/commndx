@@ -20,7 +20,8 @@ const iconFor = (key: string) => ICONS.find(([re]) => re.test(key))?.[1] ?? Layo
 
 /** Optional desktop workspace tabs; phones use route history instead. */
 export function TabsBar() {
-  const { tabs, activeKey, activateTab, closeTab, pinTab, closeOthers, closeAll } = useAppTabs();
+  const { tabsOn, tabs, activeKey, activateTab, closeTab, pinTab, closeOthers, closeAll } = useAppTabs();
+  if (!tabsOn && !tabs.some((t) => t.pinned && t.key !== HOME_KEY)) return null;
   if (tabs.length <= 1 && activeKey === HOME_KEY) return null;
 
   return (

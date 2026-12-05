@@ -36,6 +36,13 @@ interface IdQueryResult {
   error: { message?: string } | null;
 }
 
+const ROLE_CACHE_PREFIX = "cx:navRole:";
+/** Last-known role, for instant menu rendering only. Never use for access decisions. */
+export const readCachedNavRole = (userId?: string | null): AppRole | null => {
+  if (!userId) return null;
+  try { return (localStorage.getItem(ROLE_CACHE_PREFIX + userId) as AppRole | null) || null; } catch { return null; }
+};
+
 export function useUserRole() {
   const { user, loading: authLoading } = useAuth();
   const [role, setRole] = useState<AppRole | null>(null);
@@ -92,6 +99,12 @@ export function useUserRole() {
         sawError = true;
       }
       setRole(roleRes?.data?.role ?? null);
+      if (!roleWrapped.timedOut && !roleRes?.error) {
+        try {
+          const key = ROLE_CACHE_PREFIX + user.id;
+          if (roleRes?.data?.role) localStorage.setItem(key, roleRes.data.role); else localStorage.removeItem(key);
+        } catch { /* storage unavailable */ }
+      }
 
       // Vendor
       const vendorRes = vendorWrapped.value as IdQueryResult | null;

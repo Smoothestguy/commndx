@@ -12,6 +12,9 @@ type Personnel = Database["public"]["Tables"]["personnel"]["Row"];
 type PersonnelInsert = Database["public"]["Tables"]["personnel"]["Insert"];
 type PersonnelUpdate = Database["public"]["Tables"]["personnel"]["Update"];
 
+/** List columns: every personnel column except the three base64 onboarding signature images (~10 MB across rows), which only detail/onboarding screens need. */
+export const PERSONNEL_LIST_COLUMNS = "id,personnel_number,first_name,last_name,email,phone,address,city,state,zip,date_of_birth,photo_url,hourly_rate,rating,status,ssn_last_four,work_authorization_status,work_authorization_type,work_auth_expiry,id_document_url,i9_completed_at,everify_status,everify_case_number,everify_verified_at,everify_expiry,notes,created_at,updated_at,ssn_full,citizenship_status,immigration_status,user_id,vendor_id,applicant_id,pay_rate,bill_rate,linked_vendor_id,onboarding_status,onboarding_completed_at,home_lat,home_lng,geocoded_at,geocode_source,is_geocodable,merged_into_id,merged_at,merged_by,merge_reason,bank_name,bank_account_type,bank_routing_number,bank_account_number,direct_deposit_signed_at,tax_classification,tax_ein,tax_business_name,w9_signed_at,w9_certification,ica_signed_at,portal_required,deleted_at,deleted_by,itin,bank_account_last4,banking_info_updated_at,banking_info_updated_by,non_billable,employer_customer_id,on_bench,bench_rank,bench_note,gender,sms_consent_at,sms_consent_version,photo_consent_at,photo_consent_version,background_consent_at,background_consent_version,email_verified_at,email_verified_source,phone_verified_at,phone_verified_source,email_bounced_at,phone_confirmed_at,bank_account_number_encrypted,bank_routing_number_encrypted";
+
 export const usePersonnel = (filters?: {
   status?: string;
   search?: string;
@@ -24,7 +27,7 @@ export const usePersonnel = (filters?: {
     queryFn: async () => {
       let query = supabase
         .from("personnel")
-        .select("*")
+        .select(PERSONNEL_LIST_COLUMNS)
         .order("created_at", { ascending: false });
 
       if (filters?.status && filters.status !== "all") {
@@ -57,7 +60,7 @@ export const usePersonnelByVendor = (vendorId: string | undefined) => {
 
       const { data, error } = await supabase
         .from("personnel")
-        .select("*")
+        .select(PERSONNEL_LIST_COLUMNS)
         .eq("vendor_id", vendorId)
         .order("first_name", { ascending: true });
 
@@ -116,7 +119,7 @@ export const usePersonnelWithRelations = (filters?: {
       let query = supabase
         .from("personnel")
         .select(`
-          *,
+          ${PERSONNEL_LIST_COLUMNS},
           certifications:personnel_certifications(*),
           languages:personnel_languages(*),
           capabilities:personnel_capabilities(*)

@@ -70,27 +70,43 @@ export const useWorkforcePool = () =>
   useQuery({
     queryKey: ["workforce-pool"],
     queryFn: async (): Promise<WorkforceApplicant[]> => {
-      const { data: applicants, error } = await supabase
-        .from("applicants")
-        .select(
-          "id, first_name, last_name, email, phone, photo_url, city, state, home_zip, starred_at, role_tags, staff_notes, status, created_at, capabilities_classified_at, do_not_rehire, do_not_rehire_reason, sms_opted_out, availability_status, available_from, home_lat, home_lng"
-        )
-        .neq("status", "archived")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-
-      const { data: caps, error: capErr } = await supabase
-        .from("applicant_capabilities")
-        .select("id, applicant_id, category_id, years_experience, confidence, source, evidence");
-      if (capErr) throw capErr;
-
-      const { data: apps, error: appErr } = await supabase
-        .from("applications")
-        .select(
-          "applicant_id, created_at, job_posting_id, sms_consent, job_postings ( project_task_orders ( title ) )"
-        )
-        .order("created_at", { ascending: false });
-      if (appErr) throw appErr;
+      // Parallel, paged reads (1,000-row API cap would otherwise drop applicants and applications).
+      const pageAll = async (build: () => any): Promise<any[]> => {
+        const rows: any[] = [];
+        for (let offset = 0; ; offset += 1000) {
+          const { data, error } = await build().range(offset, offset + 999);
+          if (error) throw error;
+          rows.push(...(data ?? []));
+          if ((data?.length ?? 0) < 1000) return rows;
+        }
+      };
+      const [applicants, caps, apps] = await Promise.all([
+        pageAll(() =>
+          supabase
+            .from("applicants")
+            .select(
+              "id, first_name, last_name, email, phone, photo_url, city, state, home_zip, starred_at, role_tags, staff_notes, status, created_at, capabilities_classified_at, do_not_rehire, do_not_rehire_reason, sms_opted_out, availability_status, available_from, home_lat, home_lng"
+            )
+            .neq("status", "archived")
+            .order("created_at", { ascending: false })
+            .order("id")
+        ),
+        pageAll(() =>
+          supabase
+            .from("applicant_capabilities")
+            .select("id, applicant_id, category_id, years_experience, confidence, source, evidence")
+            .order("id")
+        ),
+        pageAll(() =>
+          supabase
+            .from("applications")
+            .select(
+              "applicant_id, created_at, job_posting_id, sms_consent, job_postings ( project_task_orders ( title ) )"
+            )
+            .order("created_at", { ascending: false })
+            .order("id")
+        ),
+      ]);
 
       const tagsBy = new Map<string, CapabilityTag[]>();
       for (const c of caps ?? []) {

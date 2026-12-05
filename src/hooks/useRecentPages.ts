@@ -33,6 +33,12 @@ export const getPageName = (pathname: string): string => {
     '/staffing/form-templates': 'Form Templates',
     '/portal': 'Personnel Portal',
     '/vendor': 'Vendor Portal',
+    '/events': 'Event Manager',
+    '/workforce': 'Workforce',
+    '/locations': 'Locations',
+    '/approvals': 'Approvals',
+    '/messages': 'Messages',
+    '/reimbursements': 'Reimbursements',
   };
 
   // Check for exact match first
@@ -42,6 +48,8 @@ export const getPageName = (pathname: string): string => {
 
   // Check for dynamic routes
   if (pathname.startsWith('/projects/')) return 'Project Details';
+  if (pathname.startsWith('/events/')) return 'Event Location';
+  if (pathname.startsWith('/locations/')) return 'Location Details';
   if (pathname.startsWith('/estimates/')) return 'Estimate Details';
   if (pathname.startsWith('/invoices/')) return 'Invoice Details';
   if (pathname.startsWith('/personnel/')) return 'Personnel Details';

@@ -36,17 +36,20 @@ export function useHomeDaily(locations: ProjectLocation[]) {
     const expected = new Set(roster.filter(r=>!isDemob(r)&&(!r.assigned_at||Date.parse(r.assigned_at)<=Date.now())&&(!r.unassigned_at||Date.parse(r.unassigned_at)>Date.now())).map(r=>r.personnel_id)).size;
     const byLocation: Record<string, { missing: number; total: number; requests: number; hours: number; onSite: number }> = {};
     const people = new Set<string>();
+    let liveHours = 0;
     for (const l of locations) {
       const zone = l.timezone || 'America/Chicago', day = localDay(new Date().toISOString(), zone);
       const start = midnight(day, zone), end = midnight(nextDay(day), zone);
       const dayRows = trail.filter(t => t.location_id === l.id && t.in_at && Date.parse(t.in_at)<end && (t.out_at?Date.parse(t.out_at):Date.now())>start);
       const open = trail.filter(t => t.location_id === l.id && !t.out_at);
       for (const t of open) if (t.personnel_id) people.add(t.personnel_id);
+      // Display only: elapsed time of open stays within today (stale >18h opens skipped). Payroll math unchanged.
+      for (const t of open) { const inAt = t.in_at ? Date.parse(t.in_at) : NaN; if (!Number.isFinite(inAt) || Date.now() - inAt > 18 * 3600000) continue; liveHours += Math.max(0, Math.min(Date.now(), end) - Math.max(inAt, start)) / 3600000; }
       // Canonical payroll segments: only closed stays, prorated to this location's operational day.
       const hours = entries.filter(e => e.location_id === l.id).reduce((n,e)=>n+closedDayHours(e,day,zone),0);
       const signature = signatureCounts(dayRows.filter(t => t.personnel_id).map(t => ({ personnel_id: t.personnel_id as string, signature_url: t.in_at&&localDay(t.in_at,zone)===day?t.signature_url:null })));
       byLocation[l.id] = { ...signature, requests: requests.filter(r => r.location_id === l.id && r.status === 'open').length, hours, onSite: new Set(open.map(t => t.personnel_id)).size };
     }
-    return { byLocation, expected, people: people.size, hours: Object.values(byLocation).reduce((n,r) => n+r.hours,0), requests };
+    return { byLocation, expected, people: people.size, hours: Object.values(byLocation).reduce((n,r) => n+r.hours,0), liveHours, requests };
   } });
 }

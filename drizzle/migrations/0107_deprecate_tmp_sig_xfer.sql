@@ -1,0 +1,1 @@
+COMMENT ON TABLE public.tmp_sig_xfer IS 'DEPRECATED: leftover signature transfer; all 8 files confirmed in storage. Owner approved drop on 2026-12-05.';

@@ -13,6 +13,9 @@ function useWorkspaceState(){
  const storageKey=`workspaceTabs:v2:${user?.id||'signed-out'}`;
  const read=()=>{try{const saved=sessionStorage.getItem(storageKey);return migrateWorkspaceTabs(JSON.parse(saved||sessionStorage.getItem('workspaceTabs')||'[]'));}catch{return migrateWorkspaceTabs([]);}};
  const [tabs,setTabs]=useState<AppTab[]>(read),[activeKey,setActiveKey]=useState(()=>{try{return sessionStorage.getItem(`${storageKey}:active`)||'/';}catch{return '/';}});
+ // Tab strip is opt-in (owner chose back arrow + breadcrumbs): it shows only after the user explicitly opens a tab.
+ const [tabsOn,setTabsOnState]=useState(()=>{try{return sessionStorage.getItem(`${storageKey}:on`)==='1';}catch{return false;}});
+ const setTabsOn=useCallback((on:boolean)=>{setTabsOnState(on);try{sessionStorage.setItem(`${storageKey}:on`,on?'1':'0');}catch{}},[storageKey]);
  const tabsRef=useRef(tabs),activeRef=useRef(activeKey),pending=useRef<{kind:'open'|'activate';key:string;path:string}|null>(null);
  const browserEntries=useRef([location.key]),browserIndex=useRef(0);
  const update=useCallback((next:AppTab[],active:string)=>{tabsRef.current=next;activeRef.current=active;setTabs(next);setActiveKey(active);try{sessionStorage.setItem(storageKey,JSON.stringify(next));sessionStorage.setItem(`${storageKey}:active`,active);}catch{}},[storageKey]);
@@ -41,16 +44,16 @@ function useWorkspaceState(){
  }),[update]);
  // Align direct loads with the saved current workspace without opening an extra tab.
  useEffect(()=>{if(!shouldTrackWorkspace(location.pathname))return;const path=location.pathname+location.search+location.hash;const active=activeRef.current;update(tabsRef.current.map(t=>t.key===active?{...t,path,label:getPageName(location.pathname),entries:t.entries.includes(location.key)?t.entries:[location.key],index:t.entries.includes(location.key)?t.entries.indexOf(location.key):0}:t),active);},[]);
- const openTab=useCallback((path:string)=>guard.request(()=>{const key=crypto.randomUUID();pending.current={kind:'open',key,path};navigate(path);}),[guard,navigate]);
+ const openTab=useCallback((path:string)=>guard.request(()=>{setTabsOn(true);const key=crypto.randomUUID();pending.current={kind:'open',key,path};navigate(path);}),[guard,navigate,setTabsOn]);
  const activateTab=useCallback((key:string)=>guard.request(()=>{const tab=tabsRef.current.find(t=>t.key===key);if(!tab||key===activeRef.current)return;pending.current={kind:'activate',key,path:tab.path};navigate(tab.path);}),[guard,navigate]);
  const closeTab=useCallback((key:string)=>guard.request(()=>{if(key==='/')return;const next=tabsRef.current.filter(t=>t.key!==key);if(key===activeRef.current){const fallback=next[0];if(fallback){pending.current={kind:'activate',key:fallback.key,path:fallback.path};update(next,fallback.key);navigate(fallback.path);}}else update(next,activeRef.current);}),[guard,update,navigate]);
  const pinTab=useCallback((key:string)=>update(limitWorkspaceTabs(tabsRef.current.map(t=>t.key===key&&key!=='/'?{...t,pinned:!t.pinned}:t)),activeRef.current),[update]);
  const closeOthers=useCallback((key:string)=>guard.request(()=>{update(tabsRef.current.filter(t=>t.pinned||t.key===key),key);const tab=tabsRef.current.find(t=>t.key===key);if(tab)navigate(tab.path);}),[guard,update,navigate]);
- const closeAll=useCallback(()=>guard.request(()=>{const keep=tabsRef.current.filter(t=>t.pinned);update(keep,'/');pending.current={kind:'activate',key:'/',path:'/'};navigate('/');}),[guard,update,navigate]);
+ const closeAll=useCallback(()=>guard.request(()=>{setTabsOn(false);const keep=tabsRef.current.filter(t=>t.pinned);update(keep,'/');pending.current={kind:'activate',key:'/',path:'/'};navigate('/');}),[guard,update,navigate,setTabsOn]);
  const tab=tabs.find(t=>t.key===activeKey);
  const canGoBack=!!tab&&tab.index>0;
  const goBack=()=>{if(!tab||tab.index<1)return;const target=browserEntries.current.indexOf(tab.entries[tab.index-1]);if(target>=0)navigate(target-browserIndex.current);};
- return {tabs,activeKey,openTab,activateTab,closeTab,pinTab,closeOthers,closeAll,canGoBack,goBack};
+ return {tabsOn,tabs,activeKey,openTab,activateTab,closeTab,pinTab,closeOthers,closeAll,canGoBack,goBack};
 }
 const TabsContext=createContext<ReturnType<typeof useWorkspaceState>|null>(null);
 export function WorkspaceNavigationProvider({children}:{children:ReactNode}){const value=useWorkspaceState();return createElement(TabsContext.Provider,{value},children);}

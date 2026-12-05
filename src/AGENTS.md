@@ -18,3 +18,5 @@
 - Apply shortcuts (remembered device, texted JOBS links) only mint a fresh verified phone proof server-side and reuse the normal proof path; tokens are stored hashed, devices are minted only for new or proof-verified applicants, and JOBS replies require a valid Twilio signature and a non-opted-out sender.
 - Hire approval asks about same-phone/email personnel before any write (app-wide HireMatchPrompt); Link only fills an empty personnel.applicant_id, and Create-anyway past the duplicate guard uses the admin override with a reason.
 - Applicant inserts pass `trg_zz_applicant_phone_guard` (last-10 phone); only the shared-phone review path bypasses it. Why: one dedupe rule.
+- Personnel list hooks use PERSONNEL_LIST_COLUMNS (no base64 signatures). Why: detoasting made 234 rows take ~1s.
+- Tab strip is opt-in (after Open in new tab/pin); menus may show a cached last-known role for display only, never access.

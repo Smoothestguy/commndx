@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
-import { useUserRole } from "@/hooks/useUserRole";
+import { useUserRole, readCachedNavRole } from "@/hooks/useUserRole";
 import { useTotalUnreadCount } from "@/integrations/supabase/hooks/useConversations";
 import { sections, isItemVisible, isSectionVisible, isNavItemActive } from "./navConfig";
 import logo from "@/assets/logo.png";
@@ -33,7 +33,9 @@ export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
-  const { isAdmin, isManager, isAccounting, isUser } = useUserRole();
+  const live = useUserRole();
+  const navRole = live.loading ? readCachedNavRole(user?.id) : live.role; // display only
+  const isAdmin = navRole === "admin", isManager = navRole === "manager", isAccounting = navRole === "accounting", isUser = navRole === "user";
   const { data: unreadCount = 0 } = useTotalUnreadCount();
   const [openSections, setOpenSections] = useState<Record<number, boolean>>({});
 

@@ -743,6 +743,20 @@
       "when": 1796397720550,
       "tag": "0105_smoke_test_fixes_dedupe_settings_classify",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796430991687,
+      "tag": "0106_perf_indexes_and_rls_initplan",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796431017340,
+      "tag": "0107_deprecate_tmp_sig_xfer",
+      "breakpoints": true
     }
   ]
 }
