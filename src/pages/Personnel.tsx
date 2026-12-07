@@ -57,8 +57,12 @@ import { PersonnelBulkActions } from "@/components/personnel/PersonnelBulkAction
 import { BenchList } from "@/components/personnel/BenchList";
 import { matchesAllTags, personnelSegment } from "@/lib/personnelSegment";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { Link as RouterLink } from "react-router-dom";
+import { usePersonnelActiveAssignments } from "@/hooks/usePersonnelActiveAssignments";
+import { OnProjectsActions } from "@/components/personnel/OnProjectsActions";
+import type { EnhancedColumn } from "@/components/shared/EnhancedDataTable";
 
-type Seg = "all" | "frg" | "agency" | "customer" | "bench";
+type Seg = "all" | "frg" | "agency" | "customer" | "bench" | "on_projects";
 
 const Personnel = () => {
   const isMobile = useIsMobile();
@@ -80,7 +84,7 @@ const Personnel = () => {
   }, []);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [seg, setSeg] = useSessionState<Seg>("personnel:seg", "all");
+  const [segState, setSeg] = useSessionState<Seg>("personnel:seg", "all");
   const [customerId, setCustomerId] = useSessionState("personnel:customer", "all");
   const [tagFilter, setTagFilter] = useSessionState<string[]>("personnel:tags", []);
 
@@ -163,17 +167,43 @@ const Personnel = () => {
   const customerName = (id: string) => customers.find((c) => c.id === id)?.name;
   const vendorName = (id: string) => vendorList.find((v) => v.id === id)?.name;
   const tagged = useMemo(() => (personnel ?? []).filter((p) => matchesAllTags(tagData?.byPerson[p.id], tagFilter)), [personnel, tagData, tagFilter]);
+  const { data: onProjects = {} } = usePersonnelActiveAssignments(canManage);
+  // Managers only; a saved "On Projects" choice falls back to All for everyone else.
+  const seg: Seg = segState === "on_projects" && !canManage ? "all" : segState;
+  const isOnProject = (p: { id: string; status?: string | null }) => (p.status ?? "active") === "active" && !!onProjects[p.id]?.length;
   const counts = useMemo(() => {
-    const c = { all: tagged.length, frg: 0, agency: 0, customer: 0, bench: 0 };
-    for (const p of tagged) { c[personnelSegment(p)]++; if (p.on_bench) c.bench++; }
+    const c = { all: tagged.length, frg: 0, agency: 0, customer: 0, bench: 0, on_projects: 0 };
+    for (const p of tagged) { c[personnelSegment(p)]++; if (p.on_bench) c.bench++; if (isOnProject(p)) c.on_projects++; }
     return c;
-  }, [tagged]);
+  }, [tagged, onProjects]);
   const visible = useMemo(() => tagged.filter((p) =>
-    seg === "all" ? true : seg === "bench" ? p.on_bench : personnelSegment(p) === seg
+    seg === "all" ? true : seg === "bench" ? p.on_bench : seg === "on_projects" ? isOnProject(p) : personnelSegment(p) === seg
   ).filter((p) => seg !== "customer" || customerId === "all" || p.employer_customer_id === customerId)
    .sort((a, b) => seg === "agency" || seg === "customer"
       ? (customerName(a.employer_customer_id ?? "") ?? vendorName(a.vendor_id ?? "") ?? "").localeCompare(customerName(b.employer_customer_id ?? "") ?? vendorName(b.vendor_id ?? "") ?? "")
-      : 0), [tagged, seg, customerId, customers, vendorList]);
+      : 0), [tagged, seg, customerId, customers, vendorList, onProjects]);
+  const onProjectColumns: EnhancedColumn<any>[] = seg !== "on_projects" ? [] : [
+    {
+      key: "on_projects", header: "Projects", width: 320, sortable: true, filterable: true,
+      getValue: (p) => (onProjects[p.id] ?? []).map((e) => e.locations.length ? `${e.project_name} — ${e.locations.map((l) => l.name).join(", ")}` : e.project_name).join("; "),
+      render: (p) => (
+        <div className="flex flex-col gap-0.5 text-sm" onClick={(e) => e.stopPropagation()}>
+          {(onProjects[p.id] ?? []).map((e) => (
+            <div key={e.project_id} className="flex flex-wrap items-center gap-x-1.5">
+              <RouterLink to={`/projects/${e.project_id}`} className="text-primary hover:underline font-medium">{e.project_name}</RouterLink>
+              {e.locations.map((l) => (
+                <RouterLink key={l.assignment_id} to={`/projects/${e.project_id}/locations/${l.id}`} className="text-muted-foreground hover:text-primary hover:underline">· {l.name}</RouterLink>
+              ))}
+            </div>
+          ))}
+        </div>
+      ),
+    },
+    {
+      key: "on_projects_manage", header: "Manage", width: 300, noExport: true, sortable: false, filterable: false,
+      render: (p) => <OnProjectsActions person={p} projects={onProjects[p.id] ?? []} />,
+    },
+  ];
   useEffect(() => { setCurrentPage(1); }, [seg, customerId, tagFilter.length]);
   const selectedPeople = (personnel ?? []).filter((p) => selectedIds.includes(p.id));
   const worksFor = (p: { id: string }) => {
@@ -228,6 +258,7 @@ const Personnel = () => {
             <TabsTrigger value="agency">Agency <Badge variant="secondary" className="ml-1.5">{counts.agency}</Badge></TabsTrigger>
             <TabsTrigger value="customer">Customer personnel <Badge variant="secondary" className="ml-1.5">{counts.customer}</Badge></TabsTrigger>
             <TabsTrigger value="bench">Bench <Badge variant="secondary" className="ml-1.5">{counts.bench}</Badge></TabsTrigger>
+            {canManage && <TabsTrigger value="on_projects">On Projects <Badge variant="secondary" className="ml-1.5">{counts.on_projects}</Badge></TabsTrigger>}
           </TabsList>
         </Tabs></div>
 
@@ -338,7 +369,7 @@ const Personnel = () => {
             searchValue={isMobile ? undefined : search}
             onSearchChange={isMobile ? undefined : setSearch}
             searchable={!isMobile}
-            quickFilters={isMobile ? undefined : (["all", "frg", "agency", "customer", "bench"] as Seg[]).map(value => ({value,label:({all:"All",frg:"FRG Workforce",agency:"Agency",customer:"Customer personnel",bench:"Bench"})[value],count:counts[value]}))}
+            quickFilters={isMobile ? undefined : (["all", "frg", "agency", "customer", "bench", ...(canManage ? ["on_projects"] : [])] as Seg[]).map(value => ({value,label:({all:"All",frg:"FRG Workforce",agency:"Agency",customer:"Customer personnel",bench:"Bench",on_projects:"On Projects"})[value],count:counts[value]}))}
             quickFilter={seg}
             onQuickFilterChange={changeSegment}
             filterContent={personnelFilterControls}
@@ -360,6 +391,8 @@ const Personnel = () => {
             tagsByPerson={tagData?.byPerson}
             customerName={customerName}
             bulkActions={bulk}
+            extraColumns={onProjectColumns}
+            tableId={seg === "on_projects" ? "personnel-on-projects" : "personnel"}
           />
         ) : (
           <PersonnelEmptyState onAddClick={() => setAddDialogOpen(true)} />

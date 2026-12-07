@@ -84,6 +84,9 @@ interface PersonnelTableProps {
   tagsByPerson?: Record<string, string[]>;
   bulkActions?: React.ReactNode;
   customerName?: (id: string) => string | undefined;
+  /** Extra columns for a view (shown after Name); the view gets its own saved column layout via tableId. */
+  extraColumns?: EnhancedColumn<Personnel>[];
+  tableId?: string;
 }
 
 export function PersonnelTable({
@@ -103,6 +106,8 @@ export function PersonnelTable({
   tagsByPerson,
   customerName,
   bulkActions,
+  extraColumns = [],
+  tableId = "personnel",
 }: PersonnelTableProps) {
   const { isAdmin, isManager } = useUserRole();
   const navigate = useNavigate();
@@ -297,6 +302,7 @@ export function PersonnelTable({
         </div>
       ),
     },
+    ...extraColumns,
     {
       key: "flags",
       header: "Flags",
@@ -571,7 +577,7 @@ export function PersonnelTable({
       <div>
         <EnhancedDataTable
           fillViewport
-          tableId="personnel"
+          tableId={tableId}
           searchValue={searchValue} onSearchChange={onSearchChange} localSearch={!onSearchChange} searchable={searchable}
           quickFilters={quickFilters} quickFilter={quickFilter} onQuickFilterChange={onQuickFilterChange} filterContent={filterContent}
           data={personnel}
