@@ -454,3 +454,13 @@
 - [x] D Apply page rebuilt, single phone field, sticky Continue, trust footer, share preview, Polish description (review-only), slim start-up. Lighthouse mobile 87–88 performance / 100 accessibility (was 61 / 95).
 - [x] E 1 receipt kept on double submit; 2 phone-change guard + Workforce flag; 3 Approved-not-hired + Create worker; 4 Needs-info Remind + digest; 5 onboarding in digest; 6 watchdog auto-resolve daily; 7 confirmed by trigger.
 - Not exercised: real Create worker / Remind clicks, a real double submit from a phone, the published build (nothing published).
+
+# Phase 6 — apply flow redesign, biometric consent, branding, assignment confirmations, daily confirmation list
+- [x] 1 Database: biometric consent columns + carry to worker, history RPC (proof-only, rate-limited), Ready scoring for new answers, gear columns, shift choice, confirmations table, no-show reason, company contact RPC, retention flag job.
+- [x] 2 Templates: three FRG Standard templates updated (new chip questions, prior_frg removed); old answers still display.
+- [x] 3 Apply page: entry choice, 3-step new flow, returning flow with history, single-language EN/ES, no openings count, hero background + OG image, header/footer.
+- [x] 4 Biometric: separate consent card, privacy notice page, admin delete action, monthly review flag.
+- [x] 5 Email optional on the form (placeholder until a real email is given; hire still needs one).
+- [x] 6 Assignment confirmation link: checkbox in site text, public /confirm page, staff status + resend.
+- [x] 7 Daily confirmation list on the location Crew tab + Staffing card Confirmed column; mapping documented in AGENTS.md.
+- [x] 8 Verify: signed-out and signed-in browser checks, Lighthouse, unverified history refused, tests, cleanup of test rows, memory + AGENTS, commit.

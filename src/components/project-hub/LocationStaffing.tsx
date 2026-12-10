@@ -1,5 +1,5 @@
 import { LocationRoster } from "./LocationRoster";
-import { LocationDayAttendance } from "./LocationDayAttendance";
+import { LocationDayAttendance, type CrewGear } from "./LocationDayAttendance";
 import { useLocationAuthorization } from '@/hooks/useLocationAuthorization';
 import { toast } from 'sonner';
 import { JoinRequests } from './JoinRequests';
@@ -214,6 +214,8 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
   const roles = Object.entries(summary?.byRole ?? {}).filter(([, v]) => v.needed > 0);
   const assignedIds = useMemo(() => new Set(assignments.map((a) => a.personnel_id)), [assignments]);
   const { data: phones = {} } = useQuery({ queryKey: ['staffing-phones', locationId, [...assignedIds]], enabled: canWrite && assignedIds.size > 0, queryFn: async () => { const { data, error } = await supabase.from('personnel').select('id,phone').in('id', [...assignedIds]); if (error) throw error; return Object.fromEntries(data.map(p => [p.id, p.phone])); } });
+  // Sizes and own safety gear (filled by workers on the assignment confirmation page) for the roster export.
+  const { data: gear = {} } = useQuery({ queryKey: ['staffing-gear', locationId, [...assignedIds]], enabled: crewMode && assignedIds.size > 0, queryFn: async () => { const { data, error } = await (supabase.from('personnel') as any).select('id,shirt_size,pants_waist,pants_length,boot_size,own_ppe').in('id', [...assignedIds]); if (error) throw error; return Object.fromEntries((data as CrewGear[]).map(p => [p.id, p])) as Record<string, CrewGear>; } });
   const needed = summary?.needed ?? 0;
   const assigned = summary?.assigned ?? assignments.filter(a=>!a.demobilized).length;
 
@@ -229,7 +231,7 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
   const tools = <>{projectId && <JoinRequests projectId={projectId} locationId={locationId} />}</>;
   return (
     <div className={crewMode ? "space-y-2" : "pt-2 border-t space-y-2"}>
-      {crewMode ? <LocationDayAttendance projectId={projectId || ''} locationId={locationId} timezone={timezone} canWrite={canWrite} crew={{ agencies, phones, assignments, onText: setTextIds, header: tools, onAssign: () => setAsgOpen(true), onRequirements: () => setReqOpen(true) }} /> : <><div className="flex flex-wrap items-center justify-between gap-2">
+      {crewMode ? <LocationDayAttendance projectId={projectId || ''} locationId={locationId} timezone={timezone} canWrite={canWrite} crew={{ agencies, phones, gear, assignments, onText: setTextIds, header: tools, onAssign: () => setAsgOpen(true), onRequirements: () => setReqOpen(true) }} /> : <><div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium whitespace-nowrap">Staffed {assigned}/{needed}{assignments.some(a=>a.demobilized)&&<span className="ml-1 text-xs font-normal text-muted-foreground">· {assignments.filter(a=>a.demobilized).length} demobilized not counted</span>}</span>
         {projectId && <JoinRequests projectId={projectId} locationId={locationId} />}
         {canWrite && (

@@ -99,6 +99,8 @@ const PrivacyPolicy = lazy(() => import("./pages/legal/PrivacyPolicy"));
 const TermsOfService = lazy(() => import("./pages/legal/TermsOfService"));
 const EULA = lazy(() => import("./pages/legal/EULA"));
 const Copyright = lazy(() => import("./pages/legal/Copyright"));
+const BiometricNotice = lazy(() => import("./pages/legal/BiometricNotice"));
+const AssignmentConfirm = lazy(() => import("./pages/AssignmentConfirm"));
 const Features = lazy(() => import("./pages/Features"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const PortalDashboard = lazy(() => import("./pages/portal/PortalDashboard"));
@@ -273,6 +275,7 @@ const App = () => {
                     <Route path="/legal/terms" element={<TermsOfService />} />
                     <Route path="/legal/eula" element={<EULA />} />
                     <Route path="/legal/copyright" element={<Copyright />} />
+                    <Route path="/legal/biometric" element={<BiometricNotice />} />
                     <Route path="/features" element={<Features />} />
                     {/* Public Application Form */}
                     <Route
@@ -287,6 +290,8 @@ const App = () => {
                     />
                     <Route path="/photo/:token" element={<PhotoRequest />} />
                     <Route path="/punch/:token" element={<SitePunch />} />
+                    {/* Personal confirmation link sent with an assignment text */}
+                    <Route path="/confirm/:token" element={<AssignmentConfirm />} />
                     <Route path="/join/:token" element={<ProjectJoin />} />
                     <Route path="/customer/:token" element={<CustomerPortal />} />
                     <Route path="/agency/:token" element={<AgencyPortal />} />

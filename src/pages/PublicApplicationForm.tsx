@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense, type ComponentProps, type ComponentType } from "react";
 import { renderMergeTags } from "@/lib/mergeTags";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { CheckCircle2, Loader2, Mail, Navigation, UserCheck, Facebook } from "lucide-react";
+import { CheckCircle2, Loader2, Mail, Navigation, Facebook, History, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,34 +24,52 @@ import {
 import { useJobPostingByToken, useSubmitApplication } from "@/integrations/supabase/hooks/usePublicApply";
 import { uploadPrivateFile } from '@/utils/privateUpload';
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
+import { toast as baseToast } from "sonner";
 import { FormField as FormFieldType, FormTheme, FormRow, CoreFieldsConfig, DEFAULT_CORE_FIELDS, FormSettings } from "@/integrations/supabase/hooks/useApplicationFormTemplates";
 import { AddressField, AddressValue } from "@/components/form-builder/AddressField";
 import { FormattedPhoneInput } from "@/components/form-builder/FormattedPhoneInput";
-import { LanguageSelector } from "@/components/form-builder/LanguageSelector";
 import { useFormTranslation } from "@/hooks/useFormTranslation";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { cn } from "@/lib/utils";
-import { SignaturePad } from "@/components/form-builder/SignaturePad";
-import { FormFileUpload } from "@/components/form-builder/FormFileUpload";
 import { useApplicantLookup, FoundApplicantData, LookupResult } from "@/hooks/useApplicantLookup";
 import { suggestEmailFix } from "@/lib/emailTypo";
 import { cleanName, normalizeEmail, normalizePhone, normalizeZip } from "@/lib/applyNormalize";
 import { captureAttribution } from "@/lib/applySource";
 import { SEO } from "@/components/SEO";
-import { IntakeConsentBlock } from "@/components/intake/IntakeConsentBlock";
-import { GenderRadio } from "@/components/intake/GenderRadio";
-import { ProfilePhotoCapture } from "@/components/intake/ProfilePhotoCapture";
-import { INTAKE_TEXT, intakeLang, SMS_CONSENT_VERSION, PHOTO_CONSENT_VERSION } from "@/lib/intakeConsents";
+import { ApplyBackground } from "@/components/apply/ApplyBackground";
+import { ApplyConsents } from "@/components/apply/ApplyConsents";
+import { ApplyHistory } from "@/components/apply/ApplyHistory";
+import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
+import { BIOMETRIC_CONSENT_VERSION } from "@/lib/applyFlow";
+
+/** Later-step pieces load on demand so the first screen (job card + entry choice) paints sooner. */
+function onDemand<T extends ComponentType<any>>(load: () => Promise<T>) {
+  const Lazy = lazy(() => load().then((c) => ({ default: c })));
+  return (props: ComponentProps<T>) => <Suspense fallback={null}><Lazy {...(props as any)} /></Suspense>;
+}
+const SignaturePad = onDemand(() => import("@/components/form-builder/SignaturePad").then((m) => m.SignaturePad));
+const FormFileUpload = onDemand(() => import("@/components/form-builder/FormFileUpload").then((m) => m.FormFileUpload));
+const ContactCodeDialog = onDemand(() => import("@/components/verification/ContactCodeDialog").then((m) => m.ContactCodeDialog));
+const BiometricPhotoStep = onDemand(() => import("@/components/apply/BiometricPhotoStep").then((m) => m.BiometricPhotoStep));
+import { ChipGroup } from "@/components/apply/ChipGroup";
+import { APPLY_LANG_KEY, FIELD_EN, FIELD_ES, FLOW_TEXT, STANDARD_IDS, initialApplyLang, isStartDate, optionLabel, standardQuestion, type FlowText, type HistoryRow } from "@/lib/applyFlow";
 import { ApplyBrandHeader, ApplyJobOverview, ApplyTrustFooter } from "@/components/apply/ApplyJobOverview";
-import { APPLY_TEXT, cleanJobText, shareDescription } from "@/lib/applyPage";
+import { APPLY_SHARE_IMAGE, cleanJobText, shareDescription, type ApplyLang } from "@/lib/applyPage";
 import { SocialPrefillButtons, SocialProfile } from "@/components/staffing/SocialPrefillButtons";
 import { CertificationsFormSection, saveCertifications, type CertEntry } from "@/components/staffing/CertificationsFormSection";
-import { ContactCodeDialog } from "@/components/verification/ContactCodeDialog";
 import { clearStoredDevice, readStoredDevice, writeStoredDevice, type StoredDevice } from "@/lib/applyDevice";
 import { VerificationRequiredError } from "@/integrations/supabase/hooks/usePublicApply";
-import { CONNECTION_SAVED_MESSAGE, isSubmitNetworkError, readApplicationDraft } from '@/lib/applicationSubmit';
+import { isSubmitNetworkError, readApplicationDraft } from '@/lib/applicationSubmit';
 
+
+// Messages appear at the top of the screen here: on phones the main action sits in a bar at the bottom,
+// and a message on top of it would block the next tap.
+const TOP = { position: "top-center" as const };
+const toast = {
+  error: (m: string) => baseToast.error(m, TOP),
+  info: (m: string) => baseToast.info(m, TOP),
+  success: (m: string) => baseToast.success(m, TOP),
+};
 
 // Helper function to render fields based on layout
 function renderFieldsWithLayout(
@@ -103,34 +121,24 @@ function renderFieldsWithLayout(
   return fields.map((field) => wrap(field));
 }
 
-// Base schema for core fields. Values are cleaned up first (formatting, +1, ZIP+4, stray spaces, common
-// email typos) and only rejected when still unusable.
-const baseSchema = z.object({
-  first_name: z.string().transform(cleanName).pipe(z.string().min(1, "First name is required / Falta el nombre")),
-  last_name: z.string().transform(cleanName).pipe(z.string().min(1, "Last name is required / Falta el apellido")),
-  email: z.string().transform(normalizeEmail).pipe(z.string().min(1, "Email is required / Falta el correo").email("That email doesn't look right / Revisa el correo")),
-  phone: z.string().transform(normalizePhone).pipe(
-    z.string()
-      .min(1, "Phone number is required / Falta el teléfono")
-      .regex(/^\d{10}$/, "Enter your 10-digit phone number / Ingresa tu número de 10 dígitos")),
+// Text-consent wording version: from 2026-12 the one-tap box covers Terms + text messages only (the face
+// photo has its own consent card and version).
+const SMS_CONSENT_VERSION = "sms-v4-2026-12-terms-sms";
+
+// Core fields. Values are cleaned up first (formatting, +1, ZIP+4, stray spaces, common email typos) and only
+// rejected when still unusable. Email is optional; messages follow the selected language.
+const makeSchema = (t: FlowText, requireZip: boolean) => z.object({
+  first_name: z.string().transform(cleanName).pipe(z.string().min(1, t.errFirst)),
+  last_name: z.string().transform(cleanName).pipe(z.string().min(1, t.errLast)),
+  email: z.string().optional().transform((v) => normalizeEmail(v ?? "")).pipe(z.union([z.literal(""), z.string().email(t.errEmail)])),
+  phone: z.string().transform(normalizePhone).pipe(z.string().regex(/^\d{10}$/, t.errPhone)),
   // Optional ZIP never blocks: anything without five digits is simply left empty.
-  home_zip: z.string().optional().transform((v) => normalizeZip(v)),
+  home_zip: requireZip
+    ? z.string().optional().transform((v) => normalizeZip(v)).pipe(z.string().min(1, t.errZip))
+    : z.string().optional().transform((v) => normalizeZip(v)),
   photo_url: z.string().optional(),
 });
-
-// Schema variant used when Home ZIP is marked required in the template settings.
-const schemaWithHomeZipRequired = baseSchema.extend({
-  home_zip: z.string().optional().transform((v) => normalizeZip(v)).pipe(
-    z.string().min(1, "Enter your 5-digit home ZIP code / Ingresa tu código postal de 5 dígitos")),
-});
-
-const CORE_FIELD_LABELS: Record<string, string> = {
-  first_name: "First name / Nombre",
-  last_name: "Last name / Apellido",
-  email: "Email / Correo",
-  phone: "Phone / Teléfono",
-  home_zip: "Home ZIP code / Código postal",
-};
+type ApplyValues = { first_name: string; last_name: string; email: string; phone: string; home_zip?: string; photo_url?: string };
 
 const FRG_FACEBOOK_URL = "https://www.facebook.com/profile.php?id=100090326967604";
 const REDIRECT_SECONDS = 4;
@@ -140,7 +148,7 @@ const REDIRECT_SECONDS = 4;
  * applicant to FRG's Facebook page. The explicit button beside it stays usable
  * for anyone whose browser blocks the automatic navigation.
  */
-function FacebookFollowRedirect() {
+function FacebookFollowRedirect({ label }: { label: (seconds: number) => string }) {
   const [secondsLeft, setSecondsLeft] = useState(REDIRECT_SECONDS);
   const redirected = useRef(false);
 
@@ -166,7 +174,7 @@ function FacebookFollowRedirect() {
   if (secondsLeft <= 0) return null;
 
   return (
-    <p className="text-xs text-muted-foreground">Redirecting in {secondsLeft}…</p>
+    <p className="text-xs text-muted-foreground">{label(secondsLeft)}</p>
   );
 }
 
@@ -214,10 +222,22 @@ export default function PublicApplicationForm() {
 
   const [smsConsent, setSmsConsent] = useState(false);
   const [smsConsentError, setSmsConsentError] = useState<string | null>(null);
-  const [photoConsent, setPhotoConsent] = useState(false);
-  const [photoConsentError, setPhotoConsentError] = useState<string | null>(null);
+  // Biometric (face photo) consent: separate from the one-tap box and stored with its own timestamp.
+  const [bioConsent, setBioConsent] = useState(false);
   const [gender, setGender] = useState<"male" | "female" | null>(null);
-  const [genderError, setGenderError] = useState<string | null>(null);
+  // Language for every string on the page: saved choice, else the phone's language.
+  const [lang, setLang] = useState<ApplyLang>(() => {
+    try { return initialApplyLang(localStorage.getItem(APPLY_LANG_KEY), navigator.language); } catch { return "en"; }
+  });
+  const t = FLOW_TEXT[lang];
+  const changeLang = useCallback((l: ApplyLang) => { setLang(l); try { localStorage.setItem(APPLY_LANG_KEY, l); } catch { /* storage unavailable */ } }, []);
+  useEffect(() => { const prev = document.documentElement.lang; document.documentElement.lang = lang; return () => { document.documentElement.lang = prev; }; }, [lang]);
+  // New applicants: three short steps. Returning: phone → code → one confirm screen.
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [returningStep, setReturningStep] = useState(false);
+  const [notFoundNotice, setNotFoundNotice] = useState(false);
+  const [history, setHistory] = useState<HistoryRow[] | null>(null);
+  const formCardRef = useRef<HTMLDivElement>(null);
   
   // Returning applicant auto-fill state
   const [isReturningApplicant, setIsReturningApplicant] = useState(false);
@@ -251,20 +271,26 @@ export default function PublicApplicationForm() {
     useGeolocation(!!formSettings.requireLocation);
 
 
-  // Translation hook
-  const {
-    currentLanguage,
-    changeLanguage,
-    isTranslating,
-    getCoreLabel,
-    getCustomField,
-    getUIText,
-    supportedLanguages,
-  } = useFormTranslation({
+  // Standard questions and the company's own forms have built-in Spanish; only other staff-written
+  // questions (and a custom thank-you message) need the translation service.
+  const untranslatedFields = customFields.filter((f) => !STANDARD_IDS.has(f.id) && !FIELD_ES[f.id]);
+  const { getCustomField, getUIText } = useFormTranslation({
     formTemplateId,
-    customFields,
+    customFields: untranslatedFields,
     successMessage: successMessage || undefined,
+    language: lang,
+    enabled: untranslatedFields.length > 0 || !!successMessage,
   });
+  const fieldText = (field: FormFieldType) => {
+    const own = { label: field.label, placeholder: field.placeholder, helpText: field.helpText, options: field.options };
+    if (lang === "es") {
+      const es = FIELD_ES[field.id];
+      if (es) return { label: es.label, placeholder: es.placeholder, helpText: es.helpText, options: field.options?.map((o) => es.options?.[o] ?? o) };
+      const translated = getCustomField(field.id);
+      return translated.label ? translated : own;
+    }
+    return FIELD_EN[field.id] ? { ...own, label: FIELD_EN[field.id].label } : own;
+  };
 
   // Fetch form template if the posting has one
   useEffect(() => {
@@ -330,7 +356,7 @@ export default function PublicApplicationForm() {
     }
   }, [posting]);
 
-  const activeSchema = formSettings.requireHomeZip ? schemaWithHomeZipRequired : baseSchema;
+  const activeSchema = useMemo(() => makeSchema(t, !!formSettings.requireHomeZip), [t, formSettings.requireHomeZip]);
   const form = useForm({
     resolver: zodResolver(activeSchema),
     defaultValues: {
@@ -626,7 +652,6 @@ export default function PublicApplicationForm() {
     
     setIsReturningApplicant(true);
     setCoreFieldsLocked(true);
-    toast.success("Welcome back! We've pre-filled your information from your previous application.");
   }, [form, customFields, savedDraft]);
 
   // Contact lookups no longer prefill on blur: profile data requires a verified code proof (lookup-applicant).
@@ -658,7 +683,9 @@ export default function PublicApplicationForm() {
       }
     });
     setCustomAnswers(defaults);
-    toast.info("You can now enter new information.");
+    setHistory(null);
+    setExpressPath("new");
+    setStep(1);
   }, [clearApplicant, form, customFields]);
 
   // Phone-first step: check_returning_contact returns ONLY a boolean. Known numbers get a texted code;
@@ -671,7 +698,7 @@ export default function PublicApplicationForm() {
   const handlePhoneContinue = useCallback(async () => {
     const digits = stepPhone.replace(/\D/g, "").slice(-10);
     if (digits.length !== 10) {
-      toast.error("Enter a 10-digit mobile number / Ingresa un número de 10 dígitos");
+      toast.error(t.errPhone);
       return;
     }
     form.setValue("phone", digits);
@@ -684,6 +711,8 @@ export default function PublicApplicationForm() {
         logEvent("phone_returning_found");
         setPhoneCodeOpen(true);
       } else {
+        // Not on file: say so and continue as new with the number already filled in.
+        setNotFoundNotice(true);
         setExpressPath("new");
       }
     } catch (err: any) {
@@ -692,7 +721,7 @@ export default function PublicApplicationForm() {
     } finally {
       setExpressChecking(false);
     }
-  }, [stepPhone, form, logEvent]);
+  }, [stepPhone, form, logEvent, t]);
 
   // Shared by code verification, remembered device and texted links: all end with a fresh phone proof.
   const applyPhoneProof = useCallback(async (proof_id: string) => {
@@ -704,7 +733,12 @@ export default function PublicApplicationForm() {
       form.setValue("phone", digits);
       setPhoneProofMode(true);
       setExpressPath("returning");
+      // "Your applications": only ever requested with the verified code proof; the server refuses anything else.
+      supabase.rpc("applicant_application_history" as any, { p_proof: proof_id, p_phone: digits }).then(({ data, error }) => {
+        setHistory(error || !Array.isArray(data) ? [] : (data as HistoryRow[]));
+      });
     } else {
+      setNotFoundNotice(true);
       setExpressPath("new");
     }
   }, [form, lookupApplicant, handleAutoFill]);
@@ -822,14 +856,12 @@ export default function PublicApplicationForm() {
           try {
             const { data } = await supabase.rpc("check_returning_contact", { _contact: profile.email });
             setExpressPath(data === true ? "returning" : "new");
-            if (data === true) toast.success("Welcome back — we already have your file on record.");
           } catch {
             setExpressPath((p) => p ?? "new");
           }
         } else {
           setExpressPath((p) => p ?? "new");
         }
-        toast.success("Prefilled from your profile");
       } catch (err: any) {
         console.warn("[SocialPrefill] failed", err);
       }
@@ -909,7 +941,7 @@ export default function PublicApplicationForm() {
       const value = customAnswers[field.id];
 
       if (value === undefined || value === "" || value === null) {
-        fail(field, `Required / Obligatorio: ${field.label}`);
+        fail(field, t.errRequired(fieldText(field).label));
         continue;
       }
 
@@ -917,7 +949,7 @@ export default function PublicApplicationForm() {
         const isEmptyObject = typeof value === "object" && Object.keys(value).length === 0;
         const isValidUrl = typeof value === "string" && value.startsWith("http");
         if (isEmptyObject || !isValidUrl) {
-          fail(field, `Please upload a file for ${field.label}`);
+          fail(field, t.errUpload(fieldText(field).label));
           continue;
         }
       }
@@ -925,13 +957,13 @@ export default function PublicApplicationForm() {
       if (field.type === "address" && typeof value === "object") {
         const addr = value as AddressValue;
         if (!addr.street || !addr.city || !addr.state || !addr.zip) {
-          fail(field, `Please complete all required fields in ${field.label}`);
+          fail(field, t.errAddress(fieldText(field).label));
           continue;
         }
       }
 
       if (field.type === "multiselect" && Array.isArray(value) && value.length === 0) {
-        fail(field, `Required / Obligatorio: ${field.label}`);
+        fail(field, t.errRequired(fieldText(field).label));
       }
     }
 
@@ -960,9 +992,10 @@ export default function PublicApplicationForm() {
     form.reset(savedDraft.values);
     setCustomAnswers(savedDraft.customAnswers || {});
     setExpressPath(savedDraft.expressPath || 'new');
+    setStep(savedDraft.step === 2 || savedDraft.step === 3 ? savedDraft.step : 1);
     setPositionApplyingFor(savedDraft.positionApplyingFor || '');
     setSmsConsent(!!savedDraft.smsConsent);
-    setPhotoConsent(!!savedDraft.photoConsent);
+    setBioConsent(!!savedDraft.bioConsent);
     setGender(savedDraft.gender || null);
     setCertEntries(savedDraft.certEntries || []);
   }, [savedDraft, form]);
@@ -970,24 +1003,24 @@ export default function PublicApplicationForm() {
   useEffect(() => {
     const save = () => {
       if (submitted || expressPath === null) return;
-      try { sessionStorage.setItem(draftKey, JSON.stringify({ savedAt: Date.now(), values: form.getValues(), customAnswers, expressPath, positionApplyingFor, smsConsent, photoConsent, gender, certEntries })); }
+      try { sessionStorage.setItem(draftKey, JSON.stringify({ savedAt: Date.now(), values: form.getValues(), customAnswers, expressPath, step, positionApplyingFor, smsConsent, bioConsent, gender, certEntries })); }
       catch { /* Storage can be unavailable; in-memory form remains intact. */ }
     };
     save();
     const subscription = form.watch(save);
     return () => subscription.unsubscribe();
-  }, [draftKey, form, customAnswers, expressPath, positionApplyingFor, smsConsent, photoConsent, gender, certEntries, submitted]);
+  }, [draftKey, form, customAnswers, expressPath, step, positionApplyingFor, smsConsent, bioConsent, gender, certEntries, submitted]);
 
   // One submit at a time: a second tap while intake/certs are still saving used to
   // re-submit and rotate the intake receipt, so the first tap's consents were rejected.
   const submitLockRef = useRef(false);
-  const onSubmit = async (data: z.infer<typeof baseSchema>) => {
+  const onSubmit = async (data: ApplyValues) => {
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     try { await onSubmitInner(data); } finally { submitLockRef.current = false; }
   };
 
-  const onSubmitInner = async (data: z.infer<typeof baseSchema>) => {
+  const onSubmitInner = async (data: ApplyValues) => {
     if (!posting) return;
 
     // Clear previous errors
@@ -996,36 +1029,33 @@ export default function PublicApplicationForm() {
     setSubmitFailureMessage(null);
     setCustomFieldErrors({});
 
-    const it = INTAKE_TEXT[intakeLang(currentLanguage)];
-    setPhotoConsentError(null);
-    setGenderError(null);
-    let consentBlocked = false;
-    if (!smsConsent) { setSmsConsentError(it.smsError); consentBlocked = true; }
-    if (!photoConsent) { setPhotoConsentError(it.photoError); consentBlocked = true; }
-    if (!isExpressMode && !gender) { setGenderError(it.genderError); consentBlocked = true; }
-    if (consentBlocked) {
-      const consentMissing = !smsConsent || !photoConsent;
-      logEvent("submit_blocked", { stage: "intake_consents_required", fieldId: consentMissing ? "consents" : "gender" });
-      toast.error(consentMissing ? it.agreeError : it.genderError);
-      // The consent box and gender sit at the top of a long form: bring the missing one into view.
-      focusField(consentMissing ? "intake-consents" : "intake-gender");
-      return;
-    }
-
-    // Validate required profile photo (skipped in express mode)
-    const requiresPhoto = !isExpressMode && coreFields.profilePicture && (formSettings.requireProfilePhoto !== false);
-    if (requiresPhoto && !data.photo_url) {
-      setPhotoError(it.photoRequired);
-      logEvent("submit_blocked", { stage: "photo_required" });
-      toast.error("Please upload a profile photo to submit your application");
-      return;
-    }
-
     // Position select required when the posting has positions
     if (postingPositionList.length > 0 && !selectedPosition) {
       logEvent("submit_blocked", { stage: "position_required" });
-      toast.error("Please select the position you're applying for / Selecciona el puesto");
-      focusField("position");
+      toast.error(t.errPosition);
+      if (!isExpressMode) setStep(2);
+      setTimeout(() => focusField("position"), 0);
+      return;
+    }
+
+    // Identity photo (skipped for returning applicants). It is only ever kept with the biometric consent.
+    const photoUrl = bioConsent ? data.photo_url || "" : "";
+    const requiresPhoto = !isExpressMode && coreFields.profilePicture && (formSettings.requireProfilePhoto !== false);
+    if (requiresPhoto && !photoUrl) {
+      const message = bioConsent ? t.errPhotoRequired : t.bioRequired;
+      setPhotoError(message);
+      logEvent("submit_blocked", { stage: "photo_required" });
+      toast.error(message);
+      focusField("biometric");
+      return;
+    }
+
+    // One tap: Terms + text messages.
+    if (!smsConsent) {
+      setSmsConsentError(t.errConsent);
+      logEvent("submit_blocked", { stage: "intake_consents_required", fieldId: "consents" });
+      toast.error(t.errConsent);
+      focusField("intake-consents");
       return;
     }
 
@@ -1035,18 +1065,9 @@ export default function PublicApplicationForm() {
         stage: "location_required",
         message: geoData.error || "No location captured",
       });
-      toast.error("Location access is required to submit this form. Please enable location services and try again.");
+      toast.error(t.errLocation);
       return;
     }
-
-    // Validate SMS consent if required
-    if (formSettings.requireSmsConsent && !smsConsent) {
-      setSmsConsentError("You must consent to SMS notifications to complete this application");
-      logEvent("submit_blocked", { stage: "sms_consent_required" });
-      toast.error("You must consent to SMS notifications to complete this application");
-      return;
-    }
-
 
     // Validate custom fields
     if (!validateCustomFields()) return;
@@ -1112,7 +1133,7 @@ export default function PublicApplicationForm() {
           city: extractedCity || undefined,
           state: extractedState || undefined,
           home_zip: extractedZip || data.home_zip,
-          photo_url: data.photo_url,
+          photo_url: photoUrl || undefined,
         },
         answers: {
           ...customAnswers,
@@ -1140,12 +1161,13 @@ export default function PublicApplicationForm() {
           const recordIntake = () => supabase.rpc("record_applicant_intake_secure", {
             p_application: appId, p_receipt: r.intake_token, p_intake: {
             gender: gender,
-            photo_url: data.photo_url || null,
+            photo_url: photoUrl || null,
             sms_consent: smsConsent,
             sms_version: SMS_CONSENT_VERSION,
-            photo_consent: photoConsent,
-            photo_version: PHOTO_CONSENT_VERSION,
-            language: intakeLang(currentLanguage), },
+            // The face photo is stored only with its own consent, recorded separately from the one-tap box.
+            biometric_consent: !!photoUrl && bioConsent,
+            biometric_version: BIOMETRIC_CONSENT_VERSION,
+            language: lang, },
           });
           let { error: intakeErr } = await recordIntake();
           // One quiet retry for a dropped connection; the application itself is already saved,
@@ -1173,7 +1195,7 @@ export default function PublicApplicationForm() {
           _application_id: appId,
         });
       }
-      toast.success("Thank you for applying! We appreciate your interest and will review your application soon.");
+      toast.success(t.successToast);
       setSubmitted(true);
       try { sessionStorage.removeItem(draftKey); } catch { /* unavailable storage */ }
     } catch (err: any) {
@@ -1185,21 +1207,10 @@ export default function PublicApplicationForm() {
       }
       console.error("[Form] Application submission error:", err);
 
-      let friendly =
-        "We couldn't send your application just now. Please try again in a moment. / No pudimos enviar tu solicitud. Inténtalo de nuevo en un momento.";
-
-      if (isSubmitNetworkError(err)) {
-        friendly = CONNECTION_SAVED_MESSAGE;
-      } else if (err?.message === "DUPLICATE_APPLICATION" || err?.code === "23505") {
-        friendly =
-          "You've already applied for this position. / Ya aplicaste para esta posición.";
-      } else if (err?.message?.includes("row-level security")) {
-        friendly =
-          "Something on our side blocked the submission. We've been notified — please try again shortly. / Algo de nuestro lado bloqueó el envío. Ya fuimos notificados; inténtalo pronto.";
-      } else if (err?.code === "PGRST301") {
-        friendly =
-          "Connection problem. Please check your signal and try again. / Problema de conexión. Revisa tu señal e inténtalo de nuevo.";
-      }
+      let friendly: string = t.failGeneric;
+      if (isSubmitNetworkError(err) || err?.code === "PGRST301") friendly = t.failConnection;
+      else if (err?.message === "DUPLICATE_APPLICATION" || err?.code === "23505") friendly = t.failDuplicate;
+      else if (err?.message?.includes("row-level security")) friendly = t.failBlocked;
 
       logEvent("submit_error", {
         stage: isExpressMode ? "express" : "full",
@@ -1211,13 +1222,50 @@ export default function PublicApplicationForm() {
   };
 
 
+  // A field flagged by Continue is re-checked as the applicant fixes it, so its message clears right away.
+  useEffect(() => {
+    const sub = form.watch((_values, { name }) => { if (name && form.getFieldState(name).error) void form.trigger(name); });
+    return () => sub.unsubscribe();
+  }, [form]);
+
+  const scrollToForm = () => setTimeout(() => formCardRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 0);
+  const CORE_KEYS = ["first_name", "last_name", "phone", "email", "home_zip"] as const;
+  /** A core field is wrong: say what, and take the applicant to it (step 1). */
+  const reportCoreError = () => {
+    const firstKey = CORE_KEYS.find((k) => form.getFieldState(k).error);
+    if (!firstKey) return;
+    const message = String(form.getFieldState(firstKey).error?.message || "");
+    logEvent("submit_blocked", { stage: "core_field_invalid", fieldId: firstKey, message });
+    toast.error(message);
+    if (!isExpressMode) setStep(1);
+    setTimeout(() => focusField(`core-${firstKey}`), 0);
+  };
+  const onInvalid = () => reportCoreError();
+  const startNew = () => { setExpressPath("new"); setStep(1); scrollToForm(); };
+  const goBack = () => { setStep((s) => (s === 3 ? 2 : 1)); scrollToForm(); };
+  const goNext = async () => {
+    if (step === 1) {
+      if (!(await form.trigger([...CORE_KEYS]))) { reportCoreError(); return; }
+      setStep(2); scrollToForm();
+    } else if (step === 2) {
+      if (postingPositionList.length > 0 && !selectedPosition) {
+        logEvent("submit_blocked", { stage: "position_required" });
+        toast.error(t.errPosition);
+        focusField("position");
+        return;
+      }
+      if (!validateCustomFields()) return;
+      setStep(3); scrollToForm();
+    }
+  };
+
   const updateCustomAnswer = (fieldId: string, value: any) => {
     setCustomAnswers(prev => ({ ...prev, [fieldId]: value }));
   };
 
   const renderCustomField = (field: FormFieldType) => {
     const value = customAnswers[field.id];
-    const translated = getCustomField(field.id);
+    const translated = fieldText(field);
     const isFieldLocked = lockedAnswerIds.has(field.id);
     
     // Locked styling
@@ -1249,6 +1297,7 @@ export default function PublicApplicationForm() {
               {field.required && " *"}
             </FormLabel>
             <Input
+              aria-label={translated.label}
               value={value || ""}
               onChange={(e) => !isFieldLocked && updateCustomAnswer(field.id, e.target.value)}
               placeholder={translated.placeholder}
@@ -1273,6 +1322,7 @@ export default function PublicApplicationForm() {
                 </div>
               )}
               <Input
+                aria-label={translated.label}
                 type="email"
                 value={value || ""}
                 onChange={(e) => !isFieldLocked && updateCustomAnswer(field.id, e.target.value)}
@@ -1340,6 +1390,7 @@ export default function PublicApplicationForm() {
               {field.required && " *"}
             </FormLabel>
             <Textarea
+              aria-label={translated.label}
               value={value || ""}
               onChange={(e) => !isFieldLocked && updateCustomAnswer(field.id, e.target.value)}
               placeholder={translated.placeholder}
@@ -1358,6 +1409,7 @@ export default function PublicApplicationForm() {
               {field.required && " *"}
             </FormLabel>
             <Input
+              aria-label={translated.label}
               type="number"
               value={value || ""}
               onChange={(e) => !isFieldLocked && updateCustomAnswer(field.id, e.target.value)}
@@ -1382,12 +1434,12 @@ export default function PublicApplicationForm() {
               disabled={isFieldLocked}
             >
               <SelectTrigger className={cn(lockedInputClass)}>
-                <SelectValue placeholder={`Select ${translated.label.toLowerCase()}`} />
+                <SelectValue placeholder={t.selectOne} />
               </SelectTrigger>
               <SelectContent>
-                {(translated.options || field.options)?.map((option) => (
+                {(field.options ?? []).map((option, oi) => (
                   <SelectItem key={option} value={option}>
-                    {option}
+                    {translated.options?.[oi] ?? option}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1398,7 +1450,7 @@ export default function PublicApplicationForm() {
 
       case "multiselect":
         const selectedValues = Array.isArray(value) ? value : [];
-        const multiselectOptions = translated.options || field.options || [];
+        const multiselectOptions = field.options || [];
         return (
           <div key={field.id} className={cn("space-y-2", isFieldLocked && "opacity-70 pointer-events-none")}>
             <FormLabel>
@@ -1420,7 +1472,7 @@ export default function PublicApplicationForm() {
                       }
                     }}
                   />
-                  <Label className="font-normal text-sm">{option}</Label>
+                  <Label className="font-normal text-sm">{translated.options?.[multiselectOptions.indexOf(option)] ?? option}</Label>
                 </div>
               ))}
             </div>
@@ -1447,7 +1499,7 @@ export default function PublicApplicationForm() {
         );
 
       case "radio":
-        const radioOptions = translated.options || field.options || [];
+        const radioOptions = field.options || [];
         return (
           <div key={field.id} className={cn("space-y-2", isFieldLocked && "opacity-70 pointer-events-none")}>
             <FormLabel>
@@ -1464,7 +1516,7 @@ export default function PublicApplicationForm() {
                 <div key={option} className="flex items-center space-x-2">
                   <RadioGroupItem value={option} id={`${field.id}-${option}`} disabled={isFieldLocked} />
                   <FormLabel htmlFor={`${field.id}-${option}`} className="font-normal">
-                    {option}
+                    {translated.options?.[radioOptions.indexOf(option)] ?? option}
                   </FormLabel>
                 </div>
               ))}
@@ -1481,6 +1533,7 @@ export default function PublicApplicationForm() {
               {field.required && " *"}
             </FormLabel>
             <Input
+              aria-label={translated.label}
               type="date"
               value={value || ""}
               onChange={(e) => !isFieldLocked && updateCustomAnswer(field.id, e.target.value)}
@@ -1530,32 +1583,12 @@ export default function PublicApplicationForm() {
     }
   };
 
-  // Get background style from theme
-  // Detect mobile devices - iOS Safari has rendering bugs with background-attachment: fixed
-  const isMobile = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-
-  const getBackgroundStyle = () => {
-    if (theme.backgroundImage) {
-      return {
-        backgroundImage: `url(${theme.backgroundImage})`,
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        // Use scroll on mobile to prevent black screen when camera/photo picker is triggered
-        backgroundAttachment: isMobile ? "scroll" : "fixed",
-      };
-    }
-    if (theme.backgroundGradient) {
-      return { background: theme.backgroundGradient };
-    }
-    if (theme.backgroundColor) {
-      return { backgroundColor: theme.backgroundColor };
-    }
-    return {};
-  };
+  // Template background (when staff set one) replaces the company photo; otherwise the hero is used.
+  const cardClass = "border-white/10 bg-background/92 shadow-xl";
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted/30">
+      <div className="flex min-h-screen items-center justify-center bg-background">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
@@ -1563,64 +1596,90 @@ export default function PublicApplicationForm() {
 
   if (error || !posting) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
-        <Card className="max-w-md w-full">
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <CardTitle className="text-destructive">Position Unavailable</CardTitle>
-            <CardDescription>
-              This job posting is no longer accepting applications or does not exist.
-            </CardDescription>
+            <CardTitle className="text-destructive">{t.unavailableTitle}</CardTitle>
+            <CardDescription>{t.unavailable}</CardDescription>
           </CardHeader>
         </Card>
       </div>
     );
   }
 
+  const languageToggle = <ApplyLanguageToggle lang={lang} onChange={changeLang} />;
+
   if (submitted) {
     return (
-      <div 
-        className="min-h-screen flex items-center justify-center p-4"
-        style={{
-          ...getBackgroundStyle(),
-          fontFamily: theme.fontFamily || "inherit",
-        }}
-      >
-        <Card className="max-w-md w-full">
-          <CardHeader className="text-center">
-            <CheckCircle2 className="h-16 w-16 text-green-500 mx-auto mb-4" />
-            <CardTitle>Application Received!</CardTitle>
-            <CardDescription>
-              {successMessage || "Thank you for applying. We will review your application and contact you if you're selected."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-center">
-            <p className="text-sm font-medium">
-              Follow us on Facebook for new job postings
-              <span className="mt-0.5 block text-muted-foreground">
-                Síguenos en Facebook para nuevos trabajos
-              </span>
-            </p>
-            <Button
-              asChild
-              size="lg"
-              className="w-full bg-facebook text-facebook-foreground hover:bg-facebook/90"
-            >
-              <a href={FRG_FACEBOOK_URL} rel="noopener noreferrer">
-                <Facebook className="h-5 w-5" />
-                Follow us on Facebook
-              </a>
-            </Button>
-            <FacebookFollowRedirect />
-          </CardContent>
-        </Card>
+      <div className="relative min-h-screen" style={{ fontFamily: theme.fontFamily || "inherit" }}>
+        <ApplyBackground customUrl={theme.backgroundImage} />
+        <main className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-4">
+          <ApplyBrandHeader lang={lang} languageSelector={languageToggle} />
+          <Card className={cardClass}>
+            <CardHeader className="text-center">
+              <CheckCircle2 className="mx-auto mb-4 h-16 w-16 text-green-500" />
+              <h1 className="text-2xl font-semibold leading-tight tracking-tight">{t.successTitle}</h1>
+              <CardDescription>{successMessage ? (lang === "es" ? getUIText("successMessage") : successMessage) : t.successDefault}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-center">
+              <p className="text-sm font-medium">{t.follow}</p>
+              <Button asChild size="lg" className="w-full bg-facebook text-facebook-foreground hover:bg-facebook/90">
+                <a href={FRG_FACEBOOK_URL} rel="noopener noreferrer">
+                  <Facebook className="h-5 w-5" />
+                  {t.followBtn}
+                </a>
+              </Button>
+              <FacebookFollowRedirect label={t.redirecting} />
+            </CardContent>
+          </Card>
+        </main>
       </div>
     );
   }
 
   const taskOrder = posting.project_task_orders;
-  const applyLang = intakeLang(currentLanguage);
-  const showPhoneStep = expressPath === null && !showDeviceOffer && linkState !== "redeeming";
-  const hasTheme = theme.backgroundImage || theme.backgroundGradient || theme.backgroundColor;
+  const positions = ((posting as any).positions ?? []) as any[];
+  const entryOpen = expressPath === null && !showDeviceOffer && linkState !== "redeeming";
+  const showEntry = entryOpen && !returningStep;
+  const showReturningPhone = entryOpen && returningStep;
+  const showYou = isExpressMode || step === 1;
+  const showJob = isExpressMode || step === 2;
+  const showIdentity = isExpressMode || step === 3;
+  const photoRequired = formSettings.requireProfilePhoto !== false;
+  const busy = submitApplication.isPending || isAnyFileUploading;
+  const primaryLabel = isAnyFileUploading ? t.uploadingFiles : submitApplication.isPending ? t.submitting
+    : isExpressMode ? t.reapply : step < 3 ? t.cont : (lang === "en" && theme.buttonText) || t.submit;
+  const visibleFields = isExpressMode ? customFields.filter((f) => f.required) : customFields;
+  const standardFields = visibleFields.filter((f) => STANDARD_IDS.has(f.id));
+  const otherFields = visibleFields.filter((f) => !STANDARD_IDS.has(f.id));
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const stickyBar = showReturningPhone || expressPath !== null;
+
+  const renderStandard = (field: FormFieldType) => {
+    const q = standardQuestion(field.id);
+    const raw = customAnswers[field.id];
+    const value = field.id === "available_start" && isStartDate(raw) ? "Later" : typeof raw === "string" ? raw : "";
+    const fieldError = customFieldErrors[field.id];
+    return (
+      <div key={field.id} data-field-id={field.id} className={cn("scroll-mt-24 space-y-2", fieldError && "rounded-lg border-2 border-destructive bg-destructive/5 p-3")}>
+        <ChipGroup
+          label={`${q?.[lang] ?? field.label}${field.required ? " *" : ""}`}
+          options={(field.options ?? []).map((o) => ({ value: o, label: optionLabel(q, o, lang) }))}
+          value={value}
+          compact={field.id === "days_per_week"}
+          disabled={lockedAnswerIds.has(field.id)}
+          onChange={(v) => updateCustomAnswer(field.id, v)}
+        />
+        {field.id === "available_start" && value === "Later" && (
+          <div className="space-y-1">
+            <Label htmlFor="apply-start-date" className="text-sm">{t.laterDate} <span className="text-muted-foreground">({t.optional})</span></Label>
+            <Input id="apply-start-date" type="date" min={todayIso} className="w-48" value={isStartDate(raw) ? raw : ""} onChange={(e) => updateCustomAnswer(field.id, e.target.value || "Later")} />
+          </div>
+        )}
+        {fieldError && <p role="alert" className="text-sm font-medium text-destructive">{fieldError}</p>}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -1631,7 +1690,8 @@ export default function PublicApplicationForm() {
           context={{ kind: "apply", posting_id: posting.id, posting_token: token, agency_token: searchParams.get("agency") || undefined }}
           contactType={codeChannel === "sms" ? "phone" : "email"}
           contact={codeChannel === "sms" ? form.getValues("phone") : form.getValues("email")}
-          intro="This contact is already on file. Enter the code we sent to confirm it's you. / Este contacto ya está registrado. Ingresa el código que enviamos para confirmar que eres tú."
+          lang={lang}
+          intro={t.codeOnFile}
           onVerified={(proof_id) => { verificationRef.current = { proof_id }; logEvent("verification_passed"); void form.handleSubmit(onSubmit)(); }}
           onSkip={() => { verificationRef.current = { skip: true }; logEvent("verification_skipped"); void form.handleSubmit(onSubmit)(); }}
         />
@@ -1643,491 +1703,314 @@ export default function PublicApplicationForm() {
           context={{ kind: "apply", posting_id: posting.id, posting_token: token, agency_token: searchParams.get("agency") || undefined }}
           contactType="phone"
           contact={form.getValues("phone")}
-          intro={`Welcome back! We texted a code to ${maskedStepPhone}. / ¡Bienvenido de nuevo! Te enviamos un código al ${maskedStepPhone}.`}
-          skipLabel="Continue without code / Continuar sin código"
+          lang={lang}
+          intro={t.codeWelcome(maskedStepPhone)}
+          skipLabel={t.codeSkipNew}
           onVerified={(proof_id) => { void handlePhoneVerified(proof_id); }}
           onSkip={() => { logEvent("phone_code_skipped"); toFullFormWithPhone(); }}
-          onSendFailed={(reason) => { logEvent("verification_send_failed", { stage: "phone_step", message: reason }); toast.info("We couldn't text a code — please continue with the form. / No pudimos enviar el código — continúa con la solicitud."); toFullFormWithPhone(); }}
+          onSendFailed={(reason) => { logEvent("verification_send_failed", { stage: "phone_step", message: reason }); toast.info(t.codeCouldntText); toFullFormWithPhone(); }}
         />
       )}
-      <SEO 
+      <SEO
         title={`Apply - ${taskOrder.title}`}
-        description={shareDescription(taskOrder as any, ((posting as any).positions ?? []) as any).slice(0, 200)}
-        image={theme.backgroundImage}
+        description={shareDescription(taskOrder as any, positions as any).slice(0, 200)}
+        image={APPLY_SHARE_IMAGE}
       />
-      <div 
-        className={cn("min-h-screen py-8 px-4", !hasTheme && "bg-muted/30")}
-        style={{
-          ...getBackgroundStyle(),
-          fontFamily: theme.fontFamily || "inherit",
-        }}
-      >
-      <main className={cn("max-w-2xl mx-auto space-y-6", showPhoneStep && "pb-20 sm:pb-0")}>
-        <ApplyBrandHeader
-          lang={applyLang}
-          languageSelector={
-            <LanguageSelector
-              currentLanguage={currentLanguage}
-              onLanguageChange={changeLanguage}
-              isTranslating={isTranslating}
-            />
-          }
-        />
+      <div className="relative min-h-screen" style={{ fontFamily: theme.fontFamily || "inherit" }}>
+        <ApplyBackground customUrl={theme.backgroundImage} />
+        <main className={cn("relative z-10 mx-auto max-w-2xl space-y-5 px-4 py-6", stickyBar && "pb-28 sm:pb-8")}>
+          <ApplyBrandHeader lang={lang} languageSelector={languageToggle} />
 
-        {/* The job: each fact once, positions with pay, the work, what we provide, requirements */}
-        <ApplyJobOverview
-          taskOrder={taskOrder as any}
-          positions={((posting as any).positions ?? []) as any}
-          lang={applyLang}
-          fallbackDescription={taskOrder.job_description ? cleanJobText(renderMergeTags(taskOrder.job_description, {
-            project: (taskOrder as any).projects ?? null,
-            taskOrder,
-            positions: ((posting as any).positions ?? []) as any,
-          })) : null}
-          className={cn(theme.backgroundImage && "backdrop-blur-sm")}
-          style={theme.backgroundImage ? {
-            backgroundColor: `hsl(var(--background) / ${(theme.cardOpacity ?? 90) / 100})`
-          } : undefined}
-        />
+          {/* The job: each fact once, positions with pay, the work, what we provide, requirements. Folds once the applicant starts. */}
+          <ApplyJobOverview
+            taskOrder={taskOrder as any}
+            positions={positions as any}
+            lang={lang}
+            compact={expressPath !== null || returningStep}
+            fallbackDescription={taskOrder.job_description ? cleanJobText(renderMergeTags(taskOrder.job_description, {
+              project: (taskOrder as any).projects ?? null,
+              taskOrder,
+              positions: positions as any,
+            })) : null}
+            className={cardClass}
+          />
 
-        {/* Remembered device */}
-        {showDeviceOffer && linkState !== "redeeming" && (
-          <Card
-            className={cn(theme.backgroundImage && "backdrop-blur-sm")}
-            style={theme.backgroundImage ? {
-              backgroundColor: `hsl(var(--background) / ${(theme.cardOpacity ?? 90) / 100})`
-            } : undefined}
-          >
-            <CardHeader>
-              <CardTitle className="text-lg">Apply as {deviceInfo!.label}? / ¿Aplicar como {deviceInfo!.label}?</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Button type="button" size="lg" className="w-full h-12 text-base" disabled={deviceBusy} onClick={() => { void handleDeviceApply(); }}>
-                {deviceBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : "Apply / Aplicar"}
-              </Button>
-              <button type="button" className="block w-full text-center text-sm text-muted-foreground underline underline-offset-2" disabled={deviceBusy} onClick={handleDeviceNotMe}>
-                Not me / No soy yo
+          {/* Entry choice: first thing under the job */}
+          {showEntry && (
+            <section aria-label={t.entryNew} className="grid gap-3 sm:grid-cols-2" data-testid="apply-entry">
+              {linkState === "invalid" && <p className="text-sm text-white/90 sm:col-span-2">{t.linkInvalid}</p>}
+              <button type="button" onClick={startNew} data-testid="entry-new"
+                className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-xl bg-primary px-5 py-4 text-left text-black shadow-lg transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]">
+                <span className="flex items-center gap-2 text-lg font-bold"><UserPlus aria-hidden className="h-5 w-5" />{t.entryNew}</span>
+                <span className="text-sm font-medium">{t.entryNewSub}</span>
               </button>
-            </CardContent>
-          </Card>
-        )}
+              <button type="button" onClick={() => setReturningStep(true)} data-testid="entry-returning"
+                className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-xl border-2 border-white/40 bg-background/92 px-5 py-4 text-left text-foreground shadow-lg transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]">
+                <span className="flex items-center gap-2 text-lg font-bold"><History aria-hidden className="h-5 w-5" />{t.entryReturning}</span>
+                <span className="text-sm text-muted-foreground">{t.entryReturningSub}</span>
+              </button>
+              <div className="sm:col-span-2"><SocialPrefillButtons onProfile={handleSocialProfile} /></div>
+            </section>
+          )}
 
-        {expressPath === null && linkState === "redeeming" && (
-          <div className="flex items-center justify-center gap-2 py-6 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" /> Opening your link… / Abriendo tu enlace…
+          {/* Remembered device */}
+          {showDeviceOffer && linkState !== "redeeming" && (
+            <Card className={cardClass}>
+              <CardHeader><h2 className="text-lg font-semibold leading-tight tracking-tight">{t.deviceTitle(deviceInfo!.label)}</h2></CardHeader>
+              <CardContent className="space-y-3">
+                <Button type="button" size="lg" className="h-12 w-full text-base font-semibold text-black" disabled={deviceBusy} onClick={() => { void handleDeviceApply(); }}>
+                  {deviceBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : t.deviceApply}
+                </Button>
+                <button type="button" className="mx-auto block min-h-11 text-center text-sm text-muted-foreground underline underline-offset-2" disabled={deviceBusy} onClick={handleDeviceNotMe}>
+                  {t.deviceNotMe}
+                </button>
+              </CardContent>
+            </Card>
+          )}
+
+          {expressPath === null && linkState === "redeeming" && (
+            <div className="flex items-center justify-center gap-2 py-6 text-white">
+              <Loader2 className="h-5 w-5 animate-spin" /> {t.openingLink}
+            </div>
+          )}
+
+          {/* Returning: phone, then a texted code */}
+          {showReturningPhone && (
+            <Card className={cardClass}>
+              <CardHeader className="pb-3">
+                <h2 className="text-lg font-semibold leading-tight tracking-tight">{t.phoneTitle}</h2>
+                <CardDescription>{t.phoneHelp}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form id="apply-phone-step" onSubmit={(e) => { e.preventDefault(); void handlePhoneContinue(); }} className="space-y-3">
+                  <FormattedPhoneInput id="apply-phone" label={t.mobile} value={stepPhone} onChange={setStepPhone} showIcon large />
+                  <div className="hidden gap-3 sm:flex">
+                    <Button type="button" variant="outline" size="lg" className="h-12" onClick={() => setReturningStep(false)}>{t.back}</Button>
+                    <Button type="submit" size="lg" className="h-12 flex-1 text-base font-semibold text-black" disabled={expressChecking || stepPhone.replace(/\D/g, "").length < 10}>
+                      {expressChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : t.cont}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Application: three short steps for new applicants, one confirm screen for returning ones */}
+          {expressPath !== null && (
+            <Card className={cardClass} ref={formCardRef}>
+              <CardHeader className="pb-3">
+                {isExpressMode ? (
+                  <>
+                    <h2 className="text-xl font-semibold leading-tight tracking-tight">{t.confirmTitle}</h2>
+                    <CardDescription>{foundApplicant?.first_name ? t.confirmSub(foundApplicant.first_name) : t.confirmSubNoName}</CardDescription>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" data-testid="apply-step">{t.stepOf(step)}</p>
+                    <h2 className="text-xl font-semibold leading-tight tracking-tight">{[t.stepYou, t.stepJob, t.stepIdentity][step - 1]}</h2>
+                    <div aria-hidden className="flex gap-1.5 pt-1">
+                      {[1, 2, 3].map((n) => <span key={n} className={cn("h-1.5 flex-1 rounded-full", n <= step ? "bg-primary" : "bg-muted")} />)}
+                    </div>
+                  </>
+                )}
+              </CardHeader>
+              <CardContent>
+                <Form {...form}>
+                  <form
+                    id="apply-form"
+                    noValidate
+                    onSubmit={(e) => {
+                      // Enter in a field on steps 1–2 moves forward; only the last step sends.
+                      if (!isExpressMode && step < 3) { e.preventDefault(); void goNext(); return; }
+                      return form.handleSubmit(onSubmit, onInvalid)(e);
+                    }}
+                    className="space-y-5"
+                  >
+                    {notFoundNotice && !isExpressMode && step === 1 && (
+                      <Alert data-testid="apply-not-found"><UserPlus className="h-4 w-4" /><AlertDescription>{t.notFound}</AlertDescription></Alert>
+                    )}
+                    {isExpressMode && history && <ApplyHistory rows={history} lang={lang} />}
+                    {isExpressMode && (
+                      <button type="button" className="min-h-9 text-sm text-muted-foreground underline underline-offset-2" onClick={handleClearAutoFill}>{t.useDifferent}</button>
+                    )}
+
+                    {showYou && (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          {coreFields.firstName && (
+                            <FormField control={form.control} name="first_name" render={({ field }) => (
+                              <FormItem data-field-id="core-first_name" className="scroll-mt-24">
+                                <FormLabel>{t.firstName} *</FormLabel>
+                                <FormControl><Input autoComplete="given-name" {...field} readOnly={lockedCore.first_name} className={cn("h-11", lockedCore.first_name && "cursor-not-allowed bg-muted opacity-70")} /></FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )} />
+                          )}
+                          {coreFields.lastName && (
+                            <FormField control={form.control} name="last_name" render={({ field }) => (
+                              <FormItem data-field-id="core-last_name" className="scroll-mt-24">
+                                <FormLabel>{t.lastName} *</FormLabel>
+                                <FormControl><Input autoComplete="family-name" {...field} readOnly={lockedCore.last_name} className={cn("h-11", lockedCore.last_name && "cursor-not-allowed bg-muted opacity-70")} /></FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )} />
+                          )}
+                        </div>
+                        {coreFields.phone && (
+                          <FormField control={form.control} name="phone" render={({ field }) => (
+                            <FormItem data-field-id="core-phone" className="scroll-mt-24">
+                              <FormControl><FormattedPhoneInput label={`${t.mobile} *`} value={field.value} onChange={field.onChange} showIcon disabled={lockedCore.phone} /></FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )} />
+                        )}
+                        {coreFields.email && (
+                          <FormField control={form.control} name="email" render={({ field }) => (
+                            <FormItem data-field-id="core-email" className="scroll-mt-24">
+                              <FormLabel>{t.email}</FormLabel>
+                              <FormControl>
+                                <Input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" {...field}
+                                  readOnly={coreFieldsLocked && !phoneProofMode}
+                                  className={cn("h-11", coreFieldsLocked && !phoneProofMode && "cursor-not-allowed bg-muted opacity-70")} />
+                              </FormControl>
+                              <p className="text-xs text-muted-foreground">{t.emailHelp}</p>
+                              {(!coreFieldsLocked || phoneProofMode) && (() => {
+                                const fix = suggestEmailFix(field.value || "");
+                                return fix ? (
+                                  <button type="button" className="min-h-9 text-left text-sm text-primary underline underline-offset-2" onClick={() => form.setValue("email", fix, { shouldValidate: true, shouldDirty: true })}>
+                                    {t.didYouMean(fix)}
+                                  </button>
+                                ) : null;
+                              })()}
+                              <FormMessage />
+                            </FormItem>
+                          )} />
+                        )}
+                        {coreFields.homeZip && (
+                          <FormField control={form.control} name="home_zip" render={({ field }) => (
+                            <FormItem data-field-id="core-home_zip" className="scroll-mt-24">
+                              <FormLabel>{t.zip}{formSettings.requireHomeZip ? " *" : ""}</FormLabel>
+                              <FormControl>
+                                <Input maxLength={10} inputMode="numeric" autoComplete="postal-code" {...field} readOnly={lockedCore.home_zip}
+                                  className={cn("h-11 w-40", lockedCore.home_zip && "cursor-not-allowed bg-muted opacity-70")} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )} />
+                        )}
+                      </div>
+                    )}
+
+                    {showJob && (
+                      <div className={cn("space-y-5", isExpressMode && (postingPositionList.length > 1 || visibleFields.length > 0) && "border-t pt-4")}>
+                        {/* Position: only when the posting has more than one (a single one is chosen automatically) */}
+                        {postingPositionList.length > 1 && (
+                          <div className="scroll-mt-24 space-y-2" data-field-id="position">
+                            <Label htmlFor="apply-position">{t.position} *</Label>
+                            <Select value={selectedPosition?.id ?? ""} onValueChange={(id) => { setPositionId(id); setPositionApplyingFor(postingPositionList.find((p) => p.id === id)?.position_label ?? ""); }}>
+                              <SelectTrigger id="apply-position" className="h-11"><SelectValue placeholder={t.positionPick} /></SelectTrigger>
+                              <SelectContent>
+                                {postingPositionList.map((p) => (
+                                  <SelectItem key={p.id} value={p.id}>
+                                    {p.position_label}{p.advertised_pay_rate != null ? ` — $${Number(p.advertised_pay_rate).toFixed(2)}${t.perHour}` : ""}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
+                        {standardFields.map(renderStandard)}
+                        {otherFields.length > 0 && (
+                          <div className="space-y-4">
+                            {isExpressMode && <h3 className="text-sm font-medium text-muted-foreground">{t.requiredQuestions}</h3>}
+                            {renderFieldsWithLayout(otherFields, otherFields.map((f) => ({ id: `row_${f.id}`, fieldIds: [f.id] })), renderCustomField, customFieldErrors)}
+                          </div>
+                        )}
+                        {!isExpressMode && <CertificationsFormSection entries={certEntries} onChange={setCertEntries} text={t} />}
+                      </div>
+                    )}
+
+                    {showIdentity && (
+                      <div className={cn("space-y-5", isExpressMode && "border-t pt-4")}>
+                        {formSettings.requireLocation && !hasLocation && (
+                          <Alert className="border-blue-800 bg-blue-950/40">
+                            <Navigation className="h-4 w-4 text-blue-300" />
+                            <AlertTitle className="text-blue-100">{t.locationTitle}</AlertTitle>
+                            <AlertDescription className="text-blue-200">
+                              {isRequestingLocation ? t.locationAsking : geoData.error ? t.locationError(geoData.error) : t.locationAllow}
+                              {geoData.error && <Button type="button" variant="link" className="ml-2 h-auto p-0 text-blue-200 underline" onClick={requestLocation}>{t.retry}</Button>}
+                            </AlertDescription>
+                          </Alert>
+                        )}
+                        {/* Identity photo: its own consent, never bundled with the one-tap box. Skipped for returning applicants. */}
+                        {!isExpressMode && coreFields.profilePicture && (
+                          <BiometricPhotoStep
+                            lang={lang}
+                            consent={bioConsent}
+                            onConsent={(v) => { setBioConsent(v); setPhotoError(null); }}
+                            value={form.watch("photo_url") || null}
+                            onChange={(url) => { form.setValue("photo_url", url || ""); setPhotoError(null); }}
+                            required={photoRequired}
+                            error={photoError}
+                            onUploadingChange={(b) => handleFileUploadStateChange("core_photo", b)}
+                            onError={(m) => handleUploadError(m)}
+                          />
+                        )}
+                        {!isExpressMode && (
+                          <ChipGroup label={t.gender} value={gender ?? ""} onChange={(g) => setGender(g === "male" || g === "female" ? g : null)}
+                            options={[{ value: "male", label: t.male }, { value: "female", label: t.female }]} />
+                        )}
+                        <ApplyConsents lang={lang} checked={smsConsent} onChange={(v) => { setSmsConsent(v); if (v) setSmsConsentError(null); }} error={smsConsentError}
+                          termsUrl={formSettings.termsOfServiceUrl} privacyUrl={formSettings.privacyPolicyUrl} />
+                        {submitFailureMessage && (
+                          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{submitFailureMessage}</div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="hidden gap-3 sm:flex">
+                      {!isExpressMode && step > 1 && <Button type="button" variant="outline" size="lg" className="h-12" onClick={goBack}>{t.back}</Button>}
+                      <Button type="submit" size="lg" className="h-12 flex-1 text-base font-semibold text-black" disabled={busy}
+                        style={{ backgroundColor: theme.buttonColor || undefined, color: theme.buttonTextColor || undefined }}>
+                        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{primaryLabel}
+                      </Button>
+                    </div>
+                  </form>
+                </Form>
+              </CardContent>
+            </Card>
+          )}
+          <ApplyTrustFooter lang={lang} />
+        </main>
+
+        {/* Phones: the main action is always reachable at the bottom of the screen. */}
+        {stickyBar && (
+          <div className="fixed inset-x-0 bottom-0 z-40 flex gap-3 border-t bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden" data-testid="apply-sticky">
+            {showReturningPhone ? (
+              <>
+                <Button type="button" variant="outline" size="lg" className="h-14" onClick={() => setReturningStep(false)}>{t.back}</Button>
+                <Button type="button" size="lg" className="h-14 flex-1 text-lg font-semibold text-black" disabled={expressChecking} data-testid="apply-sticky-continue"
+                  onClick={() => {
+                    if (stepPhone.replace(/\D/g, "").length < 10) {
+                      const field = document.getElementById("apply-phone");
+                      field?.scrollIntoView({ block: "center", behavior: "smooth" });
+                      field?.focus({ preventScroll: true });
+                    } else void handlePhoneContinue();
+                  }}>
+                  {expressChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : t.cont}
+                </Button>
+              </>
+            ) : (
+              <>
+                {!isExpressMode && step > 1 && <Button type="button" variant="outline" size="lg" className="h-14" onClick={goBack}>{t.back}</Button>}
+                <Button type="submit" form="apply-form" size="lg" className="h-14 flex-1 text-lg font-semibold text-black" disabled={busy} data-testid="apply-sticky-continue">
+                  {busy && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}{primaryLabel}
+                </Button>
+              </>
+            )}
           </div>
         )}
-
-        {/* Phone-first step */}
-        {showPhoneStep && (
-          <Card
-            className={cn(theme.backgroundImage && "backdrop-blur-sm")}
-            style={theme.backgroundImage ? {
-              backgroundColor: `hsl(var(--background) / ${(theme.cardOpacity ?? 90) / 100})`
-            } : undefined}
-          >
-            <CardHeader>
-              <CardTitle className="text-lg">Enter your mobile number / Ingresa tu número de celular</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {linkState === "invalid" && (
-                <p className="text-sm text-muted-foreground">That link expired or was already used — enter your number below. / Ese enlace venció o ya se usó — ingresa tu número abajo.</p>
-              )}
-              <form id="apply-phone-step" onSubmit={(e) => { e.preventDefault(); void handlePhoneContinue(); }} className="space-y-3">
-                <FormattedPhoneInput id="apply-phone" label="Mobile / Celular" value={stepPhone} onChange={setStepPhone} showIcon large />
-                {/* On phones the Continue button lives in the sticky bar at the bottom of the screen. */}
-                <Button type="submit" size="lg" className="hidden h-14 w-full text-lg font-semibold text-black sm:inline-flex" disabled={expressChecking || stepPhone.replace(/\D/g, "").length < 10}>
-                  {expressChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : "Continue / Continuar"}
-                </Button>
-              </form>
-              <button type="button" className="mx-auto block text-center text-xs text-muted-foreground underline underline-offset-2" onClick={() => setExpressPath("new")}>
-                {APPLY_TEXT[applyLang].startNew}
-              </button>
-              {/* Social prefill (hidden entirely unless a provider is enabled) */}
-              <SocialPrefillButtons onProfile={handleSocialProfile} />
-            </CardContent>
-          </Card>
-        )}
-
-
-        {/* Application Form */}
-        {expressPath !== null && (
-        <Card 
-          className={cn(theme.backgroundImage && "backdrop-blur-sm")}
-          style={theme.backgroundImage ? { 
-            backgroundColor: `hsl(var(--background) / ${(theme.cardOpacity ?? 90) / 100})` 
-          } : undefined}
-        >
-          <CardHeader>
-            <CardTitle>{isExpressMode ? "Confirm and Submit" : "Apply for this Position"}</CardTitle>
-            <CardDescription>
-              {isExpressMode
-                ? "Welcome back — we already have your file. Just confirm your details and submit."
-                : "Fill out the form below to submit your application"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Form {...form}>
-              <form
-                onSubmit={form.handleSubmit(onSubmit, (errors) => {
-                  const firstKey = Object.keys(errors)[0];
-                  const message = String((errors as any)?.[firstKey]?.message || "Please check this field");
-                  logEvent("submit_blocked", {
-                    stage: "core_field_invalid",
-                    fieldId: firstKey,
-                    message,
-                  });
-                  // Say what is wrong and take the applicant to it; the field itself is far above the Submit button.
-                  toast.error(message, { description: CORE_FIELD_LABELS[firstKey] });
-                  focusField(`core-${firstKey}`);
-                })}
-                className="space-y-6"
-              >
-                {/* Returning Applicant Welcome Banner */}
-                {isReturningApplicant && foundApplicant && (
-                  <Alert className="border-green-200 bg-green-50 dark:bg-green-950/30 dark:border-green-800">
-                    <UserCheck className="h-4 w-4 text-green-600" />
-                    <AlertTitle className="text-green-900 dark:text-green-100">
-                      Welcome back, {foundApplicant.first_name}!
-                    </AlertTitle>
-                    <AlertDescription className="text-green-700 dark:text-green-300">
-                      {customFieldsLocked 
-                        ? "We've pre-filled all your information from your previous application. Just sign and submit!"
-                        : "We've pre-filled your personal information from your previous application."
-                      }
-                      <Button 
-                        type="button"
-                        variant="link" 
-                        className="p-0 h-auto text-green-700 dark:text-green-400 ml-2 underline"
-                        onClick={handleClearAutoFill}
-                      >
-                        Use different information
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                {/* Lookup Loading Indicator */}
-                {isLookingUp && (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Checking for existing application...</span>
-                  </div>
-                )}
-
-                {/* Location requirement notice */}
-                {formSettings.requireLocation && !hasLocation && (
-                  <Alert variant="default" className="border-blue-200 bg-blue-50 dark:bg-blue-950/30 dark:border-blue-800">
-                    <Navigation className="h-4 w-4 text-blue-600" />
-                    <AlertTitle className="text-blue-900 dark:text-blue-100">Location Required</AlertTitle>
-                    <AlertDescription className="text-blue-700 dark:text-blue-300">
-                      {isRequestingLocation 
-                        ? "Requesting your location..."
-                        : geoData.error 
-                          ? `${geoData.error}. Please enable location access to submit this form.`
-                          : "Please allow location access when prompted to submit this form."
-                      }
-                      {geoData.error && (
-                        <Button 
-                          type="button"
-                          variant="link" 
-                          className="p-0 h-auto text-blue-600 dark:text-blue-400 ml-2"
-                          onClick={requestLocation}
-                        >
-                          Try again
-                        </Button>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )}
-                
-                <IntakeConsentBlock
-                  lang={intakeLang(currentLanguage)}
-                  value={{ sms: smsConsent, photo: photoConsent }}
-                  onChange={(v) => {
-                    setSmsConsent(v.sms); if (v.sms) setSmsConsentError(null);
-                    setPhotoConsent(v.photo); if (v.photo) setPhotoConsentError(null);
-                  }}
-                  errors={{ sms: smsConsentError, photo: photoConsentError }}
-                  privacyUrl={formSettings.privacyPolicyUrl}
-                  termsUrl={formSettings.termsOfServiceUrl}
-                />
-                {!isExpressMode && (
-                  <GenderRadio
-                    lang={intakeLang(currentLanguage)}
-                    value={gender}
-                    onChange={(g) => { setGender(g); setGenderError(null); }}
-                    error={genderError}
-                  />
-                )}
-                {/* Profile Picture - Core Field (skipped in express mode); locked until photo consent */}
-                {!isExpressMode && coreFields.profilePicture && (
-                  <ProfilePhotoCapture
-                    lang={intakeLang(currentLanguage)}
-                    value={form.watch("photo_url") || null}
-                    onChange={(url) => { form.setValue("photo_url", url || ""); setPhotoError(null); }}
-                    consented={photoConsent}
-                    required={formSettings.requireProfilePhoto !== false}
-                    error={photoError}
-                    onUploadingChange={(b) => handleFileUploadStateChange("core_photo", b)}
-                    onError={(m) => handleUploadError(m as any)}
-                    disabled={coreFieldsLocked && !!foundApplicant?.photo_url}
-                  />
-                )}
-
-                {/* Core Fields */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {coreFields.firstName && (
-                    <FormField
-                      control={form.control}
-                      name="first_name"
-                      render={({ field }) => (
-                        <FormItem data-field-id="core-first_name" className="scroll-mt-24">
-                          <FormLabel>{getCoreLabel('firstName')} *</FormLabel>
-                          <FormControl>
-                            <Input 
-                              placeholder="John" 
-                              autoComplete="given-name"
-                              {...field} 
-                              readOnly={lockedCore.first_name}
-                              className={cn(lockedCore.first_name && "bg-muted cursor-not-allowed opacity-70")}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-                  {coreFields.lastName && (
-                    <FormField
-                      control={form.control}
-                      name="last_name"
-                      render={({ field }) => (
-                        <FormItem data-field-id="core-last_name" className="scroll-mt-24">
-                          <FormLabel>{getCoreLabel('lastName')} *</FormLabel>
-                          <FormControl>
-                            <Input 
-                              placeholder="Doe" 
-                              autoComplete="family-name"
-                              {...field} 
-                              readOnly={lockedCore.last_name}
-                              className={cn(lockedCore.last_name && "bg-muted cursor-not-allowed opacity-70")}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {coreFields.email && (
-                    <FormField
-                      control={form.control}
-                      name="email"
-                      render={({ field }) => (
-                        <FormItem data-field-id="core-email" className="scroll-mt-24">
-                          <FormLabel>{getCoreLabel('email')} *</FormLabel>
-                          <FormControl>
-                            <div className="relative flex items-center">
-                              <div className={cn(
-                                "absolute left-0 flex items-center justify-center w-10 h-full bg-muted border border-r-0 rounded-l-md",
-                                coreFieldsLocked && "opacity-70"
-                              )}>
-                                {isLookingUp ? (
-                                  <Loader2 className="h-4 w-4 text-muted-foreground animate-spin" />
-                                ) : (
-                                  <Mail className="h-4 w-4 text-muted-foreground" />
-                                )}
-                              </div>
-                              <Input 
-                                type="email" 
-                                placeholder="john@example.com" 
-                                className={cn(
-                                  "pl-12 rounded-l-none",
-                                  coreFieldsLocked && !phoneProofMode && "bg-muted cursor-not-allowed opacity-70"
-                                )}
-                                {...field}
-                                readOnly={coreFieldsLocked && !phoneProofMode}
-                                onBlur={() => field.onBlur()}
-                              />
-                            </div>
-                          </FormControl>
-                          {(!coreFieldsLocked || phoneProofMode) && (() => {
-                            const fix = suggestEmailFix(field.value || "");
-                            return fix ? (
-                              <button
-                                type="button"
-                                className="text-left text-sm text-primary underline underline-offset-2"
-                                onClick={() => form.setValue("email", fix, { shouldValidate: true, shouldDirty: true })}
-                              >
-                                Did you mean {fix}? / ¿Quisiste decir {fix}?
-                              </button>
-                            ) : null;
-                          })()}
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-                  {coreFields.phone && (
-                    <FormField
-                      control={form.control}
-                      name="phone"
-                      render={({ field }) => (
-                        <FormItem data-field-id="core-phone" className="scroll-mt-24">
-                          <FormControl>
-                            <FormattedPhoneInput
-                              label="Phone *"
-                              value={field.value}
-                              onChange={field.onChange}
-                              showIcon
-                              disabled={lockedCore.phone}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-                </div>
-
-                {coreFields.homeZip && (
-                  <FormField
-                    control={form.control}
-                    name="home_zip"
-                    render={({ field }) => (
-                      <FormItem data-field-id="core-home_zip" className="scroll-mt-24">
-                        <FormLabel>Home ZIP Code{formSettings.requireHomeZip ? " *" : ""}</FormLabel>
-                        <FormControl>
-                          <Input 
-                            placeholder="12345" 
-                            maxLength={10} 
-                            inputMode="numeric"
-                            autoComplete="postal-code"
-                            className={cn(
-                              "w-1/3 min-w-[120px]",
-                              lockedCore.home_zip && "bg-muted cursor-not-allowed opacity-70"
-                            )}
-                            {...field}
-                            readOnly={lockedCore.home_zip}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
-
-                {/* Position select — only when the posting has more than one position (a single one is chosen automatically) */}
-                {postingPositionList.length > 1 && (
-                  <div className="space-y-2 pt-4 border-t scroll-mt-24" data-field-id="position">
-                    <FormLabel>Position applying for *</FormLabel>
-                    <Select
-                      value={selectedPosition?.id ?? ""}
-                      onValueChange={(id) => {
-                        setPositionId(id);
-                        setPositionApplyingFor(postingPositionList.find((p) => p.id === id)?.position_label ?? "");
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select a position" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {postingPositionList.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.position_label}
-                            {p.advertised_pay_rate != null ? ` — $${Number(p.advertised_pay_rate).toFixed(2)}/hr` : ""}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                {/* Custom Fields from Form Template — in express mode only required fields render */}
-                {(() => {
-                  const visibleFields = isExpressMode ? customFields.filter(f => f.required) : customFields;
-                  if (visibleFields.length === 0) return null;
-                  const visibleLayout = isExpressMode
-                    ? visibleFields.map(f => ({ id: `row_${f.id}`, fieldIds: [f.id] }))
-                    : customLayout;
-                  return (
-                    <div className="space-y-4 pt-4 border-t">
-                      <h3 className="font-medium text-sm text-muted-foreground">
-                        {isExpressMode ? "Required Questions" : "Additional Questions"}
-                      </h3>
-                      <div className="space-y-4">
-                        {renderFieldsWithLayout(visibleFields, visibleLayout, renderCustomField, customFieldErrors)}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-<CertificationsFormSection entries={certEntries} onChange={setCertEntries} />
-
-                {submitFailureMessage && (
-                  <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                    {submitFailureMessage}
-                    {submitFailureMessage === CONNECTION_SAVED_MESSAGE && (
-                      <Button type="submit" variant="outline" className="mt-2" disabled={submitApplication.isPending || isAnyFileUploading}>Retry / Reintentar</Button>
-                    )}
-                  </div>
-                )}
-
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={submitApplication.isPending || isAnyFileUploading}
-                  style={{
-                    backgroundColor: theme.buttonColor || undefined,
-                    color: theme.buttonTextColor || undefined,
-                  }}
-                >
-                  {isAnyFileUploading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Uploading files...
-                    </>
-                  ) : submitApplication.isPending ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Submitting...
-                    </>
-                  ) : (
-                    theme.buttonText || "Submit Application"
-                  )}
-                </Button>
-              </form>
-            </Form>
-          </CardContent>
-        </Card>
-        )}
-        <ApplyTrustFooter lang={applyLang} />
-      </main>
-      {/* Phone step on small screens: one big Continue that is always reachable. */}
-      {showPhoneStep && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:hidden">
-          <Button
-            type="button"
-            size="lg"
-            className="h-14 w-full text-lg font-semibold text-black"
-            disabled={expressChecking}
-            data-testid="apply-sticky-continue"
-            onClick={() => {
-              if (stepPhone.replace(/\D/g, "").length < 10) {
-                const field = document.getElementById("apply-phone");
-                field?.scrollIntoView({ block: "center", behavior: "smooth" });
-                field?.focus({ preventScroll: true });
-              } else void handlePhoneContinue();
-            }}
-          >
-            {expressChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : APPLY_TEXT[applyLang].cont}
-          </Button>
-        </div>
-      )}
-    </div>
+      </div>
     </>
   );
 }

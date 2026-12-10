@@ -58,6 +58,8 @@ export function SendSiteTextDialog({ open, onOpenChange, personnelIds, locationI
   const [locId, setLocId] = useState<string | undefined>(locationId);
   const [reportAt, setReportAt] = useState(defaultReport);
   const [inc, setInc] = useState({ address: true, report_time: true, poc: true });
+  // Personal confirmation link (/confirm/…): on by default; staff can leave it out of any text.
+  const [confirmLink, setConfirmLink] = useState(true);
   const [note, setNote] = useState("");
 
   const { data: locOptions = [] } = useQuery({
@@ -88,7 +90,7 @@ export function SendSiteTextDialog({ open, onOpenChange, personnelIds, locationI
     },
   });
 
-  useEffect(() => { if (open) { setLocId(locationId); setReportAt(defaultReport()); setNote(""); } }, [open, locationId]);
+  useEffect(() => { if (open) { setLocId(locationId); setReportAt(defaultReport()); setNote(""); setConfirmLink(true); } }, [open, locationId]);
   useEffect(() => { if (!locId && locOptions.length === 1) setLocId(locOptions[0].id); }, [locOptions, locId]);
   const loc = locOptions.find((l) => l.id === locId) ?? null;
   const rosterProjectId=projectId||loc?.project_id;
@@ -112,9 +114,10 @@ export function SendSiteTextDialog({ open, onOpenChange, personnelIds, locationI
     if (inc.report_time && reportAt) m += `\nReport: ${reportIso ? localStamp(reportIso,zone) : "Invalid report time"}`;
     if (inc.poc && hasPoc) m += `\nPOC: ${[loc.poc_name, loc.poc_phone].filter(Boolean).join(" ")}`;
     if (note.trim()) m += `\n${note.trim()}`;
+    if (confirmLink) m += `\nConfirm you got this: https://fairfieldrg.com/confirm/…`;
     m += `\nWhen you arrive, tap to check in: https://fairfieldrg.com/punch/…\nTap again when you leave to check out.`;
     return m;
-  }, [loc, inc, reportAt, reportIso, zone, note, hasPoc]);
+  }, [loc, inc, reportAt, reportIso, zone, note, hasPoc, confirmLink]);
 
   const hasPhone = (p: any) => { const d = String(p.phone ?? "").replace(/\D/g, ""); return d.length === 10 || (d.length === 11 && d.startsWith("1")); };
   const nameOf = (id: string) => { const p: any = people.find((x: any) => x.id === id); return p ? [p.first_name, p.last_name].filter(Boolean).join(" ") : "…"; };
@@ -123,7 +126,7 @@ export function SendSiteTextDialog({ open, onOpenChange, personnelIds, locationI
     mutationFn: async () => {
       if(!recipients.length)throw new Error('No eligible recipients');if(!locationRoster.data||recipients.some(id=>!locationRoster.data.some(p=>p.personnel_id===id)))throw new Error('Recipients must be assigned to this location’s active roster');
       const { data, error } = await supabase.functions.invoke("send-site-assignment-sms", {
-        body: { location_id: locId, personnel_ids: recipients, report_at: reportIso, include: inc, custom_note: note.trim() || undefined },
+        body: { location_id: locId, personnel_ids: recipients, report_at: reportIso, include: { ...inc, confirm_link: confirmLink }, custom_note: note.trim() || undefined },
       });
       if (error) throw new Error(error instanceof FunctionsHttpError ? await error.context.text() : error.message);
       return (data?.results ?? []) as { personnel_id: string; status: string; reason?: string }[];
@@ -134,6 +137,7 @@ export function SendSiteTextDialog({ open, onOpenChange, personnelIds, locationI
         else toast.error(`${nameOf(r.personnel_id)}: ${r.reason ?? "failed"}`);
       }
       qc.invalidateQueries({ queryKey: ["site-texts"] });
+      qc.invalidateQueries({ queryKey: ["assignment-confirmations"] });
       onOpenChange(false);
     },
     onError: (e: Error) => toast.error(`Send failed: ${e.message}`),
@@ -166,6 +170,10 @@ export function SendSiteTextDialog({ open, onOpenChange, personnelIds, locationI
               </label>
             ))}
           </div>
+          <label className="flex items-start gap-2 text-sm" data-testid="include-confirm-link">
+            <Checkbox className="mt-0.5" checked={confirmLink} onCheckedChange={(v) => setConfirmLink(v === true)} />
+            <span>Include confirmation link<span className="block text-xs text-muted-foreground">They confirm they got it, pick a shift if there are two, give sizes and can say they can't make it.</span></span>
+          </label>
           <Textarea placeholder="Optional note (e.g. bring PPE)" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} rows={2} />
           {preview && <pre className="whitespace-pre-wrap text-xs rounded-md border bg-muted/40 p-3 font-sans">{preview}</pre>}
           <div className="space-y-1">

@@ -31,7 +31,8 @@ export const jobPostingByTokenQuery = (token: string) => ({
       if (taskOrderId) {
         const { data: posData, error: posErr } = await supabase
           .from("public_task_order_positions" as any)
-          .select("*")
+          // The number of openings is never shown publicly, so it is not downloaded either.
+          .select("id, task_order_id, position_label, advertised_pay_rate")
           .eq("task_order_id", taskOrderId);
         if (posErr) {
           console.warn("[useJobPostingByToken] positions fetch error (non-fatal):", posErr);

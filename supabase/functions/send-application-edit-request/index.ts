@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { isNoEmail } from "../_shared/noEmail.ts";
 import { ctaButton, preheader } from "../_shared/applicant-email.ts";
 import { markApplicantsContacted } from "../_shared/contactLog.ts";
 
@@ -78,7 +79,7 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     const applicant = application.applicants;
-    if (!applicant?.email) {
+    if (!applicant?.email || isNoEmail(applicant.email)) {
       throw new Error("Applicant email not found");
     }
 

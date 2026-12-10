@@ -22,15 +22,22 @@ describe('daily customer-sheet fallback', () => {
     ], { supervisors: 2, technicians: 4, operators: 1 });
     expect(data.source).toBe('customer'); expect(data.hasRequired).toBe(true);
     expect(data.rows).toEqual([
-      { role: 'Supervisor', required: 2, present: 2, diff: 0 },
-      { role: 'Technician', required: 4, present: 1, diff: -3 },
-      { role: 'Operator', required: 1, present: 1, diff: 0 },
+      { role: 'Supervisor', required: 2, present: 2, diff: 0, confirmed: 0 },
+      { role: 'Technician', required: 4, present: 1, diff: -3, confirmed: 0 },
+      { role: 'Operator', required: 1, present: 1, diff: 0, confirmed: 0 },
     ]);
     expect(data.total).toMatchObject({ required: 7, present: 4, diff: -3 });
   });
+  it('counts people confirmed by link per role, whether or not they are on site yet', () => {
+    const data = dailyStaffingBreakdown([{ role_label: 'General Labor', headcount_needed: 3 }], [
+      { id: 'a', role: 'General Labor', present: true, confirmed: true }, { id: 'b', role: 'general labor', present: false, confirmed: true }, { id: 'c', role: 'General Labor', present: false },
+    ]);
+    expect(data.rows).toEqual([{ role: 'General Labor', required: 3, present: 1, diff: -2, confirmed: 2 }]);
+    expect(data.total).toMatchObject({ present: 1, confirmed: 2 });
+  });
   it('shows required buckets even without a matching present role', () => {
     const data = dailyStaffingBreakdown([], [{ id: 'a', role: null, present: true }], { supervisors: 2, technicians: 0, operators: 0 });
-    expect(data.rows).toEqual([{ role: 'Supervisor', required: 2, present: 0, diff: -2 }, { role: 'No role set', required: 0, present: 1, diff: 1 }]);
+    expect(data.rows).toEqual([{ role: 'Supervisor', required: 2, present: 0, diff: -2, confirmed: 0 }, { role: 'No role set', required: 0, present: 1, diff: 1, confirmed: 0 }]);
   });
   it('always prefers existing site requirements over customer numbers', () => {
     const data = dailyStaffingBreakdown([{ role_label: 'Tech II', headcount_needed: 3 }], [{ id: 'a', role: 'tech ii', present: true }], { supervisors: 2, technicians: 20, operators: 1 });

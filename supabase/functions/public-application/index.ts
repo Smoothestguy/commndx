@@ -3,8 +3,9 @@ import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
 import { mayAttributeAgency } from '../_shared/agencyRules.ts';
 import { DEVICE_TTL_DAYS, normPhone, randomToken, sha256Hex } from '../_shared/applyShortcuts.ts';
+import { placeholderEmail } from '../_shared/noEmail.ts';
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('submit'), agency_token: z.string().uuid().optional(), posting_token: z.string().min(16).max(200).optional(), posting_id: z.string().uuid(), applicant: z.object({ first_name: z.string().trim().min(1).max(100), last_name: z.string().trim().min(1).max(100), email: z.string().trim().toLowerCase().email().max(255), phone: z.string().max(40), address: z.string().max(500).optional(), city: z.string().max(100).optional(), state: z.string().max(100).optional(), home_zip: z.string().max(20).optional(), photo_url: z.string().max(2000).optional() }), answers: z.record(z.unknown()), geo: z.object({ lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable(), accuracy: z.number().min(0).nullable(), source: z.enum(['device','ip_fallback']).nullable(), capturedAt: z.string().nullable(), error: z.string().nullable() }).optional(), clientSubmittedAt: z.string().datetime().optional(), userAgent: z.string().max(1000).optional(), smsConsent: z.boolean().optional(), smsConsentPhone: z.string().max(40).optional(), smsConsentTextVersion: z.string().max(100).optional(), verification: z.object({ proof_id: z.string().uuid().optional(), skip: z.boolean().optional() }).optional(), attribution: z.object({ src: z.string().max(40).optional(), ref: z.string().max(20).optional() }).optional() }),
+  z.object({ action: z.literal('submit'), agency_token: z.string().uuid().optional(), posting_token: z.string().min(16).max(200).optional(), posting_id: z.string().uuid(), applicant: z.object({ first_name: z.string().trim().min(1).max(100), last_name: z.string().trim().min(1).max(100), email: z.string().trim().toLowerCase().max(255).optional().default('').refine((e) => e === '' || z.string().email().safeParse(e).success), phone: z.string().max(40), address: z.string().max(500).optional(), city: z.string().max(100).optional(), state: z.string().max(100).optional(), home_zip: z.string().max(20).optional(), photo_url: z.string().max(2000).optional() }), answers: z.record(z.unknown()), geo: z.object({ lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable(), accuracy: z.number().min(0).nullable(), source: z.enum(['device','ip_fallback']).nullable(), capturedAt: z.string().nullable(), error: z.string().nullable() }).optional(), clientSubmittedAt: z.string().datetime().optional(), userAgent: z.string().max(1000).optional(), smsConsent: z.boolean().optional(), smsConsentPhone: z.string().max(40).optional(), smsConsentTextVersion: z.string().max(100).optional(), verification: z.object({ proof_id: z.string().uuid().optional(), skip: z.boolean().optional() }).optional(), attribution: z.object({ src: z.string().max(40).optional(), ref: z.string().max(20).optional() }).optional() }),
   z.object({ action: z.literal('quick'), agency_token: z.string().uuid(), token: z.string().min(1).max(200), phone: z.string().max(40).nullable(), email: z.string().trim().toLowerCase().email().max(255).nullable() }),
 ]);
 Deno.serve(async req => {
@@ -28,7 +29,21 @@ Deno.serve(async req => {
     if(!vendor&&!v.posting_token)return json({error:'Posting link required'},403);
     let postingQuery=db.from('job_postings').select('id').eq('id',v.posting_id).eq('is_open',true); if(!vendor)postingQuery=postingQuery.eq('public_token',v.posting_token);
     const { data: posting, error: pe } = await postingQuery.maybeSingle();if(pe)throw pe;if(!posting)return json({error:'Posting unavailable'},403);
-    const {data:receipt,error}=await db.rpc('submit_public_application',{p_posting:posting.id,p_applicant:{...v.applicant,email:v.applicant.email.trim().toLowerCase()},p_submission:v,p_vendor:vendor?.id??null});
+    // Email is optional on the form. Every applicant record needs one, so a clearly marked stand-in is stored
+    // until a real address is given. A known phone keeps the email already on file, but only with a verified
+    // code proof for that phone; without one the normal "confirm it's you" step runs.
+    let email=v.applicant.email;
+    if(!email){
+      const ph=normPhone(v.applicant.phone); if(!ph)return json({error:'Invalid application'},400);
+      email=placeholderEmail(ph);
+      const known=await db.from('applicants').select('email').eq('phone',ph).is('merged_into_id',null).neq('status','archived').order('created_at').limit(1); if(known.error)throw known.error;
+      if(known.data?.length){
+        const proof=v.verification?.proof_id?await db.rpc('check_contact_proof',{p_proof:v.verification.proof_id,p_type:'phone',p_contact:ph,p_purpose:'apply'}):null;
+        if(proof&&!proof.error&&proof.data===true)email=known.data[0].email;
+        else if(!v.verification?.skip)return json({status:'verification_required',channel:'sms'});
+      }
+    }
+    const {data:receipt,error}=await db.rpc('submit_public_application',{p_posting:posting.id,p_applicant:{...v.applicant,email},p_submission:v,p_vendor:vendor?.id??null});
     if(error)throw error;
     // Where the applicant came from (first touch wins) and who referred them. Never blocks the submission.
     if(receipt?.id){ const at=await db.rpc('apply_application_attribution',{p_application:receipt.id,p_src:v.attribution?.src??null,p_ref:v.attribution?.ref??null,p_agency:!!vendor}); if(at.error)console.error('Attribution skipped',at.error.code); }

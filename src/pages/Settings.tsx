@@ -47,6 +47,7 @@ import { SigninProvidersCard } from "@/components/settings/SigninProvidersCard";
 import { ModulesCard } from '@/components/settings/ModulesCard';
 import { AutoTextsCard } from '@/components/settings/AutoTextsCard';
 import { RecruitingDigestToggle } from '@/components/settings/RecruitingDigestToggle';
+import { BiometricReviewCard } from '@/components/settings/BiometricReviewCard';
 
 
 import AppWalkthroughDownload from "@/components/AppWalkthroughDownload";
@@ -465,6 +466,7 @@ export default function Settings() {
                       </p>
                     </div>
                     <RecruitingDigestToggle />
+                    <BiometricReviewCard />
                   </CardContent>
                 </Card>
               )}

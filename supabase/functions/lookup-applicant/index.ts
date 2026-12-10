@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
+import { isNoEmail } from "../_shared/noEmail.ts";
 
 // Public endpoint: without a verified (unconsumed) apply-code proof for the same contact it returns only { found }.
 const BodySchema = z.object({
@@ -159,7 +160,7 @@ serve(async (req) => {
           first_name: applicant.first_name,
           last_name: applicant.last_name,
           phone: applicant.phone,
-          email: applicant.email,
+          email: isNoEmail(applicant.email) ? "" : applicant.email,
           address: applicant.address,
           city: applicant.city,
           state: applicant.state,

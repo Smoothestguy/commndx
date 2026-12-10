@@ -6,15 +6,15 @@ const RAW = "Needing Temporary Contract Labor for setting up traffic barriers fo
 const TO = { title: "West Palm Beach Traffic Barriers", work_summary: RAW, location_address: "West Palm Beach Florida", start_at: "2026-12-13T17:00:00Z", approx_duration: "3 days", days_per_week: 7, hours_per_day: 12, lodging_status: "not_provided", mob_demob_paid: false };
 
 describe("apply page facts", () => {
-  test("no positions: the openings fact is hidden instead of showing 1", () => {
-    const keys = heroFacts(TO, [], "en").map((f) => f.key);
-    expect(keys).toEqual(["start", "location", "duration", "schedule"]);
+  test("the number of openings is never shown publicly, with or without positions", () => {
+    const many = [{ position_label: "General Labor", headcount: 50, advertised_pay_rate: null }, { position_label: "Forklift Operator", headcount: 3, advertised_pay_rate: 20 }];
+    for (const positions of [[], many]) for (const lang of ["en", "es"]) {
+      const facts = heroFacts(TO, positions, lang);
+      expect(facts.map((f) => f.key)).toEqual(["start", "location", "duration", "schedule"]);
+      expect(facts.map((f) => f.label).join(" ")).not.toMatch(/opening|vacante|53|50/i);
+    }
     expect(heroFacts(TO, [], "en").find((f) => f.key === "schedule").label).toBe("7 days/wk · 12 hrs/day");
-  });
-  test("openings are the sum of position headcounts", () => {
-    const facts = heroFacts(TO, [{ position_label: "General Labor", headcount: 50, advertised_pay_rate: null }, { position_label: "Forklift Operator", headcount: 3, advertised_pay_rate: 20 }], "en");
-    expect(facts.at(-1)).toEqual({ key: "openings", label: "53 openings" });
-    expect(heroFacts(TO, [{ position_label: "x", headcount: 1, advertised_pay_rate: null }], "es").at(-1).label).toBe("1 vacante");
+    expect(shareDescription(TO, many)).not.toMatch(/opening|53/i);
   });
   test("pay shows only when a public rate exists", () => {
     expect(payLabel({ position_label: "a", headcount: 1, advertised_pay_rate: 20 }, "en")).toBe("$20/hr");
@@ -28,7 +28,7 @@ describe("apply page facts", () => {
   });
   test("link preview uses the same facts", () => {
     const d = shareDescription(TO, [{ position_label: "a", headcount: 3, advertised_pay_rate: 20 }]);
-    expect(d.startsWith("$20/hr · Starts Dec 13 · West Palm Beach Florida · 3 days · 7 days/wk · 12 hrs/day · 3 openings")).toBe(true);
+    expect(d).toBe("$20/hr · Starts Dec 13 · West Palm Beach Florida · 3 days · 7 days/wk · 12 hrs/day · Apply in 2 minutes");
   });
 });
 

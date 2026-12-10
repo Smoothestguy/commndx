@@ -1,3 +1,4 @@
+import { isNoEmail } from "@/lib/noEmail";
 import { PERSONNEL_SAFE_COLUMNS } from "@/lib/personnelColumns";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -1199,11 +1200,17 @@ export const useRemindNeedsInfo = () => {
   });
 };
 
+/** Applicants may apply without an email, but a new worker record needs one (the onboarding link is emailed). */
+export const NO_EMAIL_HIRE_MESSAGE = "This applicant didn't give an email. Add one with Edit on the application before hiring — the onboarding link is sent by email.";
+
 async function resolveHireDecision(applicant: Applicant): Promise<HireDecisionResolved> {
-  const matches = hireMatchesFrom(await findContactMatches({ first_name: applicant.first_name, last_name: applicant.last_name, email: applicant.email, phone: applicant.phone }));
-  if (!matches.length) return { action: "create" };
+  const noEmail = isNoEmail(applicant.email);
+  const matches = hireMatchesFrom(await findContactMatches({ first_name: applicant.first_name, last_name: applicant.last_name, email: noEmail ? "" : applicant.email, phone: applicant.phone }));
+  // Checked before any write: linking to an existing worker needs no email, creating a new one does.
+  if (!matches.length) { if (noEmail) throw new Error(NO_EMAIL_HIRE_MESSAGE); return { action: "create" }; }
   const decision = await askHireMatch(`${applicant.first_name} ${applicant.last_name}`.trim(), matches);
   if (!decision) throw new HireCancelledError();
+  if (decision.action !== "link" && noEmail) throw new Error(NO_EMAIL_HIRE_MESSAGE);
   return decision;
 }
 

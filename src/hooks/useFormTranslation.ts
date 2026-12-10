@@ -40,6 +40,10 @@ interface UseFormTranslationOptions {
   formTemplateId?: string;
   customFields: FormFieldType[];
   successMessage?: string;
+  /** Controlled language (the apply page owns the choice); omit to let the hook remember its own. */
+  language?: LanguageCode;
+  /** False skips the translation request (nothing on the form needs it). */
+  enabled?: boolean;
 }
 
 // Cache key generator
@@ -49,9 +53,12 @@ const getCacheKey = (formId: string | undefined, langCode: string) =>
 export function useFormTranslation({ 
   formTemplateId, 
   customFields, 
-  successMessage = 'Thank you for your submission!' 
+  successMessage = 'Thank you for your submission!',
+  language,
+  enabled = true,
 }: UseFormTranslationOptions) {
-  const [currentLanguage, setCurrentLanguage] = useState<LanguageCode>('en');
+  const [ownLanguage, setCurrentLanguage] = useState<LanguageCode>('en');
+  const currentLanguage = language ?? ownLanguage;
   const [isTranslating, setIsTranslating] = useState(false);
   const [translations, setTranslations] = useState<TranslatedContent | null>(null);
 
@@ -81,6 +88,7 @@ export function useFormTranslation({
 
   // Load saved language preference
   useEffect(() => {
+    if (language) return;
     const savedLang = localStorage.getItem('preferred_form_language') as LanguageCode | null;
     if (savedLang && SUPPORTED_LANGUAGES.some(l => l.code === savedLang)) {
       setCurrentLanguage(savedLang);
@@ -89,7 +97,7 @@ export function useFormTranslation({
 
   // Translate when language changes
   useEffect(() => {
-    if (currentLanguage === 'en') {
+    if (currentLanguage === 'en' || !enabled) {
       setTranslations(null);
       return;
     }
@@ -144,7 +152,7 @@ export function useFormTranslation({
     };
 
     translateContent();
-  }, [currentLanguage, formTemplateId, customFields.length]);
+  }, [currentLanguage, formTemplateId, customFields.length, enabled]);
 
   const changeLanguage = useCallback((langCode: LanguageCode) => {
     setCurrentLanguage(langCode);

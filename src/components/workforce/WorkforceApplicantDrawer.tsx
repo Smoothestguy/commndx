@@ -1,3 +1,5 @@
+import { realEmail } from "@/lib/noEmail";
+import { scheduleSummary } from "@/lib/scheduleFit";
 import { SecureAvatar } from "@/components/ui/secure-avatar";
 import { ApplicantMetaEditor } from "@/components/staffing/ApplicantMetaEditor";
 import { ApplicationCertifications } from "@/components/staffing/ApplicationCertifications";
@@ -139,7 +141,8 @@ function WorkforceApplicantDrawerBody({ applicant, categories, open, onOpenChang
 
         <div className="mt-4 space-y-1 text-sm text-muted-foreground">
           <div>{applicant.phone ?? "No phone"}</div>
-          <div>{applicant.email}</div>
+          <div>{realEmail(applicant.email) || "No email given"}</div>
+          {scheduleSummary(applicant.schedule) && <div data-testid="schedule-summary">Schedule: {scheduleSummary(applicant.schedule)}</div>}
           <div>{formatApplicantLocation(resolveLocation(applicant))}</div>
           <div>Status: {applicant.status}</div>
           {applicant.sms_opted_out && <div className="text-destructive">Opted out of SMS</div>}

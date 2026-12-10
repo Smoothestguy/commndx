@@ -827,6 +827,13 @@
       "when": 1796933456103,
       "tag": "0117_job_posting_policy_initplan",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796935867843,
+      "tag": "0118_phase6_apply_biometric_confirmations",
+      "breakpoints": true
     }
   ]
 }

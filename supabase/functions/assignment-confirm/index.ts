@@ -1,0 +1,136 @@
+// Public page behind a personal link in the assignment text (/confirm/:token). No sign-in: the unguessable
+// token (stored hashed) is the only key, and every answer is limited to that one person's assignment.
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { service, json } from '../_shared/signinJobs.ts';
+import { sha256Hex } from '../_shared/applyShortcuts.ts';
+import { locationZone, localStamp } from '../_shared/locationTime.ts';
+import { cleanGear, confirmStatus, shiftOptions } from '../_shared/assignmentConfirm.ts';
+
+const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
+const schema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('get'), token }),
+  z.object({ action: z.literal('receive'), token, shift: z.enum(['day', 'night']).optional() }),
+  z.object({
+    action: z.literal('save'), token,
+    shirt_size: z.string().max(5).optional(), pants_waist: z.union([z.string().max(6), z.number()]).optional(),
+    pants_length: z.union([z.string().max(6), z.number()]).optional(), boot_size: z.union([z.string().max(6), z.number()]).optional(),
+    own_ppe: z.array(z.string().max(30)).max(10).optional(), needs_ride: z.boolean().nullable().optional(),
+    emergency_name: z.string().trim().max(120).optional(), emergency_phone: z.string().trim().max(40).optional(),
+  }),
+  z.object({ action: z.literal('decline'), token, reason: z.string().trim().max(300).optional() }),
+]);
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  try {
+    const parsed = schema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return json({ error: 'Invalid request', fields: parsed.error.flatten().fieldErrors }, 400);
+    const v = parsed.data, db = service();
+
+    const found = await db.from('assignment_confirmations').select('*').eq('token_hash', await sha256Hex(v.token)).maybeSingle();
+    if (found.error) throw found.error;
+    const c = found.data;
+    if (!c) return json({ error: 'not_found' }, 404);
+    if (new Date(c.expires_at).getTime() < Date.now()) return json({ error: 'expired' }, 410);
+
+    const [asg, loc, person] = await Promise.all([
+      db.from('location_assignments').select('id,status,unassigned_at,role_label,shift_choice').eq('id', c.location_assignment_id).maybeSingle(),
+      db.from('project_locations').select('id,name,address,city,state,zip,timezone,status,project_id,day_shift_start,night_shift_start,day_shift_end,night_shift_end').eq('id', c.location_id).maybeSingle(),
+      db.from('personnel').select('id,first_name,last_name,shirt_size,pants_waist,pants_length,boot_size,own_ppe').eq('id', c.personnel_id).maybeSingle(),
+    ]);
+    if (asg.error) throw asg.error; if (loc.error) throw loc.error; if (person.error) throw person.error;
+    if (!asg.data || !loc.data || !person.data) return json({ error: 'not_found' }, 404);
+    if (loc.data.status === 'closed') return json({ error: 'expired' }, 410);
+    const project = await db.from('projects').select('*').eq('id', loc.data.project_id).maybeSingle();
+    if (project.error) throw project.error;
+    const shifts = shiftOptions(loc.data, project.data ?? {});
+    const ended = asg.data.status !== 'active' || (!!asg.data.unassigned_at && new Date(asg.data.unassigned_at).getTime() <= Date.now());
+    // An ended assignment only stays readable for the person who said they can't make it.
+    if (ended && !c.declined_at) return json({ error: 'expired' }, 410);
+    const zone = locationZone(loc.data, project.data ?? {});
+
+    if (v.action === 'get') {
+      if (!c.opened_at) { const u = await db.from('assignment_confirmations').update({ opened_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', c.id).is('opened_at', null); if (u.error) throw u.error; }
+      const contact = await db.from('emergency_contacts').select('contact_name,phone').eq('personnel_id', c.personnel_id).order('is_primary', { ascending: false }).order('created_at').limit(1);
+      if (contact.error) throw contact.error;
+      return json({
+        ok: true,
+        first_name: person.data.first_name,
+        location: { name: loc.data.name, address: [loc.data.address, [loc.data.city, [loc.data.state, loc.data.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ') },
+        role: asg.data.role_label,
+        report: c.report_at ? localStamp(c.report_at, zone) : null,
+        report_at: c.report_at, zone,
+        shifts,
+        status: confirmStatus({ ...c, opened_at: c.opened_at ?? 'now' }),
+        shift_choice: c.shift_choice,
+        needs_ride: c.needs_ride,
+        info_saved: !!c.info_saved_at,
+        profile: {
+          shirt_size: person.data.shirt_size, pants_waist: person.data.pants_waist, pants_length: person.data.pants_length, boot_size: person.data.boot_size,
+          own_ppe: person.data.own_ppe ?? [], emergency_name: contact.data?.[0]?.contact_name ?? '', emergency_phone: contact.data?.[0]?.phone ?? '',
+        },
+      });
+    }
+
+    if (c.declined_at) return json({ error: 'declined' }, 409);
+    const now = new Date().toISOString();
+
+    if (v.action === 'receive') {
+      const shift = shifts.length > 1 ? v.shift : 'day';
+      if (!shift) return json({ error: 'shift_required' }, 400);
+      const u = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, shift_choice: shift, updated_at: now }).eq('id', c.id);
+      if (u.error) throw u.error;
+      const a = await db.from('location_assignments').update({ shift_choice: shift }).eq('id', asg.data.id);
+      if (a.error) throw a.error;
+      return json({ ok: true, status: 'confirmed', shift_choice: shift });
+    }
+
+    if (v.action === 'save') {
+      const gear = cleanGear(v as Record<string, unknown>);
+      const p = await db.from('personnel').update({ ...gear, gear_updated_at: now }).eq('id', c.personnel_id);
+      if (p.error) throw p.error;
+      const u = await db.from('assignment_confirmations').update({ needs_ride: v.needs_ride ?? null, info_saved_at: now, updated_at: now }).eq('id', c.id);
+      if (u.error) throw u.error;
+      const name = (v.emergency_name ?? '').trim(), digits = (v.emergency_phone ?? '').replace(/\D/g, '');
+      const phone = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+      if (name && phone.length === 10) {
+        const cur = await db.from('emergency_contacts').select('id').eq('personnel_id', c.personnel_id).order('is_primary', { ascending: false }).order('created_at').limit(1);
+        if (cur.error) throw cur.error;
+        const w = cur.data?.[0]
+          ? await db.from('emergency_contacts').update({ contact_name: name, phone, updated_at: now }).eq('id', cur.data[0].id)
+          : await db.from('emergency_contacts').insert({ personnel_id: c.personnel_id, contact_name: name, phone, is_primary: true });
+        if (w.error) throw w.error;
+      }
+      return json({ ok: true });
+    }
+
+    // decline: tell staff, and free the slot only when the person never worked a day at this site
+    // (worked days keep their assignment period; staff end it from the day list).
+    const reason = (v.reason ?? '').trim();
+    const worked = await db.from('personnel_location_trail').select('visit_personnel_id').eq('location_id', c.location_id).eq('personnel_id', c.personnel_id).limit(1);
+    if (worked.error) throw worked.error;
+    const freed = !worked.data?.length;
+    const d = await db.from('assignment_confirmations').update({ declined_at: now, decline_reason: reason || null, opened_at: c.opened_at ?? now, updated_at: now }).eq('id', c.id).is('declined_at', null);
+    if (d.error) throw d.error;
+    if (freed) {
+      const a = await db.from('location_assignments').update({ status: 'unassigned', unassigned_at: now }).eq('id', asg.data.id).eq('status', 'active');
+      if (a.error) throw a.error;
+    }
+    const staff = await db.from('user_roles').select('user_id').in('role', ['admin', 'manager']);
+    if (staff.error) throw staff.error;
+    const who = [person.data.first_name, person.data.last_name].filter(Boolean).join(' ');
+    const rows = [...new Set((staff.data ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({
+      user_id, title: `Can't make it: ${who}`,
+      message: `${who} can't make it to ${loc.data!.name}${c.report_at ? ` (${localStamp(c.report_at, zone)})` : ''}.${reason ? ` Reason: ${reason}.` : ''} ${freed ? 'Their slot is open again.' : 'They have worked days here, so they were not removed — review the day list.'}`,
+      notification_type: 'assignment_declined', is_read: false, priority: 'high',
+      link_url: `/projects/${loc.data!.project_id}/locations/${loc.data!.id}?tab=crew&view=day`, related_id: c.id, group_key: `assignment_declined_${c.id}`,
+    }));
+    if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('decline alert failed', n.error.code); }
+    return json({ ok: true, status: 'declined', freed });
+  } catch (e) {
+    console.error('assignment-confirm failed', (e as { code?: string; message?: string })?.code ?? (e as Error)?.message);
+    return json({ error: 'unavailable' }, 500);
+  }
+});

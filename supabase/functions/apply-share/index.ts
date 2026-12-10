@@ -5,15 +5,16 @@
 // LinkedIn, Slack...) never execute JS, so they only ever see the static
 // index.html <head> — which advertises the Command X product, not the job.
 // This function is a share-safe wrapper: bots get server-rendered Open Graph
-// tags describing the actual job posting (title, pay, location, start date,
-// openings) with Fairfield Response Group branding, while real humans get a
+// tags describing the actual job posting (title, pay, location, start date;
+// never an openings count) with Fairfield Response Group branding, while real humans get a
 // 302 straight to the normal apply URL.
 
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SITE = "https://fairfieldrg.com";
-const OG_IMAGE = `${SITE}/images/company-logo.png`;
+// 1200x630 crop of the company hero photo (same image as the apply page background).
+const OG_IMAGE = `${SITE}/__l5e/assets-v1/de577c03-f7db-4d47-80d3-3c68f68c11e1/job-site-share-1200x630.jpg`;
 const BRAND = "Fairfield Response Group";
 
 const BOT_PATTERNS = [
@@ -84,6 +85,8 @@ function buildHtml(opts: {
 <meta property="og:description" content="${d}" />
 <meta property="og:url" content="${u}" />
 <meta property="og:image" content="${esc(OG_IMAGE)}" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${t}" />
 <meta name="twitter:description" content="${d}" />
@@ -149,7 +152,7 @@ Deno.serve(async (req) => {
       if (posting && to) {
         const { data: positions } = await supabase
           .from("task_order_positions")
-          .select("position_label, headcount, advertised_pay_rate, show_pay_publicly")
+          .select("position_label, advertised_pay_rate, show_pay_publicly")
           .eq("task_order_id", (posting as any).task_order_id);
 
         title = `${to.title || "Open position"} — ${BRAND}`;
@@ -189,10 +192,6 @@ Deno.serve(async (req) => {
           to.hours_per_day ? `${Number(to.hours_per_day)} hrs/day` : "",
         ].filter(Boolean).join(" · ");
         if (schedule) parts.push(schedule);
-        // Openings come from the listed positions; with none listed the fact is left out (never "1 opening").
-        const openings = (positions ?? []).reduce((n: number, p: any) => n + (Number(p.headcount) || 0), 0);
-        if (openings > 0) parts.push(`${openings} opening${openings === 1 ? "" : "s"}`);
-
         parts.push("Apply in 2 minutes");
 
         let desc = parts.join(" · ");

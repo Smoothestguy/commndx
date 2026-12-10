@@ -10,6 +10,7 @@ import { GenderRadio } from "./GenderRadio";
 import { ProfilePhotoCapture } from "./ProfilePhotoCapture";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { toast } from "sonner";
+import { useUserRole } from "@/hooks/useUserRole";
 
 type Table = "applicants" | "personnel";
 const MANAGER_VERSION = "manager-recorded";
@@ -23,7 +24,7 @@ export function IntakeProfileCard({ table, id, canEdit, collapsible = false }: {
     enabled: !!id,
     queryFn: async () => {
       const { data, error } = await (supabase.from(table) as any)
-        .select("photo_url, gender, sms_consent_at, sms_consent_version, photo_consent_at, photo_consent_version, background_consent_at, background_consent_version")
+        .select("photo_url, gender, sms_consent_at, sms_consent_version, photo_consent_at, photo_consent_version, background_consent_at, background_consent_version, biometric_consent_at, biometric_consent_version")
         .eq("id", id).maybeSingle();
       if (error) throw error;
       return data as Record<string, any> | null;
@@ -31,6 +32,19 @@ export function IntakeProfileCard({ table, id, canEdit, collapsible = false }: {
   });
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { isAdmin } = useUserRole();
+  // Admin only: removes the face photo file and every reference to it; written to the audit log.
+  const deleteBiometric = async () => {
+    if (!window.confirm("Delete this person's face photo? The file and every reference to it are removed and this is logged. Kiosk/punch evidence photos are not affected.")) return;
+    setSaving(true);
+    const { data: res, error } = await supabase.functions.invoke("biometric-data", { body: { action: "delete", entity_type: table === "personnel" ? "personnel" : "applicant", entity_id: id } });
+    setSaving(false);
+    if (error || !res?.ok) return toast.error("The photo could not be deleted");
+    qc.invalidateQueries({ queryKey: key });
+    qc.invalidateQueries({ queryKey: [table === "personnel" ? "personnel" : "master-applicants"] });
+    qc.invalidateQueries({ queryKey: ["biometric-review"] });
+    toast.success("Face photo deleted");
+  };
 
   const save = async (patch: Record<string, any>) => {
     setSaving(true);
@@ -66,7 +80,19 @@ export function IntakeProfileCard({ table, id, canEdit, collapsible = false }: {
       <CollapsibleContent>
       <CardContent className="space-y-4">
         {consent("Text message consent", data.sms_consent_at, data.sms_consent_version, "sms")}
-        {consent("Photo / biometric consent", data.photo_consent_at, data.photo_consent_version, "photo")}
+        {consent("Photo consent (ID, badges)", data.photo_consent_at, data.photo_consent_version, "photo")}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="consent-biometric">
+          <span className="flex items-center gap-2">
+            {data.biometric_consent_at ? <ShieldCheck className="h-4 w-4 text-primary" /> : <ShieldAlert className="h-4 w-4 text-muted-foreground" />}
+            Biometric (face photo) consent
+          </span>
+          <span className="flex flex-wrap items-center gap-2">
+            {data.biometric_consent_at
+              ? <Badge variant="outline" className="font-normal">{format(new Date(data.biometric_consent_at), "MM/dd/yyyy HH:mm")} · {data.biometric_consent_version}</Badge>
+              : <span className="text-muted-foreground">Not recorded</span>}
+            {isAdmin && data.photo_url && <Button size="sm" variant="outline" className="text-destructive" disabled={saving} onClick={deleteBiometric} data-testid="delete-biometric">Delete biometric data</Button>}
+          </span>
+        </div>
         {data.background_consent_at && (
           <div className="text-sm text-muted-foreground">Background check consent: {format(new Date(data.background_consent_at), "MM/dd/yyyy HH:mm")} · {data.background_consent_version}</div>
         )}

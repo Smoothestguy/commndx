@@ -534,6 +534,25 @@ export type Database = {
           },
         ]
       }
+      applicant_history_requests: {
+        Row: {
+          created_at: string
+          id: number
+          proof_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: never
+          proof_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          proof_id?: string
+        }
+        Relationships: []
+      }
       applicant_messages: {
         Row: {
           applicant_id: string
@@ -601,6 +620,8 @@ export type Database = {
           available_from: string | null
           background_consent_at: string | null
           background_consent_version: string | null
+          biometric_consent_at: string | null
+          biometric_consent_version: string | null
           capabilities_attempts: number
           capabilities_classified_at: string | null
           capabilities_model: string | null
@@ -647,6 +668,8 @@ export type Database = {
           available_from?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
+          biometric_consent_at?: string | null
+          biometric_consent_version?: string | null
           capabilities_attempts?: number
           capabilities_classified_at?: string | null
           capabilities_model?: string | null
@@ -692,6 +715,8 @@ export type Database = {
           available_from?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
+          biometric_consent_at?: string | null
+          biometric_consent_version?: string | null
           capabilities_attempts?: number
           capabilities_classified_at?: string | null
           capabilities_model?: string | null
@@ -1567,6 +1592,102 @@ export type Database = {
           },
         ]
       }
+      assignment_confirmations: {
+        Row: {
+          created_at: string
+          decline_reason: string | null
+          declined_at: string | null
+          expires_at: string
+          id: string
+          info_saved_at: string | null
+          location_assignment_id: string
+          location_id: string
+          needs_ride: boolean | null
+          opened_at: string | null
+          personnel_id: string
+          received_at: string | null
+          report_at: string | null
+          send_count: number
+          sent_at: string
+          sent_by: string | null
+          shift_choice: string | null
+          token_hash: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          decline_reason?: string | null
+          declined_at?: string | null
+          expires_at: string
+          id?: string
+          info_saved_at?: string | null
+          location_assignment_id: string
+          location_id: string
+          needs_ride?: boolean | null
+          opened_at?: string | null
+          personnel_id: string
+          received_at?: string | null
+          report_at?: string | null
+          send_count?: number
+          sent_at?: string
+          sent_by?: string | null
+          shift_choice?: string | null
+          token_hash: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          decline_reason?: string | null
+          declined_at?: string | null
+          expires_at?: string
+          id?: string
+          info_saved_at?: string | null
+          location_assignment_id?: string
+          location_id?: string
+          needs_ride?: boolean | null
+          opened_at?: string | null
+          personnel_id?: string
+          received_at?: string | null
+          report_at?: string | null
+          send_count?: number
+          sent_at?: string
+          sent_by?: string | null
+          shift_choice?: string | null
+          token_hash?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assignment_confirmations_location_assignment_id_fkey"
+            columns: ["location_assignment_id"]
+            isOneToOne: true
+            referencedRelation: "location_assignments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_confirmations_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_confirmations_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_confirmations_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assignment_removal_log: {
         Row: {
           assignment_id: string
@@ -1813,6 +1934,40 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      biometric_review_items: {
+        Row: {
+          entity_id: string
+          entity_type: string
+          flagged_at: string
+          id: string
+          last_activity: string | null
+          resolution: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          entity_id: string
+          entity_type: string
+          flagged_at?: string
+          id?: string
+          last_activity?: string | null
+          resolution?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+        }
+        Update: {
+          entity_id?: string
+          entity_type?: string
+          flagged_at?: string
+          id?: string
+          last_activity?: string | null
+          resolution?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+        }
+        Relationships: []
       }
       capability_categories: {
         Row: {
@@ -5617,6 +5772,7 @@ export type Database = {
           mission_note: string | null
           personnel_id: string
           role_label: string | null
+          shift_choice: string | null
           status: string
           unassigned_at: string | null
         }
@@ -5631,6 +5787,7 @@ export type Database = {
           mission_note?: string | null
           personnel_id: string
           role_label?: string | null
+          shift_choice?: string | null
           status?: string
           unassigned_at?: string | null
         }
@@ -5644,6 +5801,7 @@ export type Database = {
           mission_note?: string | null
           personnel_id?: string
           role_label?: string | null
+          shift_choice?: string | null
           status?: string
           unassigned_at?: string | null
         }
@@ -6755,6 +6913,9 @@ export type Database = {
           bench_note: string | null
           bench_rank: number | null
           bill_rate: number | null
+          biometric_consent_at: string | null
+          biometric_consent_version: string | null
+          boot_size: string | null
           citizenship_status: string | null
           city: string | null
           created_at: string | null
@@ -6773,6 +6934,7 @@ export type Database = {
           everify_status: Database["public"]["Enums"]["everify_status"] | null
           everify_verified_at: string | null
           first_name: string
+          gear_updated_at: string | null
           gender: string | null
           geocode_source: string | null
           geocoded_at: string | null
@@ -6799,6 +6961,9 @@ export type Database = {
           on_bench: boolean
           onboarding_completed_at: string | null
           onboarding_status: string | null
+          own_ppe: string[]
+          pants_length: string | null
+          pants_waist: string | null
           pay_rate: number | null
           personnel_number: string
           phone: string | null
@@ -6811,6 +6976,7 @@ export type Database = {
           portal_required: boolean | null
           rating: number | null
           referral_code: string | null
+          shirt_size: string | null
           sms_consent_at: string | null
           sms_consent_requested_at: string | null
           sms_consent_version: string | null
@@ -6854,6 +7020,9 @@ export type Database = {
           bench_note?: string | null
           bench_rank?: number | null
           bill_rate?: number | null
+          biometric_consent_at?: string | null
+          biometric_consent_version?: string | null
+          boot_size?: string | null
           citizenship_status?: string | null
           city?: string | null
           created_at?: string | null
@@ -6872,6 +7041,7 @@ export type Database = {
           everify_status?: Database["public"]["Enums"]["everify_status"] | null
           everify_verified_at?: string | null
           first_name: string
+          gear_updated_at?: string | null
           gender?: string | null
           geocode_source?: string | null
           geocoded_at?: string | null
@@ -6898,6 +7068,9 @@ export type Database = {
           on_bench?: boolean
           onboarding_completed_at?: string | null
           onboarding_status?: string | null
+          own_ppe?: string[]
+          pants_length?: string | null
+          pants_waist?: string | null
           pay_rate?: number | null
           personnel_number: string
           phone?: string | null
@@ -6910,6 +7083,7 @@ export type Database = {
           portal_required?: boolean | null
           rating?: number | null
           referral_code?: string | null
+          shirt_size?: string | null
           sms_consent_at?: string | null
           sms_consent_requested_at?: string | null
           sms_consent_version?: string | null
@@ -6952,6 +7126,9 @@ export type Database = {
           bench_note?: string | null
           bench_rank?: number | null
           bill_rate?: number | null
+          biometric_consent_at?: string | null
+          biometric_consent_version?: string | null
+          boot_size?: string | null
           citizenship_status?: string | null
           city?: string | null
           created_at?: string | null
@@ -6970,6 +7147,7 @@ export type Database = {
           everify_status?: Database["public"]["Enums"]["everify_status"] | null
           everify_verified_at?: string | null
           first_name?: string
+          gear_updated_at?: string | null
           gender?: string | null
           geocode_source?: string | null
           geocoded_at?: string | null
@@ -6996,6 +7174,9 @@ export type Database = {
           on_bench?: boolean
           onboarding_completed_at?: string | null
           onboarding_status?: string | null
+          own_ppe?: string[]
+          pants_length?: string | null
+          pants_waist?: string | null
           pay_rate?: number | null
           personnel_number?: string
           phone?: string | null
@@ -7008,6 +7189,7 @@ export type Database = {
           portal_required?: boolean | null
           rating?: number | null
           referral_code?: string | null
+          shirt_size?: string | null
           sms_consent_at?: string | null
           sms_consent_requested_at?: string | null
           sms_consent_version?: string | null
@@ -14517,6 +14699,14 @@ export type Database = {
         Args: { p_token: string; p_week_start: string }
         Returns: Json
       }
+      applicant_application_history: {
+        Args: { p_phone: string; p_proof: string }
+        Returns: {
+          applied_at: string
+          status: string
+          title: string
+        }[]
+      }
       applicant_is_onboarded: {
         Args: { _applicant_id: string }
         Returns: boolean
@@ -14978,6 +15168,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      flag_stale_biometric_photos: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       gen_referral_code: { Args: Record<PropertyKey, never>; Returns: string }
       generate_change_order_number: {
         Args: { p_project_id: string }
@@ -15363,6 +15557,14 @@ export type Database = {
           added_at: string
           id: string
           name: string
+        }[]
+      }
+      public_company_contact: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          company_name: string
+          email: string
+          phone: string
         }[]
       }
       purge_archived_applicants: {

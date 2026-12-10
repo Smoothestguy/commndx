@@ -2,6 +2,7 @@ import { ReferralsChip } from "@/components/staffing/ApplicationSource";
 import { RequestTextConsentDialog } from "@/components/personnel/RequestTextConsentDialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { OnboardingDeliveryBadges } from "@/components/personnel/OnboardingDeliveryAlerts";
+import { PersonnelGearCard } from "@/components/personnel/PersonnelGearCard";
 import { IntakeProfileCard } from "@/components/intake/IntakeProfileCard";
 import { PersonnelAssetCare } from '@/components/personnel/PersonnelAssetCare';
 import { useVendors } from "@/integrations/supabase/hooks/useVendors";
@@ -543,6 +544,7 @@ const PersonnelDetail = () => {
           </CardContent>
         </Card>
         {(isAdmin || isManager) && <IntakeProfileCard table="personnel" id={personnel.id} canEdit collapsible />}
+        <PersonnelGearCard personnel={personnel as any} />
 
         {complianceIssues.length > 0 && (
           <Card className="border-destructive/50 bg-destructive/5">

@@ -1,3 +1,5 @@
+import { ANSWER_LABELS } from "@/lib/applyFlow";
+import { realEmail } from "@/lib/noEmail";
 import { ApplicationSource } from "./ApplicationSource";
 import { SecureAvatar } from "@/components/ui/secure-avatar";
 import { PersonnelSafeDeleteDialog } from '@/components/personnel/PersonnelSafeDeleteDialog';
@@ -215,8 +217,11 @@ function ApplicationDetailDialogBody({
     }[] = [];
 
     for (const [fieldId, value] of Object.entries(answers)) {
+      // Internal reference, already shown as the position label.
+      if (fieldId === "position_id") continue;
+      // Questions that left the form keep a readable label on older applications.
       const fieldInfo = fieldLabelMap[fieldId] || {
-        label: fieldId,
+        label: ANSWER_LABELS[fieldId] ?? fieldId,
         type: "text",
       };
       let displayValue = "";
@@ -266,7 +271,7 @@ function ApplicationDetailDialogBody({
       setEditForm({
         first_name: application.applicants.first_name,
         last_name: application.applicants.last_name,
-        email: application.applicants.email,
+        email: realEmail(application.applicants.email),
         phone: application.applicants.phone || "",
         home_zip: application.applicants.home_zip || "",
       });
@@ -660,7 +665,7 @@ function ApplicationDetailDialogBody({
                             <span className="text-muted-foreground">
                               Email:
                             </span>{" "}
-                            {applicant?.email}
+                            {realEmail(applicant?.email) || <span className="text-warning">None given — add one before hiring</span>}
                           </div>
                           <div>
                             <span className="text-muted-foreground">

@@ -3,6 +3,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { locationZone,localStamp } from '../_shared/locationTime.ts';
 import { sendJoinApproval } from '../_shared/joinApproval.ts';
+import { randomToken, sha256Hex } from '../_shared/applyShortcuts.ts';
+import { confirmationExpiry } from '../_shared/assignmentConfirm.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,7 +44,7 @@ Deno.serve(async (req) => {
     const note = typeof custom_note === "string" ? custom_note.trim().slice(0, 300) : "";
 
     const { data: loc, error: locErr } = await service.from("project_locations")
-      .select("name, address, city, state, zip, poc_name, poc_phone, timezone, project_id, status").eq("id", location_id).maybeSingle();
+      .select("name, address, city, state, zip, poc_name, poc_phone, timezone, project_id, status, demobe_date").eq("id", location_id).maybeSingle();
     if (locErr || !loc) return json({ error: "Location not found" }, 404);
     if(loc.status==='closed')return json({error:'Location is closed'},409);
     const {data:project,error:projectError}=await service.from('projects').select('*').eq('id',loc.project_id).single();if(projectError)throw projectError;const zone=locationZone(loc,project);
@@ -53,7 +55,7 @@ Deno.serve(async (req) => {
     const addr = [loc.address, [loc.city, [loc.state, loc.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join(", ");
 
     const { data: people, error: pErr } = await service.from("personnel")
-      .select("id, first_name, phone, applicant_id").in("id", personnel_ids);
+      .select("id, first_name, phone, applicant_id, sms_opted_out").in("id", personnel_ids);
     if (pErr) return json({ error: pErr.message }, 500);
 
     const sid = Deno.env.get("TWILIO_ACCOUNT_SID");
@@ -68,6 +70,7 @@ Deno.serve(async (req) => {
       if (!p) { results.push({ personnel_id: pid, status: "failed", reason: "not found" }); continue; }
       const checkAt=new Date().toISOString();const stillAssigned=await service.from('location_assignments').select('id').eq('location_id',location_id).eq('personnel_id',pid).eq('status','active').lte('assigned_at',checkAt).or(`unassigned_at.is.null,unassigned_at.gt.${checkAt}`).limit(1);
       if(stillAssigned.error||!stillAssigned.data?.length){results.push({personnel_id:pid,status:'failed',reason:'Not on active location roster'});continue;}
+      if(p.sms_opted_out){results.push({personnel_id:pid,status:'skipped',reason:'SMS opted out'});continue;}
       if(p.applicant_id){const opt=await service.from('applicants').select('sms_opted_out').eq('id',p.applicant_id).single();if(opt.error)throw opt.error;if(opt.data.sms_opted_out){results.push({personnel_id:pid,status:'skipped',reason:'SMS opted out'});continue;}}
       const d = String(p.phone ?? "").replace(/\D/g, "");
       const ten = d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
@@ -82,6 +85,10 @@ Deno.serve(async (req) => {
       if (include.report_time && reportAt) msg += `\nReport: ${localStamp(reportAt,zone)}`;
       if (include.poc && (loc.poc_name || loc.poc_phone)) msg += `\nPOC: ${[loc.poc_name, loc.poc_phone].filter(Boolean).join(" ")}`;
       if (note) msg += `\n${note}`;
+      // Optional personal confirmation link (/confirm/:token). The raw token exists only in this text;
+      // the database keeps its hash, and the row is written only after the text was accepted for delivery.
+      const confirmToken = include.confirm_link ? randomToken(24) : null;
+      if (confirmToken) msg += `\nConfirm you got this: ${siteUrl}/confirm/${confirmToken}`;
       msg += `\nWhen you arrive, tap to check in: ${siteUrl}/punch/${tok.id}\nTap again when you leave to check out.`;
 
       let status = "sent", err: string | null = null, twilioSid: string | null = null;
@@ -95,13 +102,23 @@ Deno.serve(async (req) => {
         if (!res.ok) { status = "failed"; err = data?.message ?? `HTTP ${res.status}`; } else twilioSid = data?.sid ?? null;
       } catch (e) { status = "failed"; err = String(e); }
 
+      if (confirmToken && status === "sent") {
+        const row = { location_assignment_id: stillAssigned.data[0].id, location_id, personnel_id: pid, token_hash: await sha256Hex(confirmToken), report_at: reportAt,
+          expires_at: confirmationExpiry(Date.now(), { demobeDate: (loc as any).demobe_date, reportAt }), sent_at: new Date().toISOString(), sent_by: user.id, updated_at: new Date().toISOString() };
+        const prior = await service.from("assignment_confirmations").select("id, send_count, declined_at").eq("location_assignment_id", row.location_assignment_id).maybeSingle();
+        // A resend keeps "confirmed"; someone who declined and was assigned again starts over.
+        const saved = prior.data
+          ? await service.from("assignment_confirmations").update({ ...row, send_count: (prior.data.send_count ?? 1) + 1, ...(prior.data.declined_at ? { declined_at: null, decline_reason: null, received_at: null, opened_at: null, shift_choice: null } : { opened_at: null }) }).eq("id", prior.data.id)
+          : await service.from("assignment_confirmations").insert(row);
+        if (prior.error || saved.error) console.error("[site-sms] confirmation save failed", (prior.error ?? saved.error)?.code);
+      }
       if (p.applicant_id) {
         const { error: logErr } = await service.from("applicant_messages").insert({
           applicant_id: p.applicant_id, channel: "sms", body: 'Site assignment notification (private check-in link omitted)', status, error: err, twilio_sid: twilioSid, created_by: user.id,
         });
         if (logErr) console.error("[site-sms] log failed", logErr.message);
       }
-      results.push({ personnel_id: pid, status, reason: err ?? undefined });
+      results.push({ personnel_id: pid, status, reason: err ?? undefined, confirm_link: !!confirmToken && status === "sent" });
     }
     return json({ results });
   } catch (e) {

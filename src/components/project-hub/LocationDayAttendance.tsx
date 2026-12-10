@@ -43,13 +43,21 @@ import { isShortStay, pickExpected, resolveRole, overlappingStays } from '@/lib/
 import { ExpectedHeadcountEdit } from './ExpectedHeadcountEdit';
 import { useUserRole } from '@/hooks/useUserRole';
 import { CrewAddToDayDialog } from './CrewAddToDayDialog';
-import { NeedActionList, useDayResolutions } from './NeedActionList';
-import { needActionIds } from '@/lib/needAction';
+import { DayConfirmationList, useDayResolutions, type DayRow } from './DayConfirmationList';
+import { needHint } from '@/lib/needAction';
+import { dayStatusOf, daySummary, declinedOnDay, howSetText, onSiteSource, type Resolution } from '@/lib/dayStatus';
+import { CONFIRM_LABEL, useAssignmentConfirmations } from '@/hooks/useAssignmentConfirmations';
+import { resolveShifts } from '@/lib/shifts';
+import { useQueryClient } from '@tanstack/react-query';
 import { scheduledShift, manualTimeRange } from '@/lib/manualTime';
 import { useProject } from '@/integrations/supabase/hooks/useProjects';
 import { useProjectLocations } from '@/integrations/supabase/hooks/useProjectLocations';
 
+export type CrewGear = { id: string; shirt_size: string | null; pants_waist: string | null; pants_length: string | null; boot_size: string | null; own_ppe: string[] | null };
+const PPE_LABEL: Record<string, string> = { hard_hat: 'Hard hat', vest: 'Vest', gloves: 'Gloves', safety_glasses: 'Safety glasses', steel_toes: 'Steel toes' };
 export type CrewOptions = {
+  /** Sizes and own safety gear from the assignment confirmation page (roster export columns). */
+  gear?: Record<string, CrewGear>;
   agencies: { agencyName: (id: string) => string | null | undefined; employerName: (id: string) => string | null | undefined; nonBillableByPerson: Record<string, boolean | undefined> };
   phones: Record<string, string | null>; assignments: LocationAssignment[]; onText: (ids: string[]) => void; header?: React.ReactNode; onAssign?: () => void; onRequirements?: () => void;
 };
@@ -72,7 +80,7 @@ function TimeCell({ value, disabled, label, onCommit, endOfDay }: { value: strin
   return <Input aria-label={label} inputMode="numeric" maxLength={5} placeholder="—" value={draft} disabled={busy} onChange={e => setDraft(e.target.value.replace(/[^0-9:]/g, ''))} onBlur={() => void commit()} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(value.replace(':', '')); } }} onClick={e => e.stopPropagation()} className="h-8 w-16 px-1.5 text-center tabular-nums" />;
 }
 
-type Stay = { id: string; personnel_id: string; name: string; in_at: string; out_at: string | null; actual_in_at?: string | null; actual_out_at?: string | null;auto_closed_at?:string|null;reported_out_at?:string|null; hours: number | null; late_minutes: number | null; late_reason: string | null; late_ack_reason: string | null; in_geofence: boolean | null; offsite_reason: string | null; synced_late: boolean | null;demobe?:boolean };
+type Stay = { set_by?: string | null; set_at?: string | null; manual?: boolean; id: string; personnel_id: string; name: string; in_at: string; out_at: string | null; actual_in_at?: string | null; actual_out_at?: string | null;auto_closed_at?:string|null;reported_out_at?:string|null; hours: number | null; late_minutes: number | null; late_reason: string | null; late_ack_reason: string | null; in_geofence: boolean | null; offsite_reason: string | null; synced_late: boolean | null;demobe?:boolean };
 const hm = (iso: string | null, tz: string) => iso ? localTime(iso, tz) : '—';
 const dayLabel = (iso: string, tz: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: tz, month: '2-digit', day: '2-digit' });
 
@@ -111,9 +119,15 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
       if (win.error) throw win.error; if (open.error) throw open.error;
       const rows = [...(win.data ?? []).filter(r => r.in_at && localDay(r.in_at, tz) === day), ...(open.data ?? [])];
       const ids = [...new Set(rows.flatMap(r => r.visit_personnel_id ? [r.visit_personnel_id] : []))];
-      const meta = ids.length ? await supabase.from('visit_personnel').select('id,actual_in_at,actual_out_at,auto_closed_at,reported_out_at,late_minutes,late_reason,late_ack_reason,in_geofence,offsite_reason,synced_late,demobe_task_order_id').in('id', ids) : { data: [], error: null };
+      const meta = ids.length ? await supabase.from('visit_personnel').select('id,visit_id,checked_in_by,manual_time_override,actual_in_at,actual_out_at,auto_closed_at,reported_out_at,late_minutes,late_reason,late_ack_reason,in_geofence,offsite_reason,synced_late,demobe_task_order_id').in('id', ids) : { data: [], error: null };
       if (meta.error) throw meta.error;
-      const toStay = (r: typeof rows[number]): Stay => { const m = meta.data?.find(x => x.id === r.visit_personnel_id); return { id: r.visit_personnel_id ?? '', personnel_id: r.personnel_id ?? '', name: [r.first_name, r.last_name].filter(Boolean).join(' '), in_at: r.in_at ?? '', out_at: r.out_at, actual_in_at: m?.actual_in_at, actual_out_at: m?.actual_out_at,auto_closed_at:m?.auto_closed_at,reported_out_at:m?.reported_out_at, demobe:!!m?.demobe_task_order_id, hours: r.hours, late_minutes: m?.late_minutes ?? null, late_reason: m?.late_reason ?? null, late_ack_reason: m?.late_ack_reason ?? null, in_geofence: m?.in_geofence ?? null, offsite_reason: m?.offsite_reason ?? null, synced_late: m?.synced_late ?? null }; };
+      // Who set a staff-entered stay (for "Manual — Jaime 0710"). Names are a courtesy: a failed read never blocks the day.
+      const visitIds = [...new Set((meta.data ?? []).filter(m => m.manual_time_override || m.checked_in_by).map(m => m.visit_id).filter(Boolean))] as string[];
+      const visits = visitIds.length ? await supabase.from('location_visits').select('id,created_by,created_at').in('id', visitIds) : { data: [] as { id: string; created_by: string | null; created_at: string }[] };
+      const staffIds = [...new Set([...(meta.data ?? []).map(m => m.checked_in_by), ...(visits.data ?? []).map(v => v.created_by)].filter(Boolean))] as string[];
+      const staff = staffIds.length ? await supabase.from('profiles').select('id,first_name').in('id', staffIds) : { data: [] as { id: string; first_name: string | null }[] };
+      const setBy = (m?: { visit_id?: string | null; checked_in_by?: string | null; manual_time_override?: boolean | null }) => { if (!m || !(m.manual_time_override || m.checked_in_by)) return {}; const v = (visits.data ?? []).find(x => x.id === m.visit_id); const uid = m.checked_in_by ?? v?.created_by ?? null; return { manual: true, set_by: (staff.data ?? []).find(x => x.id === uid)?.first_name ?? null, set_at: v?.created_at ?? null }; };
+      const toStay = (r: typeof rows[number]): Stay => { const m = meta.data?.find(x => x.id === r.visit_personnel_id); return { ...setBy(m), id: r.visit_personnel_id ?? '', personnel_id: r.personnel_id ?? '', name: [r.first_name, r.last_name].filter(Boolean).join(' '), in_at: r.in_at ?? '', out_at: r.out_at, actual_in_at: m?.actual_in_at, actual_out_at: m?.actual_out_at,auto_closed_at:m?.auto_closed_at,reported_out_at:m?.reported_out_at, demobe:!!m?.demobe_task_order_id, hours: r.hours, late_minutes: m?.late_minutes ?? null, late_reason: m?.late_reason ?? null, late_ack_reason: m?.late_ack_reason ?? null, in_geofence: m?.in_geofence ?? null, offsite_reason: m?.offsite_reason ?? null, synced_late: m?.synced_late ?? null }; };
       const dayStays = (win.data ?? []).filter(r => r.visit_personnel_id && r.in_at && localDay(r.in_at, tz) === day).map(toStay);
       const openStays = (open.data ?? []).filter(r => r.visit_personnel_id && r.in_at).map(toStay);
       const sigRows = (win.data ?? []).filter(r => r.personnel_id && r.in_at && localDay(r.in_at, tz) === day).map(r => ({ personnelId: r.personnel_id ?? '', name: [r.first_name, r.last_name].filter(Boolean).join(' '), signature: r.signature_url }));
@@ -298,27 +312,18 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
     await setStatus.mutateAsync({ personnelIds: [r.id], status: 'demobilized', project_id: projectId, note: `Demobilized from crew grid · last day ${day}` });
     await endAssignment.mutateAsync({ id: a.id, location_id: locationId, endAt: new Date(midnight(nextDay(day), tz)).toISOString() });
   };
-  const markWorked = async (ids: string[], sendSignature = true) => {
-    const plan = scheduledShift(day, 'day', projLocations?.find(l => l.id === locationId) as any, projectRow as any);
-    const range = manualTimeRange(day, plan.timeIn, plan.timeOut, tz, plan.outDay);
-    if (!range) throw new Error('Set this location\'s day shift times first');
-    const added: { id: string; name: string }[] = [];
-    for (const id of ids) {
-      const r = rows.find(x => x.id === id);
-      await logTime.mutateAsync({ personnel_id: id, location_id: locationId, day, in_at: range.inAt, out_at: range.outAt, note: 'Need action: worked (shift default)' });
-      added.push({ id, name: r?.name || 'person' });
-    }
-    void q.refetch();
-    const span = `${plan.timeIn.replace(':', '')}–${plan.timeOut.replace(':', '')}`;
-    const who = added.length === 1 ? added[0].name : `${added.length} people`;
-    if (!sendSignature) { toast.success(`Added ${who} ${span}. No signature link sent.`); return; }
-    // Reuse the existing signature-request sender (same as Missing signatures).
+  // Signature texts for stays staff added: sent automatically unless turned off in Day details (default on, as before).
+  const [autoSig, setAutoSig] = useState(() => { try { return localStorage.getItem(`crew:autoSig:${locationId}`) !== 'off'; } catch { return true; } });
+  const saveAutoSig = (on: boolean) => { setAutoSig(on); try { localStorage.setItem(`crew:autoSig:${locationId}`, on ? 'on' : 'off'); } catch { /* storage unavailable */ } };
+  const qc = useQueryClient();
+  /** Reuse the existing signature-request sender (same as Missing signatures). */
+  const sendSignatureLinks = async (people: { id: string; name: string }[]) => {
     const failed: string[] = [];
     try {
-      const { data, error } = await supabase.functions.invoke('timesheet-signature', { body: { action: 'request', location_id: locationId, sheet_date: day, personnel_ids: added.map(a => a.id) } });
+      const { data, error } = await supabase.functions.invoke('timesheet-signature', { body: { action: 'request', location_id: locationId, sheet_date: day, personnel_ids: people.map(a => a.id) } });
       if (error) throw error;
       const res: { personnel_id: string; status: string }[] = data?.results ?? [];
-      for (const a of added) {
+      for (const a of people) {
         let st = res.find(x => x.personnel_id === a.id)?.status;
         if (st === 'already_requested') {
           const rs = await supabase.functions.invoke('timesheet-signature', { body: { action: 'resend', location_id: locationId, personnel_id: a.id } });
@@ -326,11 +331,82 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
         }
         if (st !== 'requested' && st !== 'resent') failed.push(a.name);
       }
-    } catch { failed.push(...added.map(a => a.name).filter(n => !failed.includes(n))); }
-    if (failed.length < added.length) toast.success(`Added ${who} ${span}. Signature link sent.`);
-    else toast.success(`Added ${who} ${span}.`);
+    } catch { failed.push(...people.map(a => a.name).filter(n => !failed.includes(n))); }
+    if (failed.length < people.length) toast.success(`Signature link sent${people.length > 1 ? ` to ${people.length - failed.length}` : ''}.`);
     if (failed.length) toast.warning(`No signature text sent to: ${failed.join(', ')} (no phone, consent, or send failed).`);
   };
+  /**
+   * "Mark on site": the existing manual-visit saver with the location's day-shift times (same record a clock-in
+   * creates, flagged as staff-entered). Undo for 10 seconds removes exactly the stays just added; the signature
+   * text, when automatic, goes out only after that window.
+   */
+  const markOnSite = async (ids: string[]) => {
+    const loc = projLocations?.find(l => l.id === locationId) as any;
+    // Each person gets the shift they picked on their confirmation link (or their assignment); day shift otherwise.
+    const shiftOf = (id: string): 'day' | 'night' => (confirmations.data?.[id]?.shift_choice ?? crew?.assignments.find(a => a.personnel_id === id)?.shift_choice) === 'night' ? 'night' : 'day';
+    const planFor = (kind: 'day' | 'night') => { const plan = scheduledShift(day, kind, loc, projectRow as any); return { plan, range: manualTimeRange(day, plan.timeIn, plan.timeOut, tz, plan.outDay) }; };
+    const plans = { day: planFor('day'), night: planFor('night') };
+    if (ids.some(id => !plans[shiftOf(id)].range)) { toast.error('Set this location\'s shift times first'); return; }
+    setBusy(true);
+    const added: { id: string; name: string; inAt: string }[] = [];
+    try {
+      for (const id of ids) {
+        const r = rows.find(x => x.id === id), range = plans[shiftOf(id)].range!;
+        await logTime.mutateAsync({ personnel_id: id, location_id: locationId, day, in_at: range.inAt, out_at: range.outAt, note: 'Marked on site (shift default)' });
+        added.push({ id, name: r?.name || 'person', inAt: range.inAt });
+      }
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not mark on site'); }
+    finally { setBusy(false); }
+    if (!added.length) return;
+    const fresh = await q.refetch();
+    const kinds = [...new Set(added.map(a => shiftOf(a.id)))];
+    const span = kinds.map(k => `${plans[k].plan.timeIn.replace(':', '')}–${plans[k].plan.timeOut.replace(':', '')}`).join(' / ');
+    const who = added.length === 1 ? added[0].name : `${added.length} people`;
+    let undone = false;
+    const settle = () => { if (!undone && autoSig) void sendSignatureLinks(added); };
+    toast.success(`${who} marked on site ${span}`, {
+      duration: 10000, onAutoClose: settle, onDismiss: settle,
+      action: { label: 'Undo', onClick: async () => {
+        undone = true;
+        const stays = (fresh.data?.dayStays ?? []).filter(st => st.manual && added.some(a => a.id === st.personnel_id && Date.parse(st.in_at) === Date.parse(a.inAt)));
+        try { if (!stays.length) throw new Error('Could not find the entry to undo — remove it with Edit times'); await editTimes.mutateAsync(stays.map(st => ({ id: st.id, inAt: st.in_at, outAt: st.out_at, remove: true, note: 'Undo mark on site' }))); toast.success('Undone'); }
+        catch (e) { toast.error(e instanceof Error ? e.message : 'Undo failed — remove the stay with Edit times'); }
+        void q.refetch();
+      } },
+    });
+  };
+  const setDayMark = async (ids: string[], reason: Resolution) => {
+    const r = await supabase.from('location_day_resolutions').upsert(ids.map(personnel_id => ({ location_id: locationId, personnel_id, day, reason })), { onConflict: 'location_id,personnel_id,day' });
+    if (r.error) { toast.error(r.error.message); return; }
+    await qc.invalidateQueries({ queryKey: ['location-day-resolutions', locationId, day] });
+  };
+  const clearDayMark = async (rid: string) => {
+    const r = await supabase.from('location_day_resolutions').delete().eq('id', rid);
+    if (r.error) { toast.error(r.error.message); return; }
+    await qc.invalidateQueries({ queryKey: ['location-day-resolutions', locationId, day] });
+  };
+  const [gridOpen, setGridOpen] = useState(() => { try { return localStorage.getItem(`crew:grid:${locationId}`) === 'open'; } catch { return false; } });
+  const saveGridOpen = (open: boolean) => { setGridOpen(open); try { localStorage.setItem(`crew:grid:${locationId}`, open ? 'open' : 'closed'); } catch { /* storage unavailable */ } };
+  const confirmations = useAssignmentConfirmations(crew ? locationId : undefined);
+  // Where people who are not here were last seen (other site today, opened link, last clock-in anywhere).
+  const absentIds = crew ? rows.filter(r => !r.stays.length).map(r => r.id) : [];
+  const hints = useQuery({ queryKey: ['need-action-hints', locationId, day, absentIds.join(',')], enabled: !!crew && absentIds.length > 0, queryFn: async () => {
+    const base = Date.parse(`${day}T12:00:00Z`), end = new Date(midnight(nextDay(day), tz)).toISOString();
+    const [near, last] = await Promise.all([
+      supabase.from('personnel_location_trail').select('personnel_id,location_id,in_at').in('personnel_id', absentIds).neq('location_id', locationId).gte('in_at', new Date(base - 864e5).toISOString()).lte('in_at', new Date(base + 864e5).toISOString()).order('in_at'),
+      supabase.from('personnel_location_trail').select('personnel_id,in_at').in('personnel_id', absentIds).lt('in_at', end).order('in_at', { ascending: false }).limit(2000),
+    ]);
+    if (near.error) throw near.error; if (last.error) throw last.error;
+    const other = (near.data ?? []).filter(r => r.in_at && localDay(r.in_at, tz) === day);
+    const locIds = [...new Set(other.map(r => r.location_id).filter(Boolean))] as string[];
+    const names = locIds.length ? await supabase.from('project_locations').select('id,name').in('id', locIds) : { data: [] as { id: string; name: string }[] };
+    return { other, last: last.data ?? [], names: Object.fromEntries((names.data ?? []).map(n => [n.id, n.name])) as Record<string, string> };
+  } });
+  // People who said "can't make it" for this day were removed from the roster; they still show in the list.
+  const declinedIds = crew ? Object.values(confirmations.data ?? {}).filter(c => declinedOnDay(c, day, iso => localDay(iso, tz)) && !rows.some(r => r.id === c.personnel_id)).map(c => c.personnel_id) : [];
+  const declinedNames = useQuery({ queryKey: ['declined-names', declinedIds.join(',')], enabled: declinedIds.length > 0, queryFn: async () => {
+    const r = await supabase.from('personnel_directory').select('id,first_name,last_name').in('id', declinedIds); if (r.error) throw r.error; return r.data ?? [];
+  } });
   const presenceFor = (id: string) => !!q.data?.presence?.some(x => x.personnelId === id);
   const sigFor = (id: string) => { const rs = (q.data?.sigRows ?? []).filter(x => x.personnelId === id); return rs.length ? rs.some(x => x.signature) : null; };
   const crewColumns: EnhancedColumn<AttendanceRow>[] = crew ? [
@@ -348,6 +424,13 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
         {late && <button type="button" disabled={!canWrite} onClick={() => setAck({ stay: late, preset: '', text: '' })}><Badge variant="outline" className={late.late_ack_reason ? 'text-warning' : 'text-destructive'} title={[late.late_reason, late.late_ack_reason].filter(Boolean).join(' · ') || 'Approve late'}>Late {late.late_minutes}m</Badge></button>}
         {r.stays.some(st => st.auto_closed_at) && <Badge variant="outline" className="text-warning" title="Forgot to clock out · auto-closed">Auto-closed</Badge>}
       </span>; } },
+    // Sizes and gear: off by default; turn them on in the Columns menu to see them and include them in the export.
+    { key: 'shirt', header: 'Shirt', width: 70, defaultHidden: true, getValue: r => crew.gear?.[r.id]?.shirt_size ?? '' },
+    { key: 'pants', header: 'Pants (W×L)', width: 100, defaultHidden: true, getValue: r => { const g = crew.gear?.[r.id]; return g?.pants_waist || g?.pants_length ? `${g?.pants_waist ?? '?'}×${g?.pants_length ?? '?'}` : ''; } },
+    { key: 'boots', header: 'Boots', width: 70, defaultHidden: true, getValue: r => crew.gear?.[r.id]?.boot_size ?? '' },
+    { key: 'ppe', header: 'Own PPE', width: 180, defaultHidden: true, getValue: r => (crew.gear?.[r.id]?.own_ppe ?? []).map(x => PPE_LABEL[x] ?? x).join(', ') },
+    { key: 'ride', header: 'Needs ride', width: 90, defaultHidden: true, getValue: r => { const n = confirmations.data?.[r.id]?.needs_ride; return n == null ? '' : n ? 'Yes' : 'No'; } },
+    { key: 'shiftChoice', header: 'Shift', width: 80, defaultHidden: true, getValue: r => { const c = confirmations.data?.[r.id]?.shift_choice ?? crew.assignments.find(a => a.personnel_id === r.id)?.shift_choice; return c ? (c === 'night' ? 'Night' : 'Day') : ''; } },
     { key: 'actions', header: 'Actions', width: 105, noExport: true, sortable: false, filterable: false, render: r => <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="min-h-11 px-2" aria-label={`Actions for ${r.name}`}><MoreHorizontal className="h-4 w-4 mr-1" />Actions</Button></DropdownMenuTrigger><DropdownMenuContent align="end">
       <DropdownMenuItem onClick={() => crew.onText([r.id])}><MessageSquare className="h-4 w-4 mr-2" />Text punch link</DropdownMenuItem>
       {canWrite && r.stays.length > 0 && <DropdownMenuItem onClick={() => setEdit({ ids: r.stays.map(st => st.id), name: r.name, day })}>Edit times…</DropdownMenuItem>}
@@ -360,10 +443,40 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   if (crew) {
     const timedIds = presentIds;
     const presenceCount = presenceOnlyCount(timedIds, (q.data?.presence ?? []).map(x => x.personnelId));
-    const rosterToday = rows.filter(r => !r.demobilized && crew.assignments.some(a => a.personnel_id === r.id));
     const resolved = resolutions.data ?? [];
-    const needIds = new Set(needActionIds(rosterToday.map(r => r.id), timedIds, resolved.map(x => x.personnel_id)));
-    const needPeople = rosterToday.filter(r => needIds.has(r.id));
+    const shiftTimes = resolveShifts(projLocations?.find(l => l.id === locationId) as any, projectRow as any);
+    const hhmm = (iso: string) => hm(iso, tz).replace(':', '');
+    const hintFor = (id: string) => {
+      const o = hints.data?.other.find(r => r.personnel_id === id), link = (linkEvents.data ?? []).find(e => e.personnel_id === id), l = hints.data?.last.find(r => r.personnel_id === id);
+      return needHint(day, { otherSite: o ? { name: hints.data!.names[o.location_id ?? ''] ?? 'another site', time: hhmm(o.in_at!) } : null, openedLink: link ? hhmm(link.opened_at) : null, lastDay: l?.in_at ? localDay(l.in_at, tz) : null });
+    };
+    const dayRows: DayRow[] = rows.filter(r => r.stays.length || (!r.demobilized && crew.assignments.some(a => a.personnel_id === r.id)) || presenceFor(r.id)).map(r => {
+      const c = confirmations.data?.[r.id], first = r.stays[0], res = resolved.find(x => x.personnel_id === r.id);
+      const onRoster = !r.demobilized && crew.assignments.some(a => a.personnel_id === r.id);
+      const signed = presenceFor(r.id);
+      const status = dayStatusOf({ hasStay: r.stays.length > 0, presenceSigned: signed, resolution: res?.reason ?? null, link: c?.status ?? null });
+      const src = onSiteSource(first ? { checked_in_by: first.manual ? 'staff' : null, manual_time_override: first.manual, in_geofence: first.in_geofence } : null, signed);
+      const choice = c?.shift_choice ?? crew.assignments.find(a => a.personnel_id === r.id)?.shift_choice ?? null;
+      const shift = choice ? (choice === 'night' ? 'Night' : 'Day') : first ? (hm(first.in_at, tz) >= shiftTimes.day && hm(first.in_at, tz) < shiftTimes.night ? 'Day' : 'Night') : '';
+      const hint = status === 'on_site' ? null : hintFor(r.id);
+      const linkText = c ? (c.status === 'sent' ? `Link sent ${hhmm(c.sent_at)}` : c.status === 'opened' ? `Link opened ${hhmm(c.opened_at ?? c.sent_at)}` : c.status === 'confirmed' ? `Confirmed by link ${hhmm(c.received_at ?? c.sent_at)}` : CONFIRM_LABEL[c.status]) : 'No confirmation link sent';
+      return {
+        id: r.id, name: r.name, role: r.role, shift, status, link: c?.status ?? null, hasStay: r.stays.length > 0, onRoster, demobilized: r.demobilized, resolutionId: res?.id,
+        how: status === 'on_site' ? howSetText(src, { time: first ? hhmm(first.in_at) : undefined, by: first?.set_by, at: first?.set_at ? hhmm(first.set_at) : undefined }) : linkText,
+        last: status === 'on_site' ? (first ? `In ${hhmm(first.in_at)}${r.stays.at(-1)?.out_at ? ` · out ${displayClock(r.stays.at(-1)?.out_at, tz, r.stays.at(-1)?.in_at).replace(':', '')}` : ''}` : '') : hints.isLoading ? '' : hint?.text ?? '',
+        lastWarn: status !== 'on_site' && !!hint?.warn, needsRide: c?.needs_ride ?? null, signatureMissing: r.stays.length > 0 && sigFor(r.id) === false,
+      };
+    });
+    for (const c of Object.values(confirmations.data ?? {})) {
+      if (!declinedOnDay(c, day, iso => localDay(iso, tz)) || dayRows.some(r => r.id === c.personnel_id)) continue;
+      const n = declinedNames.data?.find(x => x.id === c.personnel_id);
+      dayRows.push({ id: c.personnel_id, name: [n?.first_name, n?.last_name].filter(Boolean).join(' '), role: null, shift: '', status: 'cant_make_it', link: 'declined', hasStay: false, onRoster: false,
+        how: `Said can't make it ${hhmm(c.declined_at!)}`, last: 'Removed from this site — slot open', declineReason: c.decline_reason });
+    }
+    const summary = daySummary(dayRows.map(r => ({ status: r.status, link: r.link, onRoster: r.onRoster, source: r.status === 'on_site' ? onSiteSource(rows.find(x => x.id === r.id)?.stays[0]?.manual ? { manual_time_override: true } : rows.find(x => x.id === r.id)?.stays[0] ? {} : null, presenceFor(r.id)) : null })));
+    const confirmedIds = new Set(dayRows.filter(r => r.link === 'confirmed' && r.status !== 'cant_make_it').map(r => r.id));
+    const onSiteIds = new Set(dayRows.filter(r => r.status === 'on_site').map(r => r.id));
+    const needCount = summary.notConfirmed;
     const dLabel = `${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })} ${day.slice(5, 7)}/${day.slice(8, 10)}`;
     const summaryText = crewDaySummary(day, rows.map(r => ({ present: r.stays.length > 0, role: r.role, onRoster: !r.demobilized && crew.assignments.some(a => a.personnel_id === r.id) })), headcountLine(timedIds.length, presenceCount, expectedTotal(expected.data)));
     const selectedPeople = rows.filter(r => sel.has(r.id)).map(r => { const [first, ...rest] = r.name.split(' '); return { id: r.id, first_name: first ?? '', last_name: rest.join(' '), phone: crew.phones[r.id] ?? null }; });
@@ -375,24 +488,33 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
           <Button variant="outline" size="sm" className="min-h-11 px-2" aria-label="Next day" onClick={() => shiftDay(1)}><span className="mr-1">Next</span><ChevronRight className="h-4 w-4" /></Button>
           {day !== today && <Button variant="ghost" size="sm" className="h-8" onClick={() => { setDay(today); setSel(new Set()); }}>Today</Button>}
         </div>
-        <p className="text-sm font-medium" aria-label="Crew summary">{dLabel} · {timedIds.length} on sheet{needIds.size > 0 && <> · <span className="text-warning">{needIds.size} need action</span></>}</p>
-        {needIds.size === 0 && !resolutions.isLoading && <Badge variant="outline" className="text-success border-success/40">All accounted for</Badge>}
+        <p className="text-sm font-medium" aria-label="Crew summary">{dLabel}</p>
+        {needCount === 0 && summary.assigned > 0 && !resolutions.isLoading && <Badge variant="outline" className="text-success border-success/40">All accounted for</Badge>}
         <MissingSignatures compact locationId={locationId} day={day} zone={tz} rows={q.data?.sigRows ?? []} />
         <div className="ml-auto flex flex-wrap items-center gap-1">{crew.header}{canWrite && <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="min-h-11"><Plus className="h-4 w-4 mr-1" />Add</Button></DropdownMenuTrigger><DropdownMenuContent align="end">
           <DropdownMenuItem className="min-h-11" onSelect={crew.onAssign}>Assign to roster</DropdownMenuItem>
           <DropdownMenuItem className="min-h-11" onSelect={() => setAddCrew(true)}>Add to this day (with times)</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>}</div>
       </div>
-      <details className="group text-xs text-muted-foreground"><summary className="cursor-pointer w-fit min-h-11 flex items-center gap-1"><ChevronRight className="h-3.5 w-3.5 group-open:rotate-90"/>Day details</summary><div className="mt-1 flex flex-wrap items-center gap-2"><span>{summaryText}</span>{(mobe.data?.length ?? 0) > 0 && <span>+{mobe.data?.length} MOBE</span>}</div></details>
-      <NeedActionList locationId={locationId} day={day} tz={tz} people={needPeople} resolutions={resolved} linkEvents={linkEvents.data ?? []} canWrite={canWrite} names={Object.fromEntries(rows.map(r => [r.id, r.name]))} onWorked={markWorked} onDemob={id => { const r = rows.find(x => x.id === id); return r ? demob(r).then(() => resolutions.refetch()).then(() => undefined) : Promise.resolve(); }} />
+      <details className="group text-xs text-muted-foreground"><summary className="cursor-pointer w-fit min-h-11 flex items-center gap-1"><ChevronRight className="h-3.5 w-3.5 group-open:rotate-90"/>Day details</summary><div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2"><span>{summaryText}</span>{(mobe.data?.length ?? 0) > 0 && <span>+{mobe.data?.length} MOBE</span>}{canWrite && <label className="flex min-h-10 items-center gap-2 text-foreground"><Checkbox checked={autoSig} onCheckedChange={v => saveAutoSig(v === true)} aria-label="Send signature links automatically" />Send signature links automatically<span className="text-muted-foreground">(when you mark someone on site)</span></label>}</div></details>
+      <DayConfirmationList rows={dayRows} summary={summary} canWrite={canWrite} canMark={day <= today} busy={busy}
+        onMarkOnSite={ids => void markOnSite(ids)} onResolve={(ids, reason) => void setDayMark(ids, reason)} onClearMark={rid => void clearDayMark(rid)}
+        onDemob={id => { const r = rows.find(x => x.id === id); if (r) void demob(r).then(() => resolutions.refetch()).catch(e => toast.error(e instanceof Error ? e.message : 'Demobilize failed')); }}
+        onText={ids => crew.onText(ids)} onSignature={ids => void sendSignatureLinks(ids.map(id => ({ id, name: rows.find(x => x.id === id)?.name || 'person' })))}
+        onEditTimes={id => { const r = rows.find(x => x.id === id); if (r) setEdit({ ids: r.stays.map(st => st.id), name: r.name, day }); }} />
       {(q.data?.presence?.length ?? 0) > 0 && <p className="text-xs text-muted-foreground">Signed — presence only, no times ({q.data!.presence.length}): {q.data!.presence.map(x => x.name).join(', ')}</p>}
       {stale.length > 0 && <p className="text-sm text-warning"><AlertTriangle className="inline h-4 w-4 mr-1" />{stale.length} open punch{stale.length === 1 ? '' : 'es'} from earlier days: {stale.map(s => <Button key={s.id} variant="link" size="sm" className="h-auto p-0 px-1" disabled={!canWrite} onClick={() => setEdit({ ids: [s.id], name: s.name })}>{s.name} ({dayLabel(s.in_at, tz)})</Button>)}</p>}
-      <DayStaffingBreakdown locationId={locationId} day={day} zone={tz} rows={staffRows} expected={expected.data ?? carry.data ?? null} expectedDay={expected.data ? day : carry.data?.day ?? null} ignoredShort={ignoredShort} overlaps={[...overlaps.values()]} requiredEditor={source => canWrite && <ExpectedHeadcountEdit label={source === 'site' ? 'Customer headcount' : source === 'customer' ? 'Edit required' : 'Set required'} canSave={isAdmin} locationId={locationId} day={day} value={expected.data ?? null} onSaved={() => expected.refetch()} />} siteEditor={canWrite && <Button variant="ghost" size="sm" className="min-h-11 px-1 text-xs" onClick={crew.onRequirements}>Site requirements</Button>} mobeCount={mobe.data?.filter(m=>m.kind!=='demobe').length ?? 0} demobeCount={(mobe.data?.filter(m=>m.kind==='demobe').length ?? 0) + rows.filter(r=>r.stays.some((st:any)=>st.demobe)).length} />
+      <DayStaffingBreakdown locationId={locationId} day={day} zone={tz} rows={staffRows.map(r => ({ ...r, onSite: onSiteIds.has(r.id), confirmed: confirmedIds.has(r.id) }))} expected={expected.data ?? carry.data ?? null} expectedDay={expected.data ? day : carry.data?.day ?? null} ignoredShort={ignoredShort} overlaps={[...overlaps.values()]} requiredEditor={source => canWrite && <ExpectedHeadcountEdit label={source === 'site' ? 'Customer headcount' : source === 'customer' ? 'Edit required' : 'Set required'} canSave={isAdmin} locationId={locationId} day={day} value={expected.data ?? null} onSaved={() => expected.refetch()} />} siteEditor={canWrite && <Button variant="ghost" size="sm" className="min-h-11 px-1 text-xs" onClick={crew.onRequirements}>Site requirements</Button>} mobeCount={mobe.data?.filter(m=>m.kind!=='demobe').length ?? 0} demobeCount={(mobe.data?.filter(m=>m.kind==='demobe').length ?? 0) + rows.filter(r=>r.stays.some((st:any)=>st.demobe)).length} />
+      <details className="group rounded-md border" open={gridOpen} onToggle={e => saveGridOpen((e.target as HTMLDetailsElement).open)} data-testid="times-grid">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-1 px-3 text-sm font-medium"><ChevronRight className="h-4 w-4 group-open:rotate-90" />Times, signatures & export</summary>
+        <div className="p-2">
       {q.isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : q.error ? <p role="alert" className="text-sm text-destructive">Attendance could not be loaded.</p> :
         <EnhancedDataTable tableId={`crew:${locationId}`} data={rows} columns={crewColumns} selectable={canWrite} selectedIds={sel} onSelectionChange={setSel} exportName={`crew-${day}`} searchPlaceholder="Search crew…"
           attention={r => r.stays.some(st => !st.out_at) && localDay(r.stays[0].in_at, tz) < today ? 'Open punch' : null}
           emptyText="No one on the roster or signed in on this day."
           bulkActions={(_, clear) => <><Button size="sm" variant="outline" onClick={() => setBulk({ date: day, inTime: '', outTime: '', note: '' })}><Clock className="h-3.5 w-3.5 mr-1" />Set times</Button><Button size="sm" variant="outline" onClick={() => crew.onText([...sel])}><MessageSquare className="h-3.5 w-3.5 mr-1" />Text this site</Button><PersonnelBulkActions people={selectedPeople} worksFor={p => crew.agencies.employerName(p.id) || crew.agencies.agencyName(p.id) || 'FRG'} onDone={clear} locationId={locationId} /></>} />}
+        </div>
+      </details>
       {dialogs}
     </div>;
   }

@@ -14,6 +14,8 @@ export interface LocationRequirement {
 }
 
 export interface LocationAssignment {
+  /** Day/night picked by the worker through the assignment confirmation link. */
+  shift_choice?: "day" | "night" | null;
   id: string;
   location_id: string;
   personnel_id: string;
@@ -130,7 +132,7 @@ export function useLocationAssignments(locationId?: string) {
     enabled: !!locationId,
     queryFn: async () => {
       const { data, error } = await db.from("location_assignments")
-        .select("id, location_id, personnel_id, role_label, status, assigned_at, mission_day, mission_note")
+        .select("id, location_id, personnel_id, role_label, status, assigned_at, mission_day, mission_note, shift_choice")
         .eq("location_id", locationId).eq("status", "active").order("assigned_at", { ascending: true });
       if (error) throw error;
       const rows = (data ?? []) as Omit<LocationAssignment, "personnel">[];

@@ -1,3 +1,4 @@
+import type { ScheduleAnswers } from "@/lib/scheduleFit";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -51,6 +52,8 @@ export type WorkforceApplicant = {
   tags: CapabilityTag[];
   last_application_at: string | null;
   last_application_title: string | null;
+  /** Schedule answers from the newest application that has any (shift, days per week, 12-hour shifts). */
+  schedule: ScheduleAnswers | null;
 };
 
 export const useCapabilityCategories = () =>
@@ -99,10 +102,10 @@ export const useWorkforcePool = () =>
             .order("id")
         ),
         pageAll(() =>
-          supabase
-            .from("applications")
+          (supabase
+            .from("applications") as any)
             .select(
-              "applicant_id, created_at, job_posting_id, sms_consent, job_postings ( project_task_orders ( title ) )"
+              "applicant_id, created_at, job_posting_id, sms_consent, shift_pref:answers->>shift_pref, days_per_week:answers->>days_per_week, long_shifts_ok:answers->>long_shifts_ok, job_postings ( project_task_orders ( title ) )"
             )
             .order("created_at", { ascending: false })
             .order("id")
@@ -119,8 +122,13 @@ export const useWorkforcePool = () =>
       const lastApp = new Map<string, { at: string; title: string | null }>();
       const consent = new Set<string>();
       const postingsBy = new Map<string, string[]>();
+      const scheduleBy = new Map<string, ScheduleAnswers>();
       for (const a of apps ?? []) {
         if (!a.applicant_id) continue;
+        // Newest first: keep the first application that answered any schedule question.
+        if (!scheduleBy.has(a.applicant_id) && (a.shift_pref || a.days_per_week || a.long_shifts_ok)) {
+          scheduleBy.set(a.applicant_id, { shift_pref: a.shift_pref, days_per_week: a.days_per_week, long_shifts_ok: a.long_shifts_ok });
+        }
         if (!lastApp.has(a.applicant_id)) {
           const title = (a as any).job_postings?.project_task_orders?.title ?? null;
           lastApp.set(a.applicant_id, { at: a.created_at as string, title });
@@ -140,6 +148,7 @@ export const useWorkforcePool = () =>
         applied_posting_ids: postingsBy.get(a.id) ?? [],
         last_application_at: lastApp.get(a.id)?.at ?? null,
         last_application_title: lastApp.get(a.id)?.title ?? null,
+        schedule: scheduleBy.get(a.id) ?? null,
       })) as WorkforceApplicant[];
     },
   });

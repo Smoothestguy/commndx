@@ -27,12 +27,18 @@ export interface CertEntry {
 
 const MAX = 10 * 1024 * 1024;
 
+export interface CertText { certTitle: string; certHelp: string; certAdd: string; certType: string; certPick: string; certWhich: string; certExpires: string; certFile: string; certRemove: string; certTooLarge: string; certWrongType: string; certUploadFailed: string; uploading: string }
+const DEFAULT_TEXT: CertText = { certTitle: "Certifications (optional)", certHelp: "Have a forklift card, OSHA card, or other certification? Adding it helps us place you faster.", certAdd: "Add certification", certType: "Certification", certPick: "Select type", certWhich: "Which certification?", certExpires: "Expiration date (optional)", certFile: "Photo or PDF (optional)", certRemove: "Remove certification", certTooLarge: "File too large (max 10MB)", certWrongType: "Please upload an image or PDF", certUploadFailed: "Couldn't upload that file — you can still submit without it.", uploading: "Uploading…" };
+
 interface Props {
+  /** Wording in the applicant's language; English when omitted. */
+  text?: CertText;
   entries: CertEntry[];
   onChange: (next: CertEntry[] | ((prev: CertEntry[]) => CertEntry[])) => void;
 }
 
-export function CertificationsFormSection({ entries, onChange }: Props) {
+export function CertificationsFormSection({ entries, onChange, text }: Props) {
+  const tx = text ?? DEFAULT_TEXT;
   const [open, setOpen] = useState(entries.length > 0);
 
   const update = (id: string, patch: Partial<CertEntry>) =>
@@ -48,9 +54,9 @@ export function CertificationsFormSection({ entries, onChange }: Props) {
 
   const upload = async (id: string, file: File | undefined) => {
     if (!file) return;
-    if (file.size > MAX) return toast.error("File too large (max 10MB)");
+    if (file.size > MAX) return toast.error(tx.certTooLarge);
     if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
-      return toast.error("Please upload an image or PDF");
+      return toast.error(tx.certWrongType);
     }
     update(id, { uploading: true });
     try {
@@ -60,7 +66,7 @@ export function CertificationsFormSection({ entries, onChange }: Props) {
       update(id, { file_path: uploaded.path, file_name: file.name, uploading: false });
     } catch (e) {
       console.warn("[Certifications] upload failed", e);
-      toast.error("Couldn't upload that file — you can still submit without it.");
+      toast.error(tx.certUploadFailed);
       update(id, { uploading: false });
     }
   };
@@ -71,10 +77,10 @@ export function CertificationsFormSection({ entries, onChange }: Props) {
         <button type="button" className="flex w-full items-start justify-between gap-3 text-left">
           <div>
             <div className="flex items-center gap-2 font-semibold">
-              <Award className="h-4 w-4" /> Certifications (optional)
+              <Award className="h-4 w-4" /> {tx.certTitle}
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              Have a forklift card, OSHA card, or other certification? Adding it helps us place you faster.
+              {tx.certHelp}
             </p>
           </div>
           <ChevronDown className={`h-4 w-4 mt-1 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
@@ -86,15 +92,15 @@ export function CertificationsFormSection({ entries, onChange }: Props) {
             <Button
               type="button" variant="ghost" size="icon" className="absolute right-1 top-1 h-7 w-7"
               onClick={() => onChange((prev) => prev.filter((x) => x.id !== e.id))}
-              aria-label="Remove certification"
+              aria-label={tx.certRemove}
             >
               <X className="h-4 w-4" />
             </Button>
             <div className="grid gap-3 sm:grid-cols-2 pr-8">
               <div className="space-y-1">
-                <Label>Certification</Label>
+                <Label>{tx.certType}</Label>
                 <Select value={e.cert_type} onValueChange={(v) => update(e.id, { cert_type: v })}>
-                  <SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder={tx.certPick} /></SelectTrigger>
                   <SelectContent>
                     {CERT_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
                   </SelectContent>
@@ -102,18 +108,18 @@ export function CertificationsFormSection({ entries, onChange }: Props) {
               </div>
               {e.cert_type === "Other" && (
                 <div className="space-y-1">
-                  <Label>Which certification?</Label>
+                  <Label>{tx.certWhich}</Label>
                   <Input value={e.other_label} maxLength={100}
                     onChange={(ev) => update(e.id, { other_label: ev.target.value })} />
                 </div>
               )}
               <div className="space-y-1">
-                <Label>Expiration date (optional)</Label>
+                <Label>{tx.certExpires}</Label>
                 <Input type="date" value={e.expires_on}
                   onChange={(ev) => update(e.id, { expires_on: ev.target.value })} />
               </div>
               <div className="space-y-1">
-                <Label>Photo or PDF (optional)</Label>
+                <Label>{tx.certFile}</Label>
                 {e.file_path ? (
                   <div className="flex items-center gap-2 text-sm">
                     <FileText className="h-4 w-4 shrink-0" />
@@ -125,7 +131,7 @@ export function CertificationsFormSection({ entries, onChange }: Props) {
                   </div>
                 ) : e.uploading ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Uploading…
+                    <Loader2 className="h-4 w-4 animate-spin" /> {tx.uploading}
                   </div>
                 ) : (
                   <Input type="file" accept="image/*,application/pdf"
@@ -136,12 +142,12 @@ export function CertificationsFormSection({ entries, onChange }: Props) {
           </div>
         ))}
         <Button type="button" variant="outline" size="sm" onClick={add}>
-          <Plus className="h-4 w-4 mr-1" /> Add certification
+          <Plus className="h-4 w-4 mr-1" /> {tx.certAdd}
         </Button>
       </CollapsibleContent>
       {!open && entries.length === 0 && (
         <Button type="button" variant="outline" size="sm" onClick={add}>
-          <Plus className="h-4 w-4 mr-1" /> Add certification
+          <Plus className="h-4 w-4 mr-1" /> {tx.certAdd}
         </Button>
       )}
     </Collapsible>

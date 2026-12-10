@@ -48,6 +48,8 @@ import { calculateDistanceMiles } from "@/utils/geoDistance";
 import { AvailabilityBadge } from "@/components/workforce/AvailabilityBadge";
 import { AskAvailabilityDialog } from "@/components/workforce/AskAvailabilityDialog";
 import { AVAILABILITY_CHIPS, availabilityKey, type AvailabilityKey } from "@/lib/availability";
+import { SCHEDULE_FIT_CHIPS, scheduleFit, type ScheduleFitKey } from "@/lib/scheduleFit";
+import { realEmail } from "@/lib/noEmail";
 import { useUserRole } from "@/hooks/useUserRole";
 
 const PAGE_SIZE = 50;
@@ -81,6 +83,8 @@ export default function Workforce() {
   const [workedWithFrg, setWorkedWithFrg] = useState(false);
   const [ratedHigh, setRatedHigh] = useState(false);
   const [availability, setAvailability] = useState<AvailabilityKey | null>(null);
+  // Schedule answers from each person's newest application (night shift, days per week, 12-hour shifts).
+  const [fit, setFit] = useState<ScheduleFitKey[]>([]);
   // Applicants that share a phone number with another applicant (flagged for review; nothing is merged here).
   const [samePhoneOnly, setSamePhoneOnly] = useState(false);
   const { data: duplicateGroups } = useApplicantDuplicates();
@@ -176,6 +180,7 @@ export default function Workforce() {
     if (availability) rows = rows.filter((a) => availabilityKey(a.availability_status) === availability);
     if (consentOnly) rows = rows.filter((a) => a.has_sms_consent);
     if (samePhoneOnly) rows = rows.filter((a) => samePhoneIds.has(a.id));
+    for (const k of fit) rows = rows.filter((a) => scheduleFit(a.schedule, k));
     if (stateFilter !== "all") rows = rows.filter((a) => (a.state ?? "") === stateFilter);
 
     if (postingParam) rows = rows.filter((a) => !a.applied_posting_ids.includes(postingParam));
@@ -227,7 +232,7 @@ export default function Workforce() {
     return sortStarredBlocks(sorted, (a) => a, () => 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availability, samePhoneOnly, samePhoneIds,
+    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availability, samePhoneOnly, samePhoneIds, fit,
     consentOnly, stateFilter, postingParam, useRadius, radius, postingCoords, history,
   ]);
 
@@ -280,7 +285,7 @@ export default function Workforce() {
     ...rows.map((a) => [
       `${a.first_name} ${a.last_name}`,
       a.phone ?? "",
-      a.email ?? "",
+      realEmail(a.email),
       a.city ?? "",
       a.state ?? "",
       a.status,
@@ -528,6 +533,21 @@ export default function Workforce() {
                   </button>
                 );
               })}
+              {SCHEDULE_FIT_CHIPS.map((c) => {
+                const on = fit.includes(c.key);
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    aria-pressed={on}
+                    data-testid={`fit-chip-${c.key}`}
+                    onClick={() => { setFit(on ? fit.filter((k) => k !== c.key) : [...fit, c.key]); setPage(1); }}
+                    className={`rounded-full border px-3 py-1 text-xs transition-colors ${on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+                  >
+                    {c.label} <span className={on ? "opacity-80" : "text-muted-foreground"}>{pool.filter((a) => scheduleFit(a.schedule, c.key)).length}</span>
+                  </button>
+                );
+              })}
               {(() => {
                 const count = pool.filter((a) => samePhoneIds.has(a.id)).length;
                 if (!count && !samePhoneOnly) return null;
@@ -647,7 +667,7 @@ export default function Workforce() {
                             </TableCell>
                             <TableCell className="text-sm text-muted-foreground">
                               <div>{a.phone ?? "—"}</div>
-                              <div className="truncate max-w-[180px]">{a.email}</div>
+                              <div className="truncate max-w-[180px]">{realEmail(a.email) || "No email"}</div>
                             </TableCell>
                             <TableCell className="text-sm text-muted-foreground">
                               {formatApplicantLocation(a)}

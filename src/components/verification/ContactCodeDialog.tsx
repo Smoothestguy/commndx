@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
 import { sendContactCode, verifyContactCode, type ContactType, type VerificationContext } from "@/lib/contactVerification";
+import { FLOW_TEXT } from "@/lib/applyFlow";
 
 interface Props {
   open: boolean;
@@ -19,6 +20,8 @@ interface Props {
   skipLabel?: string;
   /** Called once when a code could not be sent (delivery/rate-limit/server). */
   onSendFailed?: (reason: string) => void;
+  /** Show every string in this one language (apply flow). Without it the dialog stays bilingual. */
+  lang?: "en" | "es";
 }
 
 const reasonText: Record<string, string> = {
@@ -31,7 +34,9 @@ const reasonText: Record<string, string> = {
   invalid: "Send a new code. / Envía un código nuevo.",
 };
 
-export function ContactCodeDialog({ open, onOpenChange, context, contactType, contact, intro, onVerified, onSkip, skipLabel, onSendFailed }: Props) {
+export function ContactCodeDialog({ open, onOpenChange, context, contactType, contact, intro, onVerified, onSkip, skipLabel, onSendFailed, lang }: Props) {
+  const one = lang ? FLOW_TEXT[lang] : null;
+  const reasons = one ? one.codeReasons : reasonText;
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,10 +45,10 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
 
   const send = async () => {
     setBusy(true); setMessage(null); setCode("");
-    const r = await sendContactCode(context, contactType, contact);
+    const r = await sendContactCode(context, contactType, contact, lang ?? "en");
     setBusy(false);
     if (r.sent === true) setVerificationId(r.verification_id);
-    else { const reason = (r as { reason: string }).reason; setVerificationId(null); setMessage(reasonText[reason] ?? reasonText.error); onSendFailed?.(reason); }
+    else { const reason = (r as { reason: string }).reason; setVerificationId(null); setMessage(reasons[reason] ?? reasons.error); onSendFailed?.(reason); }
   };
 
   useEffect(() => {
@@ -60,35 +65,35 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
     setBusy(false);
     if (r.verified === true) { onVerified(r.proof_id); onOpenChange(false); return; }
     const reason = (r as { reason: string }).reason;
-    setMessage(reasonText[reason] ?? reasonText.error);
+    setMessage(reasons[reason] ?? reasons.error);
     if (reason !== "wrong_code") setVerificationId(null);
   };
 
-  const where = contactType === "email" ? "email / correo" : "phone / teléfono";
+  const where = one ? (contactType === "email" ? one.codeEmail : one.codePhone) : contactType === "email" ? "email / correo" : "phone / teléfono";
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Enter your code / Ingresa tu código</DialogTitle>
+          <DialogTitle>{one ? one.codeTitle : "Enter your code / Ingresa tu código"}</DialogTitle>
           <DialogDescription>
-            {intro ?? `We sent a 6-digit code to your ${where}: ${contact}`}
+            {intro ?? (one ? one.codeSentTo(where, contact) : `We sent a 6-digit code to your ${where}: ${contact}`)}
           </DialogDescription>
         </DialogHeader>
         <Input
           inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
           onKeyDown={(e) => { if (e.key === "Enter") void verify(); }}
-          className="text-center text-2xl tracking-[0.5em] h-14" aria-label="Verification code"
+          className="text-center text-2xl tracking-[0.5em] h-14" aria-label={one ? one.codeLabel : "Verification code"}
         />
         {message && <p className="text-sm text-destructive" role="alert">{message}</p>}
         <DialogFooter className="flex-col gap-2 sm:flex-col">
           <Button onClick={verify} disabled={busy || !verificationId || code.length !== 6} className="w-full">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm / Confirmar"}
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : one ? one.codeConfirm : "Confirm / Confirmar"}
           </Button>
-          {skipLabel && <p className="text-center text-sm text-muted-foreground">Didn't get the code? / ¿No recibiste el código?</p>}
-          <Button variant="outline" onClick={send} disabled={busy} className="w-full">Send a new code / Enviar código nuevo</Button>
+          {skipLabel && <p className="text-center text-sm text-muted-foreground">{one ? one.codeNoCode : "Didn't get the code? / ¿No recibiste el código?"}</p>}
+          <Button variant="outline" onClick={send} disabled={busy} className="w-full">{one ? one.codeResend : "Send a new code / Enviar código nuevo"}</Button>
           <Button variant="ghost" onClick={() => { onSkip(); onOpenChange(false); }} disabled={busy} className="w-full">
-            {skipLabel ?? "I can't get the code / No recibo el código"}
+            {skipLabel ?? (one ? one.codeCant : "I can't get the code / No recibo el código")}
           </Button>
         </DialogFooter>
       </DialogContent>

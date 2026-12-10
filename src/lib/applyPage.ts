@@ -23,7 +23,7 @@ export interface ApplyPosition { id?: string; position_label: string; headcount:
 
 export const APPLY_TEXT = {
   en: {
-    hiringNow: "Hiring now", starts: "Starts", openings: (n: number) => `${n} opening${n === 1 ? "" : "s"}`,
+    hiringNow: "Hiring now", starts: "Starts", jobDetails: "Job details",
     perWeek: "days/wk", perDay: "hrs/day", positions: "Positions", theJob: "The job", provide: "What we provide",
     requirements: "Requirements", payAtHire: "Pay discussed at hire", perHour: "/hr",
     perDiem: (a: string) => `Per diem ${a}/day`, lodging: "Lodging provided", lodgingStipend: "Lodging stipend",
@@ -32,7 +32,7 @@ export const APPLY_TEXT = {
     cont: "Continue", startNew: "Start a new application",
   },
   es: {
-    hiringNow: "Contratando ahora", starts: "Empieza", openings: (n: number) => `${n} vacante${n === 1 ? "" : "s"}`,
+    hiringNow: "Contratando ahora", starts: "Empieza", jobDetails: "Detalles del trabajo",
     perWeek: "días/sem", perDay: "h/día", positions: "Puestos", theJob: "El trabajo", provide: "Lo que ofrecemos",
     requirements: "Requisitos", payAtHire: "El pago se habla al contratar", perHour: "/h",
     perDiem: (a: string) => `Viáticos ${a}/día`, lodging: "Alojamiento incluido", lodgingStipend: "Ayuda para alojamiento",
@@ -43,6 +43,8 @@ export const APPLY_TEXT = {
 } as const;
 
 export const COMPANY_PHONE = "281-748-3832";
+/** 1200x630 crop of the company hero photo, absolute so link previews can load it. */
+export const APPLY_SHARE_IMAGE = "https://fairfieldrg.com/__l5e/assets-v1/de577c03-f7db-4d47-80d3-3c68f68c11e1/job-site-share-1200x630.jpg";
 
 const money = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const cap = (s: string) => s.replace(/^[^\p{L}\p{N}]*\p{L}/u, (m) => m.toUpperCase());
@@ -90,8 +92,6 @@ export function shortLocation(address: string | null | undefined): string {
   return parts.length >= 2 ? `${parts[parts.length - 2]}, ${parts[parts.length - 1].split(" ")[0]}` : addr;
 }
 
-export const openingsTotal = (positions: ApplyPosition[]) => positions.reduce((n, p) => n + (Number(p.headcount) || 0), 0);
-
 export function payLabel(p: ApplyPosition, lang: ApplyLang): string {
   return p.advertised_pay_rate == null ? APPLY_TEXT[lang].payAtHire : `${money(Number(p.advertised_pay_rate))}${APPLY_TEXT[lang].perHour}`;
 }
@@ -108,15 +108,13 @@ export function startLabel(to: ApplyTaskOrder, lang: ApplyLang): string {
   return `${APPLY_TEXT[lang].starts} ${d.toLocaleDateString(lang === "es" ? "es-US" : "en-US", { month: "short", day: "numeric" })}`;
 }
 
-/** One line of key facts; each appears once. Openings are hidden (not "1") when no positions are listed. */
-export function heroFacts(to: ApplyTaskOrder, positions: ApplyPosition[], lang: ApplyLang) {
-  const total = openingsTotal(positions);
+/** One line of key facts; each appears once. The number of openings is never shown publicly. */
+export function heroFacts(to: ApplyTaskOrder, _positions: ApplyPosition[], lang: ApplyLang) {
   return [
     { key: "start", label: startLabel(to, lang) },
     { key: "location", label: shortLocation(to.location_address) },
     { key: "duration", label: String(to.approx_duration ?? "").trim() },
     { key: "schedule", label: scheduleLabel(to, lang) },
-    { key: "openings", label: total > 0 ? APPLY_TEXT[lang].openings(total) : "" },
   ].filter((f) => f.label);
 }
 
