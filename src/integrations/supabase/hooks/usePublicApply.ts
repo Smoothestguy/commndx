@@ -1,5 +1,6 @@
 // Everything the PUBLIC apply page needs from the backend, and nothing else.
 // Keep staff-only imports (hire matching, personnel helpers) out of this file: it ships to every applicant's phone.
+import type { ProfilePatch } from "@/lib/profileGaps";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { retryApplicationSubmit } from "@/lib/applicationSubmit";
@@ -83,7 +84,10 @@ export const useSubmitApplication = () => {
       smsConsentTextVersion,
       verification,
       attribution,
+      profileUpdate,
     }: {
+      /** "Finish your profile" answers and Terms acceptance; saved server-side for the applicant this submission resolves to. */
+      profileUpdate?: ProfilePatch;
       verification?: { proof_id?: string; skip?: boolean };
       /** Where the applicant came from (?src=) and who referred them (?ref=). */
       attribution?: { src?: string; ref?: string };
@@ -114,6 +118,7 @@ export const useSubmitApplication = () => {
         action: "submit", agency_token: agencyToken, posting_token: postingToken,
         posting_id, applicant: { ...applicantData, email: applicantData.email.trim().toLowerCase() }, answers, geo, clientSubmittedAt,
         userAgent, smsConsent, smsConsentPhone, smsConsentTextVersion, verification, attribution,
+        ...(profileUpdate && Object.keys(profileUpdate).length ? { profile_update: profileUpdate } : {}),
       } });
       if (error) throw error;
       if (data?.status === "verification_required") throw new VerificationRequiredError(data.channel === "sms" ? "sms" : "email");

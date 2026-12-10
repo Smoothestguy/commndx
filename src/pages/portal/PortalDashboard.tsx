@@ -1,3 +1,5 @@
+import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
+import { APPLY_LANG_KEY, initialApplyLang } from "@/lib/applyFlow";
 import { ReferFriendCard } from "@/components/portal/ReferFriendCard";
 import { PortalLayout } from "@/components/portal/PortalLayout";
 import { useCurrentPersonnel, usePersonnelTimeEntries, usePersonnelAssignments, usePersonnelReimbursements, usePersonnelNotifications } from "@/integrations/supabase/hooks/usePortal";
@@ -29,6 +31,7 @@ export default function PortalDashboard() {
 function LegacyPortalDashboard() {
   const navigate = useNavigate();
   const { data: personnel, isLoading: personnelLoading } = useCurrentPersonnel();
+  const portalLang = (() => { try { return initialApplyLang(localStorage.getItem(APPLY_LANG_KEY), navigator.language); } catch { return "en" as const; } })();
   const { data: timeEntries, isLoading: timeLoading } = usePersonnelTimeEntries(personnel?.id);
   const { data: assignments, isLoading: assignmentsLoading } = usePersonnelAssignments(personnel?.id);
   const { data: reimbursements, isLoading: reimbursementsLoading } = usePersonnelReimbursements(personnel?.id);
@@ -111,6 +114,8 @@ function LegacyPortalDashboard() {
   return (
     <PortalLayout>
       <div className="space-y-6">
+        {/* Returns on every visit until the profile is complete; "Not now" hides it for this session only. */}
+        {personnel?.id && <FinishProfilePanel auth={{}} cacheKey={`portal:${personnel.id}`} lang={portalLang} dismissKey={`profile-card-dismissed:${personnel.id}`} />}
         <div className="flex items-center gap-4">
           {personnel && (
             <PersonnelAvatar

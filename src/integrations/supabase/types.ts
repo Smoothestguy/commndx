@@ -656,6 +656,8 @@ export type Database = {
           starred_by: string | null
           state: string | null
           status: Database["public"]["Enums"]["applicant_status"]
+          terms_accepted_at: string | null
+          terms_version: string | null
           updated_at: string
           vendor_id: string | null
         }
@@ -704,6 +706,8 @@ export type Database = {
           starred_by?: string | null
           state?: string | null
           status?: Database["public"]["Enums"]["applicant_status"]
+          terms_accepted_at?: string | null
+          terms_version?: string | null
           updated_at?: string
           vendor_id?: string | null
         }
@@ -751,6 +755,8 @@ export type Database = {
           starred_by?: string | null
           state?: string | null
           status?: Database["public"]["Enums"]["applicant_status"]
+          terms_accepted_at?: string | null
+          terms_version?: string | null
           updated_at?: string
           vendor_id?: string | null
         }
@@ -1968,6 +1974,63 @@ export type Database = {
           resolved_by?: string | null
         }
         Relationships: []
+      }
+      candidate_invite_log: {
+        Row: {
+          applicant_id: string | null
+          created_at: string
+          error: string | null
+          id: string
+          job_posting_id: string
+          kind: string
+          language: string
+          personnel_id: string | null
+          position_id: string | null
+          quick_invite_id: string | null
+          sent_by: string | null
+          source: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          applicant_id?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          job_posting_id: string
+          kind: string
+          language?: string
+          personnel_id?: string | null
+          position_id?: string | null
+          quick_invite_id?: string | null
+          sent_by?: string | null
+          source: string
+          status: string
+        }
+        Update: {
+          applicant_id?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          job_posting_id?: string
+          kind?: string
+          language?: string
+          personnel_id?: string | null
+          position_id?: string | null
+          quick_invite_id?: string | null
+          sent_by?: string | null
+          source?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "candidate_invite_log_job_posting_id_fkey"
+            columns: ["job_posting_id"]
+            isOneToOne: false
+            referencedRelation: "job_postings"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       capability_categories: {
         Row: {
@@ -6989,6 +7052,8 @@ export type Database = {
           tax_business_name: string | null
           tax_classification: string | null
           tax_ein: string | null
+          terms_accepted_at: string | null
+          terms_version: string | null
           updated_at: string | null
           user_id: string | null
           vendor_id: string | null
@@ -7096,6 +7161,8 @@ export type Database = {
           tax_business_name?: string | null
           tax_classification?: string | null
           tax_ein?: string | null
+          terms_accepted_at?: string | null
+          terms_version?: string | null
           updated_at?: string | null
           user_id?: string | null
           vendor_id?: string | null
@@ -7202,6 +7269,8 @@ export type Database = {
           tax_business_name?: string | null
           tax_classification?: string | null
           tax_ein?: string | null
+          terms_accepted_at?: string | null
+          terms_version?: string | null
           updated_at?: string | null
           user_id?: string | null
           vendor_id?: string | null
@@ -9127,6 +9196,46 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      profile_update_requests: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          entity_id: string
+          entity_type: string
+          expires_at: string
+          id: string
+          opened_at: string | null
+          sent_at: string | null
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          entity_id: string
+          entity_type: string
+          expires_at: string
+          id?: string
+          opened_at?: string | null
+          sent_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          entity_id?: string
+          entity_type?: string
+          expires_at?: string
+          id?: string
+          opened_at?: string | null
+          sent_at?: string | null
+          token_hash?: string
+        }
+        Relationships: []
       }
       profiles: {
         Row: {
@@ -14598,10 +14707,46 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
+      _invite_candidates_core: {
+        Args: { p_position_id?: string; p_posting_id: string }
+        Returns: {
+          applicant_id: string
+          availability_status: string
+          available_from: string
+          first_name: string
+          full_name: string
+          has_consent: boolean
+          hidden_reason: string
+          invited_at: string
+          key: string
+          kind: string
+          lang: string
+          last_applied_on: string
+          last_project_name: string
+          last_worked_on: string
+          match_reason: string
+          miles: number
+          on_bench: boolean
+          personnel_id: string
+          phone: string
+          profile_complete: boolean
+          rating: number
+          skill_match: boolean
+        }[]
+      }
       _is_staff_manager: { Args: Record<PropertyKey, never>; Returns: boolean }
       _names_similar: {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean
+      }
+      _profile_gaps_core: {
+        Args: { p_id: string; p_posting_id?: string; p_type: string }
+        Returns: {
+          gap: string
+          level: string
+          ord: number
+          reason: string
+        }[]
       }
       _punch_core:
         | {
@@ -14963,6 +15108,10 @@ export type Database = {
       crew_rating_reminders: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      current_consent_versions: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       customer_ops_attendance: {
         Args: { _from: string; _location: string; _to: string }
@@ -15332,6 +15481,29 @@ export type Database = {
         }
         Returns: undefined
       }
+      invite_candidate_phone: { Args: { p_key: string }; Returns: string }
+      invite_candidates: {
+        Args: {
+          p_filters?: Json
+          p_limit?: number
+          p_offset?: number
+          p_only_applicant_ids?: string[]
+          p_position_id?: string
+          p_posting_id: string
+          p_sort?: string
+        }
+        Returns: Json
+      }
+      invite_open_postings: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          posting_id: string
+          project_name: string
+          start_at: string
+          title: string
+        }[]
+      }
+      invite_posting_meta: { Args: { p_posting_id: string }; Returns: Json }
       is_assigned_to_project: {
         Args: { _project_id: string; _user_id: string }
         Returns: boolean
@@ -15519,6 +15691,22 @@ export type Database = {
       preview_move_onboarding: {
         Args: { p_source: string; p_target: string }
         Returns: Json
+      }
+      profile_gaps: {
+        Args: { p_entity_id: string; p_entity_type: string }
+        Returns: {
+          gap: string
+          level: string
+          reason: string
+        }[]
+      }
+      profile_gaps_batch: {
+        Args: { p_entity_type: string; p_ids: string[] }
+        Returns: {
+          complete: boolean
+          entity_id: string
+          gaps: Json
+        }[]
       }
       project_personnel_directory: {
         Args: { p_search?: string }
@@ -15732,6 +15920,15 @@ export type Database = {
           p_values: Json
         }
         Returns: string
+      }
+      save_profile_update: {
+        Args: {
+          p_id: string
+          p_patch: Json
+          p_posting_id?: string
+          p_type: string
+        }
+        Returns: Json
       }
       scheduled_close_punches: {
         Args: { p_at?: string; p_dry?: boolean; p_location?: string }

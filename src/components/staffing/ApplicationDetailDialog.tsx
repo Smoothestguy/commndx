@@ -9,6 +9,7 @@ import { submissionTime } from '@/lib/recruiting';
 import { SecureImage } from "@/components/ui/secure-image";
 import { getSignedUrl, getBucketFromUrl } from "@/utils/signedUrlUtils";
 import { IntakeProfileCard } from "@/components/intake/IntakeProfileCard";
+import { ProfileGapsBadge } from "@/components/profile/ProfileGapsBadge";
 import { ApplicantStarButton } from "./ApplicantStarButton";
 import { ApplicantMetaEditor } from "./ApplicantMetaEditor";
 import { formatApplicantLocation } from "@/lib/applicantLocation";
@@ -761,6 +762,7 @@ function ApplicationDetailDialogBody({
                   staffNotes={(applicant as any)?.staff_notes}
                 />
                 <ApplicationCertifications applicantId={application.applicant_id} />
+                <div className="flex flex-wrap items-center gap-2" data-testid="applicant-profile-status"><span className="text-sm font-medium">Profile</span><ProfileGapsBadge type="applicant" id={application.applicant_id} showComplete /></div>
                 <IntakeProfileCard table="applicants" id={application.applicant_id} canEdit />
 
                 <Separator />

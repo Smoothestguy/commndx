@@ -39,6 +39,7 @@ import { SEO } from "@/components/SEO";
 import { ApplyBackground } from "@/components/apply/ApplyBackground";
 import { ApplyConsents } from "@/components/apply/ApplyConsents";
 import { ApplyHistory } from "@/components/apply/ApplyHistory";
+import { PROFILE_TEXT, cleanProfilePatch, missingRequired, type Gap, type GapKey, type ProfilePatch } from "@/lib/profileGaps";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
 import { BIOMETRIC_CONSENT_VERSION } from "@/lib/applyFlow";
 
@@ -50,6 +51,7 @@ function onDemand<T extends ComponentType<any>>(load: () => Promise<T>) {
 const SignaturePad = onDemand(() => import("@/components/form-builder/SignaturePad").then((m) => m.SignaturePad));
 const FormFileUpload = onDemand(() => import("@/components/form-builder/FormFileUpload").then((m) => m.FormFileUpload));
 const ContactCodeDialog = onDemand(() => import("@/components/verification/ContactCodeDialog").then((m) => m.ContactCodeDialog));
+const FinishProfileCard = onDemand(() => import("@/components/profile/FinishProfileCard").then((m) => m.FinishProfileCard));
 const BiometricPhotoStep = onDemand(() => import("@/components/apply/BiometricPhotoStep").then((m) => m.BiometricPhotoStep));
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { APPLY_LANG_KEY, FIELD_EN, FIELD_ES, FLOW_TEXT, STANDARD_IDS, initialApplyLang, isStartDate, optionLabel, standardQuestion, type FlowText, type HistoryRow } from "@/lib/applyFlow";
@@ -237,6 +239,10 @@ export default function PublicApplicationForm() {
   const [returningStep, setReturningStep] = useState(false);
   const [notFoundNotice, setNotFoundNotice] = useState(false);
   const [history, setHistory] = useState<HistoryRow[] | null>(null);
+  // Returning applicants: what their profile is still missing (from the server) and what they filled in here.
+  const [profileGaps, setProfileGaps] = useState<Gap[]>([]);
+  const [profilePatch, setProfilePatch] = useState<ProfilePatch>({});
+  const [profileInvalid, setProfileInvalid] = useState<GapKey[]>([]);
   const formCardRef = useRef<HTMLDivElement>(null);
   
   // Returning applicant auto-fill state
@@ -684,6 +690,7 @@ export default function PublicApplicationForm() {
     });
     setCustomAnswers(defaults);
     setHistory(null);
+    setProfileGaps([]); setProfilePatch({}); setProfileInvalid([]);
     setExpressPath("new");
     setStep(1);
   }, [clearApplicant, form, customFields]);
@@ -727,9 +734,10 @@ export default function PublicApplicationForm() {
   const applyPhoneProof = useCallback(async (proof_id: string) => {
     verificationRef.current = { proof_id };
     const digits = form.getValues("phone");
-    const result = await lookupApplicant(undefined, digits, proof_id);
+    const result = await lookupApplicant(undefined, digits, proof_id, token);
     if (result?.applicant) {
       handleAutoFill(result);
+      setProfileGaps((result.gaps ?? []) as Gap[]); setProfilePatch({}); setProfileInvalid([]);
       form.setValue("phone", digits);
       setPhoneProofMode(true);
       setExpressPath("returning");
@@ -741,7 +749,7 @@ export default function PublicApplicationForm() {
       setNotFoundNotice(true);
       setExpressPath("new");
     }
-  }, [form, lookupApplicant, handleAutoFill]);
+  }, [form, lookupApplicant, handleAutoFill, token]);
 
   const handlePhoneVerified = useCallback(async (proof_id: string) => {
     logEvent("phone_code_verified");
@@ -1029,6 +1037,19 @@ export default function PublicApplicationForm() {
     setSubmitFailureMessage(null);
     setCustomFieldErrors({});
 
+    // Returning applicants: required profile items (photo for this job, biometric consent, Terms) come from
+    // the "Finish your profile" card. ZIP and email are regular fields on this screen.
+    if (isExpressMode) {
+      const missing = missingRequired(profileGaps, profilePatch, ["zip", "email"]);
+      setProfileInvalid(missing);
+      if (missing.length) {
+        logEvent("submit_blocked", { stage: "profile_required", fieldId: missing[0] });
+        toast.error(PROFILE_TEXT[lang].errRequired);
+        focusField("finish-profile");
+        return;
+      }
+    }
+
     // Position select required when the posting has positions
     if (postingPositionList.length > 0 && !selectedPosition) {
       logEvent("submit_blocked", { stage: "position_required" });
@@ -1039,7 +1060,8 @@ export default function PublicApplicationForm() {
     }
 
     // Identity photo (skipped for returning applicants). It is only ever kept with the biometric consent.
-    const photoUrl = bioConsent ? data.photo_url || "" : "";
+    const photoUrl = !isExpressMode && bioConsent ? data.photo_url || "" : "";
+    const smsOk = isExpressMode ? smsConsent || !!profilePatch.sms_consent : smsConsent;
     const requiresPhoto = !isExpressMode && coreFields.profilePicture && (formSettings.requireProfilePhoto !== false);
     if (requiresPhoto && !photoUrl) {
       const message = bioConsent ? t.errPhotoRequired : t.bioRequired;
@@ -1050,8 +1072,9 @@ export default function PublicApplicationForm() {
       return;
     }
 
-    // One tap: Terms + text messages.
-    if (!smsConsent) {
+    // One tap: Terms + text messages (new applicants). Returning applicants use the profile card instead,
+    // where Terms is required and text messages are optional.
+    if (!isExpressMode && !smsConsent) {
       setSmsConsentError(t.errConsent);
       logEvent("submit_blocked", { stage: "intake_consents_required", fieldId: "consents" });
       toast.error(t.errConsent);
@@ -1120,6 +1143,14 @@ export default function PublicApplicationForm() {
         }
       }
 
+      // Saved with the application: Terms acceptance, the availability chips (they also refresh the person's
+      // availability status) and, for returning applicants, whatever they completed on the profile card.
+      const answerText = (id: string) => (typeof customAnswers[id] === "string" && customAnswers[id] ? (customAnswers[id] as string) : undefined);
+      const profileUpdate = cleanProfilePatch({
+        available_start: answerText("available_start"), days_per_week: answerText("days_per_week"), shift_pref: answerText("shift_pref"), work_auth: answerText("work_auth"),
+        ...(isExpressMode ? profilePatch : { terms: smsConsent }),
+        language: lang,
+      });
       const submitResult = await submitApplication.mutateAsync({
         agencyToken: searchParams.get('agency') || undefined,
         postingToken: token,
@@ -1144,10 +1175,11 @@ export default function PublicApplicationForm() {
         geo: geoToSend,
         clientSubmittedAt: new Date().toISOString(),
         userAgent: navigator.userAgent,
-        smsConsent: smsConsent,
-        smsConsentPhone: smsConsent ? data.phone : undefined,
-        smsConsentTextVersion: smsConsent ? SMS_CONSENT_VERSION : undefined,
+        smsConsent: smsOk,
+        smsConsentPhone: smsOk ? data.phone : undefined,
+        smsConsentTextVersion: smsOk ? SMS_CONSENT_VERSION : undefined,
         verification: verificationRef.current,
+        profileUpdate,
       });
       verificationRef.current = undefined;
       if ((submitResult as any)?.device_token) {
@@ -1162,7 +1194,7 @@ export default function PublicApplicationForm() {
             p_application: appId, p_receipt: r.intake_token, p_intake: {
             gender: gender,
             photo_url: photoUrl || null,
-            sms_consent: smsConsent,
+            sms_consent: smsOk,
             sms_version: SMS_CONSENT_VERSION,
             // The face photo is stored only with its own consent, recorded separately from the one-tap box.
             biometric_consent: !!photoUrl && bioConsent,
@@ -1833,6 +1865,12 @@ export default function PublicApplicationForm() {
                     {isExpressMode && (
                       <button type="button" className="min-h-9 text-sm text-muted-foreground underline underline-offset-2" onClick={handleClearAutoFill}>{t.useDifferent}</button>
                     )}
+                    {isExpressMode && profileGaps.length > 0 && (
+                      <FinishProfileCard gaps={profileGaps} lang={lang} value={profilePatch} invalid={profileInvalid}
+                        onChange={(p) => { setProfilePatch(p); if (profileInvalid.length) setProfileInvalid([]); }}
+                        hide={["zip", "email"]} hideQuestions={visibleFields.map((f) => f.id).filter((id) => STANDARD_IDS.has(id))}
+                        onUploadingChange={(b) => handleFileUploadStateChange("core_photo", b)} />
+                    )}
 
                     {showYou && (
                       <div className="space-y-4">
@@ -1960,8 +1998,8 @@ export default function PublicApplicationForm() {
                           <ChipGroup label={t.gender} value={gender ?? ""} onChange={(g) => setGender(g === "male" || g === "female" ? g : null)}
                             options={[{ value: "male", label: t.male }, { value: "female", label: t.female }]} />
                         )}
-                        <ApplyConsents lang={lang} checked={smsConsent} onChange={(v) => { setSmsConsent(v); if (v) setSmsConsentError(null); }} error={smsConsentError}
-                          termsUrl={formSettings.termsOfServiceUrl} privacyUrl={formSettings.privacyPolicyUrl} />
+                        {!isExpressMode && <ApplyConsents lang={lang} checked={smsConsent} onChange={(v) => { setSmsConsent(v); if (v) setSmsConsentError(null); }} error={smsConsentError}
+                          termsUrl={formSettings.termsOfServiceUrl} privacyUrl={formSettings.privacyPolicyUrl} />}
                         {submitFailureMessage && (
                           <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{submitFailureMessage}</div>
                         )}

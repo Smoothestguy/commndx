@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { RecallPanel } from "@/components/staffing/RecallPanel";
+import { InviteCandidatesDialog } from "@/components/invite/InviteCandidatesDialog";
 import { ProjectTypeSelect } from './ProjectTypeSelect';
 import {
   Dialog,
@@ -131,6 +131,7 @@ export function ProjectCreateWizard({ open, onOpenChange, onProjectCreated }: Pr
   // Result / retry state
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
   const [createdTaskOrderId, setCreatedTaskOrderId] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [publicUrl, setPublicUrl] = useState<string>("");
   const [shareUrl, setShareUrl] = useState<string>("");
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
@@ -526,7 +527,12 @@ export function ProjectCreateWizard({ open, onOpenChange, onProjectCreated }: Pr
                   </Button>
                 </div>
               </div>
-              {createdTaskOrderId && <RecallPanel taskOrderId={createdTaskOrderId} defaultOpen />}
+              {createdTaskOrderId && (
+                <>
+                  <Button type="button" variant="outline" onClick={() => setInviteOpen(true)} data-testid="open-invite-candidates">Invite candidates</Button>
+                  <InviteCandidatesDialog open={inviteOpen} onOpenChange={setInviteOpen} taskOrderId={createdTaskOrderId} />
+                </>
+              )}
             </div>
           ) : failedStage ? (
             <div className="space-y-4 py-4">

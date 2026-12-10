@@ -464,3 +464,11 @@
 - [x] 6 Assignment confirmation link: checkbox in site text, public /confirm page, staff status + resend.
 - [x] 7 Daily confirmation list on the location Crew tab + Staffing card Confirmed column; mapping documented in AGENTS.md.
 - [x] 8 Verify: signed-out and signed-in browser checks, Lighthouse, unverified history refused, tests, cleanup of test rows, memory + AGENTS, commit.
+
+# Phase 7 — profile completion + unified Invite candidates
+- [x] 1 Shared profile-gaps rule, save path, texted profile link, Terms columns.
+- [x] 2 "Finish your profile" card: returning apply flow, worker portal, confirmation page, /profile link (EN + ES).
+- [x] 3 Staff: Profile incomplete badge (applicant dialog, Workforce + filter, worker profile), Request profile update with preview.
+- [x] 4 Invite candidates screen (filters, hidden list, sort, select top N, masked phones, EN/ES message, results) replacing the three old entry points.
+- [x] 5 Verified signed out + signed in, server-side exclusion proof, tests, test rows removed.
+- Not exercised: a delivered text (only a fictional number was used), the worker portal card in a browser (no worker sign-in available), "Ask for text consent" and "Request profile update" real sends, Translate to Spanish, the published build.

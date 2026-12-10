@@ -1,0 +1,162 @@
+// "Finish your profile": reads and saves a person's missing profile items (profile_gaps is the single rule).
+// Who the person is comes from exactly one of:
+//   - a personal link staff texted (profile_update_requests token, stored hashed),
+//   - their assignment confirmation link (assignment_confirmations token),
+//   - their signed-in worker portal session.
+// Staff actions (request_preview / request_send) text that personal link on an explicit click only.
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { service, json } from '../_shared/signinJobs.ts';
+import { sha256Hex } from '../_shared/applyShortcuts.ts';
+import { ProfilePatch, cleanPatch } from '../_shared/profilePatch.ts';
+import { sendText, siteUrl, staffUser, toE164 } from '../_shared/twilioSend.ts';
+
+const Who = { token: z.string().min(20).max(200).optional(), confirm_token: z.string().min(20).max(200).optional() };
+const Body = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('get'), ...Who }).strict(),
+  z.object({ action: z.literal('photo'), ...Who, type: z.enum(['image/jpeg', 'image/png', 'image/webp']), bytes: z.string().min(8).max(11000000) }).strict(),
+  z.object({ action: z.literal('save'), ...Who, patch: ProfilePatch }).strict(),
+  z.object({ action: z.literal('request_preview'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
+  z.object({ action: z.literal('request_send'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
+]);
+
+export const REQUEST_TEXT = {
+  en: (first: string, link: string) => `Fairfield Response Group: Hi ${first}, please take a minute to finish your profile so we can place you faster: ${link} Reply STOP to opt out.`,
+  es: (first: string, link: string) => `Fairfield Response Group: Hola ${first}, toma un minuto para completar tu perfil y poder asignarte más rápido: ${link} Responde STOP para no recibir mensajes.`,
+};
+
+type Entity = { type: 'applicant' | 'personnel'; id: string; requestId?: string };
+
+// deno-lint-ignore no-explicit-any
+async function resolve(req: Request, db: any, v: { token?: string; confirm_token?: string }): Promise<Entity | null> {
+  const now = new Date().toISOString();
+  if (v.token) {
+    const { data } = await db.from('profile_update_requests').select('id, entity_type, entity_id').eq('token_hash', await sha256Hex(v.token)).gt('expires_at', now).maybeSingle();
+    return data ? { type: data.entity_type, id: data.entity_id, requestId: data.id } : null;
+  }
+  if (v.confirm_token) {
+    const { data } = await db.from('assignment_confirmations').select('personnel_id, expires_at').eq('token_hash', await sha256Hex(v.confirm_token)).maybeSingle();
+    return data && (!data.expires_at || data.expires_at > now) ? { type: 'personnel', id: data.personnel_id } : null;
+  }
+  const auth = req.headers.get('Authorization');
+  if (!auth) return null;
+  const { data: { user }, error } = await db.auth.getUser(auth.replace('Bearer ', ''));
+  if (error || !user) return null;
+  const { data } = await db.from('personnel').select('id').eq('user_id', user.id).is('deleted_at', null).limit(1).maybeSingle();
+  return data ? { type: 'personnel', id: data.id } : null;
+}
+
+// deno-lint-ignore no-explicit-any
+async function gapsOf(db: any, e: Entity) {
+  const { data, error } = await db.rpc('_profile_gaps_core', { p_type: e.type, p_id: e.id, p_posting_id: null });
+  if (error) throw error;
+  return ((data ?? []) as { gap: string; level: string; reason: string; ord: number }[]).sort((a, b) => a.ord - b.ord).map(({ gap, level, reason }) => ({ gap, level, reason }));
+}
+
+// Who we may text and in which language. Same rules as every other recruiting text: a mobile number,
+// text consent on file, no STOP, not do-not-rehire.
+// deno-lint-ignore no-explicit-any
+async function contactOf(db: any, type: 'applicant' | 'personnel', id: string) {
+  // deno-lint-ignore no-explicit-any
+  let a: any = null, p: any = null;
+  if (type === 'personnel') {
+    const r = await db.from('personnel').select('id, first_name, phone, status, sms_consent_at, sms_opted_out, applicant_id').eq('id', id).is('deleted_at', null).maybeSingle();
+    p = r.data; if (!p) return null;
+    if (p.applicant_id) a = (await db.from('applicants').select('id, first_name, phone, sms_consent_at, sms_opted_out, do_not_rehire, consent_language').eq('id', p.applicant_id).maybeSingle()).data;
+  } else {
+    a = (await db.from('applicants').select('id, first_name, phone, sms_consent_at, sms_opted_out, do_not_rehire, consent_language').eq('id', id).is('merged_into_id', null).maybeSingle()).data;
+    if (!a) return null;
+  }
+  let consent = !!(p?.sms_consent_at || a?.sms_consent_at);
+  if (!consent && a?.id) consent = ((await db.from('applications').select('id', { count: 'exact', head: true }).eq('applicant_id', a.id).eq('sms_consent', true)).count ?? 0) > 0;
+  const to = toE164(p?.phone || a?.phone);
+  const reason = !to ? 'No valid mobile number' : (p?.sms_opted_out || a?.sms_opted_out) ? 'Opted out of texts (STOP)'
+    : (p?.status === 'do_not_hire' || a?.do_not_rehire) ? 'Do not rehire' : !consent ? 'No text consent on file' : null;
+  return { to, reason, first: (p?.first_name || a?.first_name || '').trim(), lang: a?.consent_language === 'es' ? 'es' as const : 'en' as const, applicantId: a?.id ?? null, personnelId: p?.id ?? null };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  try {
+    const raw = await req.text();
+    if (raw.length > 11500000) return json({ error: 'File too large' }, 400);
+    const parsed = Body.safeParse(JSON.parse(raw));
+    if (!parsed.success) return json({ error: 'Invalid request' }, 400);
+    const v = parsed.data, db = service();
+
+    if (v.action === 'request_preview' || v.action === 'request_send') {
+      const user = await staffUser(req, db);
+      if (!user) return json({ error: 'Forbidden' }, 403);
+      const c = await contactOf(db, v.entity_type, v.entity_id);
+      if (!c) return json({ error: 'Person not found' }, 404);
+      const gaps = await gapsOf(db, { type: v.entity_type, id: v.entity_id });
+      const sample = REQUEST_TEXT[c.lang](c.first || 'there', `${siteUrl()}/profile/…`);
+      if (v.action === 'request_preview') return json({ message: sample, language: c.lang, can_text: !c.reason, reason: c.reason, gaps });
+      if (c.reason || !c.to) return json({ error: c.reason ?? 'Cannot text this person' }, 409);
+      if (!gaps.length) return json({ error: 'This profile has nothing missing' }, 409);
+      const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
+      const { data: reqRow, error: insErr } = await db.from('profile_update_requests').insert({
+        entity_type: v.entity_type, entity_id: v.entity_id, token_hash: await sha256Hex(token), created_by: user.id,
+        expires_at: new Date(Date.now() + 14 * 86400000).toISOString(),
+      }).select('id').single();
+      if (insErr) throw insErr;
+      const text = REQUEST_TEXT[c.lang](c.first || 'there', `${siteUrl()}/profile/${token}`);
+      const sent = await sendText(c.to, text);
+      if (sent.ok) await db.from('profile_update_requests').update({ sent_at: new Date().toISOString() }).eq('id', reqRow.id);
+      else await db.from('profile_update_requests').delete().eq('id', reqRow.id);
+      if (sent.code === 21610) {
+        if (c.applicantId) await db.from('applicants').update({ sms_opted_out: true }).eq('id', c.applicantId);
+        if (c.personnelId) await db.from('personnel').update({ sms_opted_out: true }).eq('id', c.personnelId);
+      }
+      // Contact log. The stored copy never holds the private link.
+      const logged = REQUEST_TEXT[c.lang](c.first || 'there', '[personal link]');
+      if (c.applicantId) {
+        const { error: logErr } = await db.from('applicant_messages').insert({ applicant_id: c.applicantId, channel: 'sms', body: logged, status: sent.ok ? 'sent' : 'failed', error: sent.error, twilio_sid: sent.sid, created_by: user.id });
+        if (logErr) console.error('[profile-update] contact log failed', logErr.code);
+      } else if (c.personnelId) {
+        const { error: logErr } = await db.from('messages').insert({ recipient_type: 'personnel', recipient_id: c.personnelId, recipient_name: c.first || 'Worker', recipient_phone: c.to, content: logged, status: sent.ok ? 'sent' : 'failed', external_id: sent.sid, error_message: sent.error, sent_by: user.id, sent_at: sent.ok ? new Date().toISOString() : null });
+        if (logErr) console.error('[profile-update] message log failed', logErr.code);
+      }
+      await db.from('audit_logs').insert({ user_id: user.id, user_email: user.email, action_type: 'profile_update_requested', resource_type: v.entity_type, resource_id: v.entity_id, success: sent.ok, metadata: { gaps: gaps.map((g) => g.gap) } });
+      return sent.ok ? json({ sent: true }) : json({ sent: false, error: sent.error }, 502);
+    }
+
+    const who = await resolve(req, db, v);
+    if (!who) return json({ error: 'unavailable' }, 404);
+
+    if (v.action === 'get') {
+      if (who.requestId) await db.from('profile_update_requests').update({ opened_at: new Date().toISOString() }).eq('id', who.requestId).is('opened_at', null);
+      const first = who.type === 'personnel'
+        ? (await db.from('personnel').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name
+        : (await db.from('applicants').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name;
+      return json({ ok: true, first_name: first ?? '', gaps: await gapsOf(db, who) });
+    }
+
+    if (v.action === 'photo') {
+      const bytes = Uint8Array.from(atob(v.bytes), (c) => c.charCodeAt(0));
+      if (bytes.length > 8 * 1024 * 1024) return json({ error: 'File too large' }, 400);
+      const ext = v.type === 'image/png' ? 'png' : v.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = `profile-photos/${crypto.randomUUID()}.${ext}`;
+      const up = await db.storage.from('application-files').upload(path, bytes, { contentType: v.type, upsert: false });
+      if (up.error) throw up.error;
+      const signed = await db.storage.from('application-files').createSignedUrl(path, 600);
+      if (signed.error) throw signed.error;
+      // The reference alone grants no access: the bucket is private.
+      return json({ reference: db.storage.from('application-files').getPublicUrl(path).data.publicUrl, preview: signed.data.signedUrl });
+    }
+
+    // save
+    const patch = cleanPatch(v.patch, Deno.env.get('SUPABASE_URL') ?? '');
+    const { data, error } = await db.rpc('save_profile_update', { p_type: who.type, p_id: who.id, p_patch: patch, p_posting_id: null });
+    if (error) throw error;
+    const gaps = (data?.gaps ?? []) as { gap: string; level: string; reason: string }[];
+    if (who.requestId && !gaps.some((g) => g.level !== 'optional')) {
+      await db.from('profile_update_requests').update({ completed_at: new Date().toISOString() }).eq('id', who.requestId).is('completed_at', null);
+    }
+    return json({ ok: true, gaps, errors: data?.errors ?? [] });
+  } catch (e) {
+    console.error('[profile-update] failed', (e as { code?: string; message?: string })?.code ?? (e as Error)?.message);
+    return json({ error: 'Could not complete the request' }, 500);
+  }
+});

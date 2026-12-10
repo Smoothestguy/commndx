@@ -32,8 +32,7 @@ import { StaleApplicationsCard } from "@/components/staffing/StaleApplicationsCa
 import { CopyLinkForMenu } from "@/components/staffing/CopyLinkForMenu";
 import { CompanyRecruitingMetricsCard } from "@/components/staffing/RecruitingMetrics";
 import { useWatchdogPostingAlerts } from "@/hooks/useApplicationWatchdog";
-import { InviteNearbyApplicantsDialog } from "@/components/staffing/InviteNearbyApplicantsDialog";
-import { InvitePastWorkersDialog } from "@/components/staffing/InvitePastWorkersDialog";
+import { InviteCandidatesDialog } from "@/components/invite/InviteCandidatesDialog";
 import { QuickApplyStats } from "@/components/staffing/QuickApplyStats";
 import { InviteFunnelBadge } from "@/components/workforce/InviteFunnelBadge";
 import { Button } from "@/components/ui/button";
@@ -153,9 +152,8 @@ export default function StaffingApplications() {
   const [appToReverse, setAppToReverse] = useState<Application | null>(null);
   const [showReverseDialog, setShowReverseDialog] = useState(false);
 
-  // Invite nearby applicants dialog state
+  // Posting the Invite candidates screen is open for
   const [invitePosting, setInvitePosting] = useState<any | null>(null);
-  const [invitePastPosting, setInvitePastPosting] = useState<any | null>(null);
   
   const { data: projects } = useProjects();
   const { data: applications, isLoading } = useApplications({
@@ -543,22 +541,12 @@ export default function StaffingApplications() {
                         size="sm"
                         className="h-9 px-2 text-xs sm:px-3 sm:text-sm"
                         onClick={() => setInvitePosting(posting)}
-                        title="Invite nearby applicants"
+                        title="Invite past workers, bench and applicants to this posting"
+                        data-testid="open-invite-candidates"
                       >
                         <Send className="h-4 w-4 sm:mr-1" />
-                        <span className="hidden sm:inline">Invite Nearby</span>
+                        <span className="hidden sm:inline">Invite candidates</span>
                         <span className="sm:hidden ml-1">Invite</span>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-9 px-2 text-xs sm:px-3 sm:text-sm"
-                        onClick={() => setInvitePastPosting(posting)}
-                        title="Invite past workers (applicants + personnel)"
-                      >
-                        <Send className="h-4 w-4 sm:mr-1" />
-                        <span className="hidden sm:inline">Invite Past Workers</span>
-                        <span className="sm:hidden ml-1">Past</span>
                       </Button>
                       <Button
                         variant="outline"
@@ -890,23 +878,8 @@ export default function StaffingApplications() {
         application={selectedApp}
       />
 
-      {/* Invite Nearby Applicants Dialog */}
-      {invitePosting && (
-        <InviteNearbyApplicantsDialog
-          open={!!invitePosting}
-          onOpenChange={(open) => !open && setInvitePosting(null)}
-          posting={invitePosting}
-        />
-      )}
-
-      {/* Invite Past Workers Dialog */}
-      {invitePastPosting && (
-        <InvitePastWorkersDialog
-          open={!!invitePastPosting}
-          onOpenChange={(open) => !open && setInvitePastPosting(null)}
-          posting={invitePastPosting}
-        />
-      )}
+      {/* One screen for every kind of invite (past workers, bench, applicants) */}
+      <InviteCandidatesDialog open={!!invitePosting} onOpenChange={(open) => !open && setInvitePosting(null)} postingId={invitePosting?.id ?? null} />
 
       {/* Edit Job Posting Dialog */}
       <Dialog open={showEditPostingDialog} onOpenChange={setShowEditPostingDialog}>

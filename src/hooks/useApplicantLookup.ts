@@ -27,6 +27,8 @@ export interface LookupResult {
   previousAnswers?: Record<string, any> | null;
   previousFields?: PreviousFieldData[];
   previousSmsConsent?: boolean;
+  /** What the profile is still missing (server rule `profile_gaps`); only returned with a verified proof. */
+  gaps?: { gap: string; level: string }[];
   error?: string;
 }
 
@@ -39,7 +41,7 @@ export function useApplicantLookup() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Without proofId the server returns only { found }; profile data needs a verified apply-code proof.
-  const lookupApplicant = useCallback(async (email?: string, phone?: string, proofId?: string): Promise<LookupResult | null> => {
+  const lookupApplicant = useCallback(async (email?: string, phone?: string, proofId?: string, postingToken?: string): Promise<LookupResult | null> => {
     // Clear any pending debounce
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
@@ -67,7 +69,7 @@ export function useApplicantLookup() {
 
     try {
       const { data, error } = await supabase.functions.invoke<LookupResult>("lookup-applicant", {
-        body: { email, phone, proof_id: proofId },
+        body: { email, phone, proof_id: proofId, posting_token: postingToken },
       });
 
       if (error) {

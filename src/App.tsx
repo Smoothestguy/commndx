@@ -100,6 +100,7 @@ const TermsOfService = lazy(() => import("./pages/legal/TermsOfService"));
 const EULA = lazy(() => import("./pages/legal/EULA"));
 const Copyright = lazy(() => import("./pages/legal/Copyright"));
 const BiometricNotice = lazy(() => import("./pages/legal/BiometricNotice"));
+const ProfileUpdate = lazy(() => import("./pages/ProfileUpdate"));
 const AssignmentConfirm = lazy(() => import("./pages/AssignmentConfirm"));
 const Features = lazy(() => import("./pages/Features"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -276,6 +277,7 @@ const App = () => {
                     <Route path="/legal/eula" element={<EULA />} />
                     <Route path="/legal/copyright" element={<Copyright />} />
                     <Route path="/legal/biometric" element={<BiometricNotice />} />
+                    <Route path="/profile/:token" element={<ProfileUpdate />} />
                     <Route path="/features" element={<Features />} />
                     {/* Public Application Form */}
                     <Route

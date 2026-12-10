@@ -834,6 +834,34 @@
       "when": 1796935867843,
       "tag": "0118_phase6_apply_biometric_confirmations",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1796939518886,
+      "tag": "0119_phase7_profile_gaps_invite_candidates",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1796940328447,
+      "tag": "0120_phase7_profile_gaps_avatar_placeholder",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796940640295,
+      "tag": "0121_phase7_profile_gaps_worker_work_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1796940835150,
+      "tag": "0122_phase7_invite_candidates_key_cap",
+      "breakpoints": true
     }
   ]
 }

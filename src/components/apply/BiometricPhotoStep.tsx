@@ -25,10 +25,16 @@ interface Props {
   error?: string | null;
   onUploadingChange?: (b: boolean) => void;
   onError?: (msg: string) => void;
+  /** Pages that are not an apply link store the photo through their own service. */
+  upload?: (file: File) => Promise<string>;
+  /** A photo is already on file: ask for the consent only, with no capture buttons. */
+  consentOnly?: boolean;
+  /** Line shown instead of the default explanation (e.g. "We already have your photo…"). */
+  note?: string;
 }
 
 /** Identity photo with its own, separate consent. Nothing can be captured until the box is checked. */
-export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, required, error, onUploadingChange, onError }: Props) {
+export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, required, error, onUploadingChange, onError, upload, consentOnly, note }: Props) {
   const t = FLOW_TEXT[lang];
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -41,7 +47,7 @@ export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, 
   const handle = async (f?: File | null) => {
     if (!f || !consent) return;
     setBusy(true); setFailed(false); onUploadingChange?.(true);
-    try { const uploaded = await uploadProfilePhoto(f); setLocalPreview(URL.createObjectURL(f)); onChange(uploaded); }
+    try { const uploaded = await (upload ?? uploadProfilePhoto)(f); setLocalPreview(URL.createObjectURL(f)); onChange(uploaded); }
     catch (e) { setFailed(true); onError?.(e instanceof Error ? e.message : "Upload failed"); }
     finally { setBusy(false); onUploadingChange?.(false); if (camRef.current) camRef.current.value = ""; if (fileRef.current) fileRef.current.value = ""; }
   };
@@ -52,7 +58,7 @@ export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, 
         <ScanFace aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <div>
           <h2 className="font-semibold leading-snug">{t.identityTitle}{required && <span className="text-destructive"> *</span>}</h2>
-          <p className="text-sm text-muted-foreground">{t.identityLine}</p>
+          <p className="text-sm text-muted-foreground">{note ?? t.identityLine}</p>
         </div>
       </div>
       <div className="flex items-start gap-3 rounded-md border bg-background/70 p-3">
@@ -63,6 +69,7 @@ export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, 
           <a href="/legal/biometric" target="_blank" rel="noopener noreferrer" className="inline-block text-xs font-medium underline underline-offset-2">{t.bioNotice}</a>
         </div>
       </div>
+      {!consentOnly && (<>
       <div className="flex items-center gap-4">
         <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
           {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : consent ? <Camera aria-hidden className="h-6 w-6 text-muted-foreground" /> : <Lock aria-hidden className="h-6 w-6 text-muted-foreground" />}
@@ -79,6 +86,7 @@ export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, 
       <input ref={camRef} type="file" accept="image/*" capture="user" className="hidden" tabIndex={-1} aria-hidden onChange={(e) => handle(e.target.files?.[0])} data-testid="photo-camera-input" />
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" tabIndex={-1} aria-hidden onChange={(e) => handle(e.target.files?.[0])} data-testid="photo-file-input" />
       <p className="text-xs text-muted-foreground">{!consent ? (required ? t.bioRequired : `${t.bioOptional} ${t.bioLocked}`) : t.photoHelp}</p>
+      </>)}
       {failed && <p role="alert" className="text-sm font-medium text-destructive">{t.uploadFailed}</p>}
       {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
     </section>

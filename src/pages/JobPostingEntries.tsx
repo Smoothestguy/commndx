@@ -2,7 +2,7 @@ import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Download, FileText, FileSpreadsheet, File, Code, Send } from "lucide-react";
-import { InvitePastWorkersDialog } from "@/components/staffing/InvitePastWorkersDialog";
+import { InviteCandidatesDialog } from "@/components/invite/InviteCandidatesDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -222,7 +222,7 @@ export default function JobPostingEntries() {
           </DropdownMenu>
           <Button variant="outline" onClick={() => setShowInvitePast(true)} disabled={!currentPosting}>
             <Send className="h-4 w-4 mr-2" />
-            Invite past workers
+            Invite candidates
           </Button>
           {(isAdmin || isManager) && staleCount > 0 && (
             <Button variant="outline" onClick={() => setShowCleanup(true)}>
@@ -232,13 +232,7 @@ export default function JobPostingEntries() {
         </div>
       </div>
 
-      {currentPosting && (
-        <InvitePastWorkersDialog
-          open={showInvitePast}
-          onOpenChange={setShowInvitePast}
-          posting={currentPosting}
-        />
-      )}
+      <InviteCandidatesDialog open={showInvitePast} onOpenChange={setShowInvitePast} postingId={currentPosting?.id ?? null} />
 
 
       {/* Stats + Filters Row */}

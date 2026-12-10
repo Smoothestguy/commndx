@@ -9,6 +9,8 @@ const BodySchema = z.object({
   email: z.string().trim().max(255).optional(),
   phone: z.string().trim().max(32).optional(),
   proof_id: z.string().uuid().optional(),
+  // Open posting the person is applying to: decides whether its form requires the photo.
+  posting_token: z.string().min(16).max(200).optional(),
 });
 
 interface ApplicantData {
@@ -24,6 +26,21 @@ interface ApplicantData {
   photo_url: string | null;
 }
 
+// deno-lint-ignore no-explicit-any
+async function profileGaps(db: any, type: "applicant" | "personnel", id: string, postingToken?: string) {
+  try {
+    let postingId: string | null = null;
+    if (postingToken) postingId = (await db.from("job_postings").select("id").eq("public_token", postingToken).maybeSingle()).data?.id ?? null;
+    const { data, error } = await db.rpc("_profile_gaps_core", { p_type: type, p_id: id, p_posting_id: postingId });
+    if (error) throw error;
+    return ((data ?? []) as { gap: string; level: string; reason: string; ord: number }[])
+      .sort((a, b) => a.ord - b.ord).map(({ gap, level }) => ({ gap, level }));
+  } catch (e) {
+    console.error("[lookup-applicant] gaps skipped", (e as { code?: string })?.code);
+    return [];
+  }
+}
+
 serve(async (req) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
@@ -35,7 +52,7 @@ serve(async (req) => {
     if (!parsed.success) {
       return new Response(JSON.stringify({ found: false, error: parsed.error.flatten().fieldErrors }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
-    const { email, phone, proof_id } = parsed.data;
+    const { email, phone, proof_id, posting_token } = parsed.data;
 
     // Validate input
     if (!email && !phone) {
@@ -91,12 +108,13 @@ serve(async (req) => {
       // Personnel-only match (phone proof required): basic contact profile, no previous answers.
       if (verified && phone && !email) {
         const { data: ppl } = await supabase.from("personnel")
-          .select("first_name, last_name, email, phone, zip, photo_url")
+          .select("id, first_name, last_name, email, phone, zip, photo_url")
           .eq("phone", phone.replace(/\D/g, "").slice(-10)).is("deleted_at", null)
           .order("created_at", { ascending: false }).limit(1);
         const p = ppl?.[0];
         if (p) {
-          return new Response(JSON.stringify({ found: true, applicant: { id: null, first_name: p.first_name, last_name: p.last_name, email: p.email ?? "", phone: p.phone, address: null, city: null, state: null, home_zip: p.zip ?? null, photo_url: p.photo_url ?? null }, previousAnswers: null, previousFields: [], previousSmsConsent: false }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          const gaps = await profileGaps(supabase, "personnel", p.id, posting_token);
+          return new Response(JSON.stringify({ found: true, gaps, applicant: { id: null, first_name: p.first_name, last_name: p.last_name, email: p.email ?? "", phone: p.phone, address: null, city: null, state: null, home_zip: p.zip ?? null, photo_url: p.photo_url ?? null }, previousAnswers: null, previousFields: [], previousSmsConsent: false }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
         }
       }
       return new Response(
@@ -170,6 +188,8 @@ serve(async (req) => {
         previousAnswers,
         previousFields,
         previousSmsConsent,
+        // What this person's profile is still missing (profile_gaps); shown as "Finish your profile".
+        gaps: await profileGaps(supabase, "applicant", applicant.id, posting_token),
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

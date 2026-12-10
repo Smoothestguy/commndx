@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
+import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
 import { FormattedPhoneInput } from "@/components/form-builder/FormattedPhoneInput";
 import { APPLY_LANG_KEY, initialApplyLang } from "@/lib/applyFlow";
 import { COMPANY_PHONE, type ApplyLang } from "@/lib/applyPage";
@@ -172,6 +173,8 @@ export default function AssignmentConfirm() {
           <p className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 font-medium" data-testid="confirm-done">
             <CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-400" />{t.confirmed}
           </p>
+          {/* After confirming receipt: only what this worker's profile is still missing (same card as everywhere else). */}
+          <FinishProfilePanel auth={{ confirm_token: token }} cacheKey={`confirm:${token}`} lang={lang} />
           <Card><CardContent className="space-y-5 p-5">
             <div><h2 className="text-lg font-semibold">{t.infoTitle}</h2><p className="text-sm text-muted-foreground">{t.infoHelp}</p></div>
             <ChipGroup label={t.shirt} value={gear.shirt_size} onChange={(v) => setGear({ ...gear, shirt_size: v })} options={SHIRT_SIZES.map((s) => ({ value: s, label: s }))} />

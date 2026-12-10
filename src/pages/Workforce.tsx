@@ -41,6 +41,10 @@ import {
 import { useJobPostings } from "@/integrations/supabase/hooks/useStaffingApplications";
 import { WorkforceApplicantDrawer } from "@/components/workforce/WorkforceApplicantDrawer";
 import { WorkforceInviteDialog } from "@/components/workforce/WorkforceInviteDialog";
+import { InviteCandidatesDialog } from "@/components/invite/InviteCandidatesDialog";
+import { ProfileGapsBadge } from "@/components/profile/ProfileGapsBadge";
+import { useProfileGapsBatch } from "@/hooks/useProfileGaps";
+import { isIncomplete } from "@/lib/profileGaps";
 import { TextSelectedDialog } from "@/components/workforce/TextSelectedDialog";
 import { RatingStars } from "@/components/workforce/RatingDialog";
 import { PhotoLightbox, type LightboxPhoto } from "@/components/shared/PhotoLightbox";
@@ -85,6 +89,7 @@ export default function Workforce() {
   const [availability, setAvailability] = useState<AvailabilityKey | null>(null);
   // Schedule answers from each person's newest application (night shift, days per week, 12-hour shifts).
   const [fit, setFit] = useState<ScheduleFitKey[]>([]);
+  const [incompleteOnly, setIncompleteOnly] = useState(false);
   // Applicants that share a phone number with another applicant (flagged for review; nothing is merged here).
   const [samePhoneOnly, setSamePhoneOnly] = useState(false);
   const { data: duplicateGroups } = useApplicantDuplicates();
@@ -101,6 +106,7 @@ export default function Workforce() {
   // Bulk selection
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [candidatesOpen, setCandidatesOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const [bulkCategory, setBulkCategory] = useState("");
   const [lightbox, setLightbox] = useState<LightboxPhoto | null>(null);
@@ -170,6 +176,9 @@ export default function Workforce() {
       ? calculateDistanceMiles(postingCoords.lat, postingCoords.lng, a.home_lat, a.home_lng)
       : null;
 
+  // Profile gaps for the whole pool in one batched call (never per row).
+  const poolIds = useMemo(() => pool.map((a) => a.id), [pool]);
+  const { data: gapMap } = useProfileGapsBatch("applicant", poolIds);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     let rows = pool;
@@ -181,6 +190,7 @@ export default function Workforce() {
     if (consentOnly) rows = rows.filter((a) => a.has_sms_consent);
     if (samePhoneOnly) rows = rows.filter((a) => samePhoneIds.has(a.id));
     for (const k of fit) rows = rows.filter((a) => scheduleFit(a.schedule, k));
+    if (incompleteOnly) rows = rows.filter((a) => isIncomplete(gapMap?.get(a.id)));
     if (stateFilter !== "all") rows = rows.filter((a) => (a.state ?? "") === stateFilter);
 
     if (postingParam) rows = rows.filter((a) => !a.applied_posting_ids.includes(postingParam));
@@ -232,7 +242,7 @@ export default function Workforce() {
     return sortStarredBlocks(sorted, (a) => a, () => 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availability, samePhoneOnly, samePhoneIds, fit,
+    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availability, samePhoneOnly, samePhoneIds, fit, incompleteOnly, gapMap,
     consentOnly, stateFilter, postingParam, useRadius, radius, postingCoords, history,
   ]);
 
@@ -548,6 +558,13 @@ export default function Workforce() {
                   </button>
                 );
               })}
+              {gapMap && (
+                <button type="button" aria-pressed={incompleteOnly} data-testid="filter-profile-incomplete"
+                  onClick={() => { setIncompleteOnly(!incompleteOnly); setPage(1); }}
+                  className={`rounded-full border px-3 py-1 text-xs transition-colors ${incompleteOnly ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
+                  Profile incomplete <span className={incompleteOnly ? "opacity-80" : "text-muted-foreground"}>{pool.filter((a) => isIncomplete(gapMap.get(a.id))).length}</span>
+                </button>
+              )}
               {(() => {
                 const count = pool.filter((a) => samePhoneIds.has(a.id)).length;
                 if (!count && !samePhoneOnly) return null;
@@ -650,6 +667,7 @@ export default function Workforce() {
                                       {a.first_name} {a.last_name}
                                     </span>
                                     <ApplicantTagBadges applicant={a} certs={certSummary[a.id]} />
+                                    {gapMap?.get(a.id) && <ProfileGapsBadge type="applicant" id={a.id} gaps={gapMap.get(a.id)} compact />}
                                     {samePhoneIds.has(a.id) && (
                                       <Badge variant="outline" className="border-amber-500/60 text-[10px] text-amber-600 dark:text-amber-400" title="Another applicant has the same phone number. Review them on the Duplicates page.">
                                         Same phone
@@ -810,8 +828,11 @@ export default function Workforce() {
       {checked.size > 0 && (
         <div className="sticky bottom-4 z-30 mt-4 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 shadow-lg">
           <span className="text-sm font-medium">{checked.size} selected</span>
-          <Button size="sm" onClick={() => setInviteOpen(true)}>
+          <Button size="sm" onClick={() => setCandidatesOpen(true)} data-testid="workforce-invite-to-posting">
             <Send className="mr-2 h-4 w-4" /> Invite to posting
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)}>
+            <Send className="mr-2 h-4 w-4" /> Email invite
           </Button>
           <Button size="sm" variant="outline" onClick={() => setTextOpen(true)}>
             <MessageSquare className="mr-2 h-4 w-4" /> Text selected
@@ -868,6 +889,7 @@ export default function Workforce() {
         onOpenChange={(o) => !o && setDrawerApplicant(null)}
       />
 
+      <InviteCandidatesDialog open={candidatesOpen} onOpenChange={setCandidatesOpen} postingId={postingParam || null} onlyApplicantIds={[...checked]} />
       <WorkforceInviteDialog
         open={inviteOpen}
         onOpenChange={setInviteOpen}

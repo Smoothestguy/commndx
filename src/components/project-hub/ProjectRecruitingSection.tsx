@@ -42,13 +42,11 @@ import {
 import { useCompanySettings } from "@/integrations/supabase/hooks/useCompanySettings";
 import { TaskOrderFacts } from "@/components/staffing/TaskOrderFacts";
 import { TaskOrderWizard } from "@/components/staffing/TaskOrderWizard";
-import { InviteNearbyApplicantsDialog } from "@/components/staffing/InviteNearbyApplicantsDialog";
-import { InvitePastWorkersDialog } from "@/components/staffing/InvitePastWorkersDialog";
+import { InviteCandidatesDialog } from "@/components/invite/InviteCandidatesDialog";
 import { ProjectApplicantsSection } from "@/components/project-hub/ProjectApplicantsSection";
 import { InviteFunnelBadge } from "@/components/workforce/InviteFunnelBadge";
 import { ProjectJoinLinks } from "./ProjectJoinLinks";
 import { PositionShortlist } from "@/components/staffing/PositionShortlist";
-import { RecallPanel } from "@/components/staffing/RecallPanel";
 import { StaleCleanupDialog } from "@/components/staffing/StaleCleanupDialog";
 import { isPending, isStale } from "@/lib/applicationScore";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -83,8 +81,7 @@ function TaskOrderCard({
   const togglePosting = useToggleJobPosting();
 
   const navigate = useNavigate();
-  const [inviteNearbyOpen, setInviteNearbyOpen] = useState(false);
-  const [invitePastOpen, setInvitePastOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const { isAdmin, isManager } = useUserRole();
   const staleCount = posting && !posting.is_open ? applications.filter((a) => isStale(a)).length : 0;
@@ -240,13 +237,9 @@ function TaskOrderCard({
                     Open
                   </Button>
                   <CopyLinkForMenu token={posting.public_token} />
-                  <Button size="sm" variant="outline" onClick={() => setInviteNearbyOpen(true)}>
+                  <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)} data-testid="open-invite-candidates">
                     <Send className="h-4 w-4 mr-1" />
-                    Invite Nearby
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setInvitePastOpen(true)}>
-                    <UserPlus className="h-4 w-4 mr-1" />
-                    Invite Past Workers
+                    Invite candidates
                   </Button>
                   <Button
                     size="sm"
@@ -363,9 +356,6 @@ function TaskOrderCard({
             )}
           </div>
         )}
-        {positions.length > 0 && (isAdmin || isManager) && (
-          <RecallPanel taskOrderId={taskOrder.id} hiredByPosition={positionCounts.map} />
-        )}
         {posting && positions.length > 0 && pendingCount > 0 && (
           <PositionShortlist
             positions={positions}
@@ -377,20 +367,7 @@ function TaskOrderCard({
 
       <StaleCleanupDialog postingId={cleanupOpen && posting ? posting.id : null} title={taskOrder.title} onClose={() => setCleanupOpen(false)} />
 
-      {postingForInvite && (
-        <>
-          <InviteNearbyApplicantsDialog
-            open={inviteNearbyOpen}
-            onOpenChange={setInviteNearbyOpen}
-            posting={postingForInvite}
-          />
-          <InvitePastWorkersDialog
-            open={invitePastOpen}
-            onOpenChange={setInvitePastOpen}
-            posting={postingForInvite}
-          />
-        </>
-      )}
+      <InviteCandidatesDialog open={inviteOpen} onOpenChange={setInviteOpen} postingId={posting?.id ?? null} taskOrderId={taskOrder.id} />
     </Card>
   );
 }

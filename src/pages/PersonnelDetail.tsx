@@ -4,6 +4,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { OnboardingDeliveryBadges } from "@/components/personnel/OnboardingDeliveryAlerts";
 import { PersonnelGearCard } from "@/components/personnel/PersonnelGearCard";
 import { IntakeProfileCard } from "@/components/intake/IntakeProfileCard";
+import { ProfileGapsBadge } from "@/components/profile/ProfileGapsBadge";
 import { PersonnelAssetCare } from '@/components/personnel/PersonnelAssetCare';
 import { useVendors } from "@/integrations/supabase/hooks/useVendors";
 import { useCustomers } from '@/integrations/supabase/hooks/useCustomers';
@@ -543,6 +544,7 @@ const PersonnelDetail = () => {
             </div>
           </CardContent>
         </Card>
+        {(isAdmin || isManager) && <div className="flex flex-wrap items-center gap-2" data-testid="personnel-profile-status"><span className="text-sm font-medium">Profile</span><ProfileGapsBadge type="personnel" id={personnel.id} showComplete /></div>}
         {(isAdmin || isManager) && <IntakeProfileCard table="personnel" id={personnel.id} canEdit collapsible />}
         <PersonnelGearCard personnel={personnel as any} />
 
