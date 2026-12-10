@@ -285,6 +285,7 @@ export function ProjectCreateWizard({ open, onOpenChange, onProjectCreated }: Pr
           title: basics.name,
           job_description: finalDescription,
           work_summary: schedule.workSummary.trim() || null,
+          work_summary_polished: schedule.polished && schedule.polished.source.trim() === schedule.workSummary.trim() ? schedule.polished : null,
           location_address: composedLocation || null,
           start_at: startAt,
           approx_duration: approxDuration.trim() || null,

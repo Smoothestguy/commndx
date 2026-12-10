@@ -1,3 +1,7 @@
+import { toast } from "sonner";
+import { FOLLOW_UP_FILTERS, daysSince, followUpOf, type FollowUpKind } from "@/lib/applicationFollowUp";
+import { useCreateWorkerForApproved, useHiredApplicantIds, useRemindNeedsInfo } from "@/integrations/supabase/hooks/useStaffingApplications";
+import { HireCancelledError } from "@/lib/hireMatch";
 import { ApplicantTagBadges, ApplicantNoteLine } from "@/components/staffing/ApplicantMetaInline";
 import { useApplicantCertSummary } from "@/hooks/useApplicantCertSummary";
 import { useMemo, useState } from "react";
@@ -107,13 +111,47 @@ export function ApplicationsTable({
   const [mobileSort, setMobileSort] = useState<'score' | 'latest'>(triage ? 'score' : 'latest');
   const toggleTriage = (k: TriageFilterKey) => setTriageKeys(prev => { const next = new Set(prev); if (next.has(k)) next.delete(k); else next.add(k); return next; });
   const triageChips = triage ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="Shortlist filters">{TRIAGE_FILTERS.map(f => <Button key={f.key} size="sm" variant={triageKeys.has(f.key) ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={triageKeys.has(f.key)} onClick={() => toggleTriage(f.key)}>{f.label}</Button>)}</div> : null;
+  // Follow-up: approved with no worker record, or waiting on the applicant for over a week.
+  const [followKeys, setFollowKeys] = useState<Set<FollowUpKind>>(new Set());
+  const { data: hiredApplicantIds } = useHiredApplicantIds();
+  const createWorker = useCreateWorkerForApproved();
+  const remind = useRemindNeedsInfo();
+  const followCounts = useMemo(() => {
+    const counts: Record<FollowUpKind, number> = { not_hired: 0, needs_info_stale: 0 };
+    for (const a of rawApplications) { const k = followUpOf(a, hiredApplicantIds); if (k && a.applicants?.status !== 'archived') counts[k] += 1; }
+    return counts;
+  }, [rawApplications, hiredApplicantIds]);
+  const followChips = () => FOLLOW_UP_FILTERS.some(f => followCounts[f.key] > 0 || followKeys.has(f.key)) ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="Follow-up filters">{FOLLOW_UP_FILTERS.filter(f => followCounts[f.key] > 0 || followKeys.has(f.key)).map(f => <Button key={f.key} size="sm" variant={followKeys.has(f.key) ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={followKeys.has(f.key)} onClick={() => setFollowKeys(prev => { const next = new Set(prev); if (next.has(f.key)) next.delete(f.key); else next.add(f.key); return next; })}>{f.label} ({followCounts[f.key]})</Button>)}</div> : null;
+  const followUpCell = (app: Application, canAct: boolean) => {
+    const kind = followUpOf(app, hiredApplicantIds);
+    if (!kind) return null;
+    const name = app.applicants?.first_name ?? 'applicant';
+    if (kind === 'not_hired') return (
+      <span className="inline-flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+        <Badge variant="outline" className="border-amber-500/60 text-amber-600 dark:text-amber-400 whitespace-nowrap">Approved, not hired</Badge>
+        {canAct && <Button size="sm" variant="outline" className="h-7" disabled={createWorker.isPending} onClick={() => createWorker.mutate({ applicationId: app.id }, {
+          onSuccess: r => toast.success(r.alreadyThere ? `${name} already has a worker record` : r.linked ? `${name} linked to the existing worker` : r.emailed ? `Worker created for ${name}; onboarding link emailed` : `Worker created for ${name}. No onboarding email was sent — share the link from their profile.`),
+          onError: e => { if (!(e instanceof HireCancelledError)) toast.error(e instanceof Error ? e.message : 'Could not create the worker'); },
+        })}>Create worker</Button>}
+      </span>
+    );
+    return (
+      <span className="inline-flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+        <Badge variant="outline" className="whitespace-nowrap">Needs info · {daysSince(app.updated_at)}d</Badge>
+        {canAct && <Button size="sm" variant="outline" className="h-7" disabled={remind.isPending} onClick={() => remind.mutate(app, {
+          onSuccess: () => toast.success(`Reminder emailed to ${name}`),
+          onError: e => toast.error(e instanceof Error ? e.message : 'The reminder could not be sent'),
+        })}>Remind</Button>}
+      </span>
+    );
+  };
   const [mergePair, setMergePair] = useState<MergeCandidate[] | null>(null);
   const { groupsFor } = useApplicantDuplicates();
   const { isAdmin, isManager } = useUserRole();
   const [localSelected, setLocalSelected] = useState<Set<string>>(new Set());
   const selection = selectedIds ?? localSelected;
   const setSelection = onSelectionChange ?? setLocalSelected;
-  const applications = useMemo(() => rawApplications.filter(a => a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter) && (!triage || matchesAllTriage(a, triageKeys))).slice().sort((a,b)=> mobileSort === 'score' ? ((b.score ?? -1) - (a.score ?? -1)) || submissionTime(b).localeCompare(submissionTime(a)) : submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,stateFilter,triage,triageKeys,mobileSort]);
+  const applications = useMemo(() => rawApplications.filter(a => a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter) && (!triage || matchesAllTriage(a, triageKeys)) && [...followKeys].every(k => followUpOf(a, hiredApplicantIds) === k)).slice().sort((a,b)=> mobileSort === 'score' ? ((b.score ?? -1) - (a.score ?? -1)) || submissionTime(b).localeCompare(submissionTime(a)) : submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,stateFilter,triage,triageKeys,followKeys,hiredApplicantIds,mobileSort]);
   const isMobile = useIsMobile();
   const certSummary = useApplicantCertSummary(applications.map((a) => a.applicant_id));
   const resolveLocation = useApplicantLocations(applications.map((app) => app.applicants));
@@ -194,6 +232,7 @@ export function ApplicationsTable({
     {key:"flags",header:"Flags",width:240,sortable:false,getValue:app => [...(app.applicants?.role_tags ?? []), ...(certSummary[app.applicant_id]?.types ?? [])].join(", "),render:app => <ApplicantTagBadges applicant={app.applicants} certs={certSummary[app.applicant_id]} className="flex-nowrap"/>},
     {key:"notes",header:"Notes",width:220,getValue:app => app.applicants?.staff_notes ?? "",render:app => <span className="block truncate text-muted-foreground" title={app.applicants?.staff_notes ?? undefined}>{app.applicants?.staff_notes || "—"}</span>},
     {key:'state',header:'State',width:100,sortable:true,filterable:true,getValue:app=>recruitingState(app.applicants?.state,app.answers)},
+    {key:'followup',header:'Follow-up',width:270,sortable:true,getValue:app=>{const k=followUpOf(app,hiredApplicantIds);return k==='not_hired'?'Approved, not hired':k==='needs_info_stale'?'Needs info > 7 days':'';},render:app=>followUpCell(app,isAdmin||isManager)},
     {key:'duplicate',header:'Duplicate',width:180,getValue:app=>groupsFor(app.applicant_id).length?'Possible duplicate':'',render:app=>groupsFor(app.applicant_id).length?<Badge variant="outline">Possible duplicate</Badge>:null},
     {
       key: "location",
@@ -357,6 +396,7 @@ export function ApplicationsTable({
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">{triage ? <><Button variant={mobileSort==='score'?'secondary':'outline'} size="sm" onClick={()=>setMobileSort('score')}>Best score</Button><Button variant={mobileSort==='latest'?'secondary':'outline'} size="sm" onClick={()=>setMobileSort('latest')}>Latest</Button></> : <Button variant="secondary" size="sm">Latest</Button>}<RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/></div>
         {triageChips}
+        {followChips()}
         {selection.size>0 && <div role="region" aria-label="Applicant bulk actions" className="flex flex-wrap items-center gap-2"><span>{selection.size} selected</span>{bulkActions?.(applications.filter(a=>selection.has(a.id)),()=>setSelection(new Set()))}{(()=>{const candidates=[...new Map(applications.filter(a=>selection.has(a.id)&&a.applicants).map(a=>[a.applicant_id,a.applicants as MergeCandidate])).values()];return canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))?<Button variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>:null;})()}<Button variant="ghost" onClick={()=>setSelection(new Set())}>Clear selection</Button></div>}
         {applications.map((app) => {
           const fieldTypeMap = getFieldTypeMap(app);
@@ -373,6 +413,7 @@ export function ApplicationsTable({
               fieldTypeMap={fieldTypeMap}
               certs={certSummary[app.applicant_id]}
               possibleDuplicate={groupsFor(app.applicant_id).length > 0}
+              followUp={followUpCell(app, isAdmin||isManager)}
               extraFields={extraColumns.length>0?<details><summary>Application answers</summary><dl className="space-y-2">{extraColumns.map(c=><div key={String(c.key)}><dt>{c.header}</dt><dd>{c.render?.(app)}</dd></div>)}</dl></details>:undefined}
               selected={selection.has(app.id)} onSelect={selectable && (isAdmin||isManager) ? ()=>{const next=new Set(selection);if(next.has(app.id))next.delete(app.id);else next.add(app.id);setSelection(next);} : undefined}
             />
@@ -390,7 +431,7 @@ export function ApplicationsTable({
       columns={columns}
       onRowClick={onViewApplication}
       defaultSortKey={triage ? "score" : "submitted"} defaultSortDirection="desc" latestSortKey="submitted" latestSortOnMount={!triage}
-      toolbar={<><RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>{triageChips}</>}
+      toolbar={<><RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>{triageChips}{followChips()}</>}
       selectable={selectable}
       selectedIds={selection}
       onSelectionChange={setSelection}

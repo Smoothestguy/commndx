@@ -86,7 +86,16 @@ interface ApplicationDetailDialogProps {
   application: Application | null;
 }
 
-export function ApplicationDetailDialog({
+/**
+ * Everything typed or toggled in this dialog (notes, edit form, bypass fields…) belongs to ONE application.
+ * The parent keeps the dialog mounted while the selection changes, so the body is keyed by application id:
+ * switching applicants starts from a clean state and can never carry one person's note onto another.
+ */
+export function ApplicationDetailDialog(props: ApplicationDetailDialogProps) {
+  return <ApplicationDetailDialogBody key={props.application?.id ?? "none"} {...props} />;
+}
+
+function ApplicationDetailDialogBody({
   open,
   onOpenChange,
   application,

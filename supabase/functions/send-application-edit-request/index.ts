@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { ctaButton, preheader } from "../_shared/applicant-email.ts";
+import { markApplicantsContacted } from "../_shared/contactLog.ts";
 
 const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 
@@ -23,7 +24,22 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
+    // Staff only: this sends email to an applicant and reopens their application, so the caller must be signed-in recruiting staff.
+    const authClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const bearer = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
+    const { data: { user: caller } } = bearer ? await authClient.auth.getUser(bearer) : { data: { user: null } };
+    if (!caller) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders } });
+    }
+    const { data: callerRoles } = await authClient.from("user_roles").select("role").eq("user_id", caller.id);
+    if (!callerRoles?.some((r: { role: string }) => ["admin", "manager", "user"].includes(r.role))) {
+      return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders } });
+    }
+
     const { applicationId, missingFields, adminMessage }: EditRequestPayload = await req.json();
+    if (typeof applicationId !== "string" || !/^[0-9a-f-]{36}$/i.test(applicationId) || (missingFields != null && !Array.isArray(missingFields)) || (adminMessage != null && (typeof adminMessage !== "string" || adminMessage.length > 4000))) {
+      return new Response(JSON.stringify({ error: "Invalid request" }), { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } });
+    }
 
     console.log("[Edit Request] Received request for application:", applicationId);
     console.log("[Edit Request] Missing fields:", missingFields);
@@ -168,6 +184,8 @@ This link is valid for 14 days. Your previous responses are saved and will be pr
     }
 
     console.log("[Edit Request] Email sent successfully:", emailResponse.data);
+    // Contact log: the applicant was reached about this application.
+    await markApplicantsContacted(supabase, [applicant.id], caller.id);
 
     return new Response(
       JSON.stringify({ success: true, editToken }),

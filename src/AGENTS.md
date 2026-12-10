@@ -34,3 +34,9 @@
 - Recruiting results come only from the `recruiting_metrics` RPC (admin/manager); never recompute in the UI.
 - Worker text consent is written only by `onboarding_sms_consent`, `set_my_sms_consent` and the signed Twilio YES/STOP replies; `send-sms` refuses via `sms_blocked_for`. Why: consent must be provable.
 - Tests: `bun test src` (bun:test) for the app, `deno test` for `supabase/functions`.
+- Applicant/application dialogs and drawers are keyed by record id, and parents select by id through `useSelectedRecord` (live row from the query cache). Why: seeded local state leaked one applicant's notes/contacted state onto the next.
+- Row toggles (contacted) patch only the matching id in cached lists via `patchRowById`, then invalidate.
+- Array inserts send explicit column objects; never spread rows that may carry `id: undefined` (supabase-js sends it as NULL). Why: location positions failed for weeks.
+- A dialog that creates a parent then saves children switches to edit mode on the created parent before the child save, and offers the retry inside the dialog (toast buttons are unclickable under a modal).
+- `/apply/:token` boots `PublicApplyApp` (slim shell) and reads through `usePublicApply`; keep staff-only imports out of both. Job facts, cleanup and requirements derive in `src/lib/applyPage.ts`; polished text shows only while its `source` equals `work_summary`. Why: applicants load this on phones.
+- Pulling positions from a location copies role and headcount only; a location bill rate is never used as advertised pay.

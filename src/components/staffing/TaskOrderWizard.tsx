@@ -135,6 +135,7 @@ export function TaskOrderWizard({
       setApproxDuration(taskOrder.approx_duration || "");
       setSchedule({
         workSummary: (taskOrder as any).work_summary || "",
+        polished: (taskOrder as any).work_summary_polished ?? null,
         daysPerWeek:
           taskOrder.days_per_week != null ? String(taskOrder.days_per_week) : "",
         hoursPerDay:
@@ -290,6 +291,8 @@ export function TaskOrderWizard({
       title: title.trim(),
       job_description: jobDescription.trim() || autoDescription || null,
       work_summary: schedule.workSummary.trim() || null,
+      // Kept only while it still matches the text it was made from; the typed text is never replaced.
+      work_summary_polished: schedule.polished && schedule.polished.source.trim() === schedule.workSummary.trim() ? schedule.polished : null,
       location_address: locationAddress.trim() || null,
       start_at: startAt ? new Date(startAt).toISOString() : null,
       approx_duration: approxDuration.trim() || null,
@@ -583,6 +586,7 @@ export function TaskOrderWizard({
                 onChange={setPositions}
                 rateBrackets={rateBrackets}
                 projectSelected={!!projectId}
+                projectId={projectId}
                 showErrors={showPositionErrors}
               />
               <PostingPreviewSection

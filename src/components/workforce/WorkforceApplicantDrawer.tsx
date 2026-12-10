@@ -42,7 +42,12 @@ interface Props {
 
 type TimelineItem = { at: string; label: string; detail?: string | null; kind: string };
 
-export function WorkforceApplicantDrawer({ applicant, categories, open, onOpenChange }: Props) {
+/** Keyed by applicant so half-typed tags, reasons and rating targets never carry over to the next person. */
+export function WorkforceApplicantDrawer(props: Props) {
+  return <WorkforceApplicantDrawerBody key={props.applicant?.id ?? "none"} {...props} />;
+}
+
+function WorkforceApplicantDrawerBody({ applicant, categories, open, onOpenChange }: Props) {
   const resolveLocation = useApplicantLocations(open ? [applicant] : []);
   const [newCategory, setNewCategory] = useState<string>("");
   const [lightbox, setLightbox] = useState<LightboxPhoto | null>(null);

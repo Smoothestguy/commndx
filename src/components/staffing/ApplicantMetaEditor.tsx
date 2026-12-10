@@ -44,8 +44,9 @@ export function ApplicantMetaEditor({ applicantId, roleTags, staffNotes }: Props
   const update = useUpdateApplicantMeta();
   const [tags, setTags] = useState<string[]>(roleTags ?? []);
   const [notes, setNotes] = useState(staffNotes ?? "");
-  useEffect(() => setTags(roleTags ?? []), [roleTags]);
-  useEffect(() => setNotes(staffNotes ?? ""), [staffNotes]);
+  // Re-seed on a different person too: two people with identical saved values must not share unsaved typing.
+  useEffect(() => setTags(roleTags ?? []), [roleTags, applicantId]);
+  useEffect(() => setNotes(staffNotes ?? ""), [staffNotes, applicantId]);
 
   const toggleTag = (t: string) => {
     const next = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t];

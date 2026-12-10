@@ -1,3 +1,4 @@
+import { PullPositionsFromLocation } from "./PullPositionsFromLocation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,8 @@ interface Props {
   onChange: (next: PositionDraft[]) => void;
   rateBrackets: ProjectRateBracket[] | undefined;
   projectSelected: boolean;
+  /** Enables "Pull positions from location" when the project's locations list positions needed. */
+  projectId?: string;
   showErrors?: boolean;
 }
 
@@ -49,6 +52,7 @@ export function TaskOrderStepPositions({
   onChange,
   rateBrackets,
   projectSelected,
+  projectId,
   showErrors = false,
 }: Props) {
   const totalHeadcount = positions.reduce(
@@ -125,6 +129,18 @@ export function TaskOrderStepPositions({
         <p className="text-xs text-muted-foreground">
           Select a project first before adding positions.
         </p>
+      )}
+
+      {projectId && (
+        <PullPositionsFromLocation
+          projectId={projectId}
+          rateBrackets={rateBrackets ?? []}
+          existingLabels={positions.map((p) => p.position_label)}
+          onPull={(pulled) => onChange([
+            ...positions,
+            ...pulled.map((p) => ({ ...p, _key: `pull-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })),
+          ])}
+        />
       )}
 
       {positions.length === 0 && projectSelected && (

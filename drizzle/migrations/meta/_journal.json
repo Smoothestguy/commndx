@@ -813,6 +813,20 @@
       "when": 1796930801674,
       "tag": "0115_fix_public_positions_view_for_applicants",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1796932185958,
+      "tag": "0116_phase5_smoke_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1796933456103,
+      "tag": "0117_job_posting_policy_initplan",
+      "breakpoints": true
     }
   ]
 }

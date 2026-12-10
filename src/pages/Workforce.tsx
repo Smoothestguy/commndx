@@ -1,3 +1,4 @@
+import { useApplicantDuplicates } from "@/hooks/useApplicantDuplicates";
 import { ApplicantTagBadges, ApplicantNoteLine } from "@/components/staffing/ApplicantMetaInline";
 import { useApplicantCertSummary } from "@/hooks/useApplicantCertSummary";
 import { formatApplicantLocation } from "@/lib/applicantLocation";
@@ -80,6 +81,10 @@ export default function Workforce() {
   const [workedWithFrg, setWorkedWithFrg] = useState(false);
   const [ratedHigh, setRatedHigh] = useState(false);
   const [availability, setAvailability] = useState<AvailabilityKey | null>(null);
+  // Applicants that share a phone number with another applicant (flagged for review; nothing is merged here).
+  const [samePhoneOnly, setSamePhoneOnly] = useState(false);
+  const { data: duplicateGroups } = useApplicantDuplicates();
+  const samePhoneIds = useMemo(() => new Set((duplicateGroups ?? []).filter((g) => g.match_type === "phone").flatMap((g) => g.applicant_ids)), [duplicateGroups]);
   const [askOpen, setAskOpen] = useState(false);
   const { isAdmin, isManager } = useUserRole();
   const canText = isAdmin || isManager;
@@ -170,6 +175,7 @@ export default function Workforce() {
     if (ratedHigh) rows = rows.filter((a) => (history?.links.get(a.id)?.rating ?? 0) >= 4);
     if (availability) rows = rows.filter((a) => availabilityKey(a.availability_status) === availability);
     if (consentOnly) rows = rows.filter((a) => a.has_sms_consent);
+    if (samePhoneOnly) rows = rows.filter((a) => samePhoneIds.has(a.id));
     if (stateFilter !== "all") rows = rows.filter((a) => (a.state ?? "") === stateFilter);
 
     if (postingParam) rows = rows.filter((a) => !a.applied_posting_ids.includes(postingParam));
@@ -221,7 +227,7 @@ export default function Workforce() {
     return sortStarredBlocks(sorted, (a) => a, () => 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availability,
+    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availability, samePhoneOnly, samePhoneIds,
     consentOnly, stateFilter, postingParam, useRadius, radius, postingCoords, history,
   ]);
 
@@ -522,6 +528,21 @@ export default function Workforce() {
                   </button>
                 );
               })}
+              {(() => {
+                const count = pool.filter((a) => samePhoneIds.has(a.id)).length;
+                if (!count && !samePhoneOnly) return null;
+                return (
+                  <button
+                    type="button"
+                    aria-pressed={samePhoneOnly}
+                    data-testid="same-phone-chip"
+                    onClick={() => { setSamePhoneOnly(!samePhoneOnly); setPage(1); }}
+                    className={`rounded-full border px-3 py-1 text-xs transition-colors ${samePhoneOnly ? "border-amber-500 bg-amber-500 text-black" : "border-amber-500/60 hover:bg-muted"}`}
+                  >
+                    Possible duplicates (same phone) <span className={samePhoneOnly ? "opacity-80" : "text-muted-foreground"}>{count}</span>
+                  </button>
+                );
+              })()}
             </div>
 
             {poolLoading || catLoading ? (
@@ -609,6 +630,11 @@ export default function Workforce() {
                                       {a.first_name} {a.last_name}
                                     </span>
                                     <ApplicantTagBadges applicant={a} certs={certSummary[a.id]} />
+                                    {samePhoneIds.has(a.id) && (
+                                      <Badge variant="outline" className="border-amber-500/60 text-[10px] text-amber-600 dark:text-amber-400" title="Another applicant has the same phone number. Review them on the Duplicates page.">
+                                        Same phone
+                                      </Badge>
+                                    )}
                                   </div>
                                   <ApplicantNoteLine applicant={a} className="max-w-[260px]" />
                                 </div>

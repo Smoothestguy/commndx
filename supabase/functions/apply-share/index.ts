@@ -129,7 +129,7 @@ Deno.serve(async (req) => {
       const { data: posting } = await supabase
         .from("job_postings")
         .select(
-          "id, task_order_id, is_open, project_task_orders(title, location_address, start_at, headcount_needed, job_description)",
+          "id, task_order_id, is_open, project_task_orders(title, location_address, start_at, approx_duration, days_per_week, hours_per_day)",
         )
         .eq("public_token", token)
         .eq("is_open", true)
@@ -140,15 +140,16 @@ Deno.serve(async (req) => {
             title?: string | null;
             location_address?: string | null;
             start_at?: string | null;
-            headcount_needed?: number | null;
-            job_description?: string | null;
+            approx_duration?: string | null;
+            days_per_week?: number | null;
+            hours_per_day?: number | null;
           }
         | null;
 
       if (posting && to) {
         const { data: positions } = await supabase
           .from("task_order_positions")
-          .select("position_label, advertised_pay_rate, show_pay_publicly")
+          .select("position_label, headcount, advertised_pay_rate, show_pay_publicly")
           .eq("task_order_id", (posting as any).task_order_id);
 
         title = `${to.title || "Open position"} — ${BRAND}`;
@@ -181,11 +182,18 @@ Deno.serve(async (req) => {
         const loc = shortLocation(to.location_address);
         if (loc) parts.push(loc);
 
-        if (to.headcount_needed && to.headcount_needed > 0) {
-          parts.push(`${to.headcount_needed} opening${to.headcount_needed === 1 ? "" : "s"}`);
-        }
+        // Same facts, in the same order, as the top of the apply page.
+        if (to.approx_duration?.trim()) parts.push(to.approx_duration.trim());
+        const schedule = [
+          to.days_per_week ? `${to.days_per_week} days/wk` : "",
+          to.hours_per_day ? `${Number(to.hours_per_day)} hrs/day` : "",
+        ].filter(Boolean).join(" · ");
+        if (schedule) parts.push(schedule);
+        // Openings come from the listed positions; with none listed the fact is left out (never "1 opening").
+        const openings = (positions ?? []).reduce((n: number, p: any) => n + (Number(p.headcount) || 0), 0);
+        if (openings > 0) parts.push(`${openings} opening${openings === 1 ? "" : "s"}`);
 
-        parts.push("Apply in 2 minutes — short questionnaire.");
+        parts.push("Apply in 2 minutes");
 
         let desc = parts.join(" · ");
         if (desc.length > 200) desc = desc.slice(0, 197).trimEnd() + "…";

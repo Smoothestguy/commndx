@@ -4,9 +4,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { format } from "date-fns";
-import { MapPin, Calendar, Users, CheckCircle2, Loader2, Mail, AlertTriangle, Navigation, UserCheck, X, DollarSign, Facebook } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { CheckCircle2, Loader2, Mail, Navigation, UserCheck, Facebook } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useJobPostingByToken, useSubmitApplication } from "@/integrations/supabase/hooks/useStaffingApplications";
+import { useJobPostingByToken, useSubmitApplication } from "@/integrations/supabase/hooks/usePublicApply";
 import { uploadPrivateFile } from '@/utils/privateUpload';
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -45,12 +43,13 @@ import { IntakeConsentBlock } from "@/components/intake/IntakeConsentBlock";
 import { GenderRadio } from "@/components/intake/GenderRadio";
 import { ProfilePhotoCapture } from "@/components/intake/ProfilePhotoCapture";
 import { INTAKE_TEXT, intakeLang, SMS_CONSENT_VERSION, PHOTO_CONSENT_VERSION } from "@/lib/intakeConsents";
-import { PublicJobFactsPanel } from "@/components/staffing/PublicJobFactsPanel";
+import { ApplyBrandHeader, ApplyJobOverview, ApplyTrustFooter } from "@/components/apply/ApplyJobOverview";
+import { APPLY_TEXT, cleanJobText, shareDescription } from "@/lib/applyPage";
 import { SocialPrefillButtons, SocialProfile } from "@/components/staffing/SocialPrefillButtons";
 import { CertificationsFormSection, saveCertifications, type CertEntry } from "@/components/staffing/CertificationsFormSection";
 import { ContactCodeDialog } from "@/components/verification/ContactCodeDialog";
 import { clearStoredDevice, readStoredDevice, writeStoredDevice, type StoredDevice } from "@/lib/applyDevice";
-import { VerificationRequiredError } from "@/integrations/supabase/hooks/useStaffingApplications";
+import { VerificationRequiredError } from "@/integrations/supabase/hooks/usePublicApply";
 import { CONNECTION_SAVED_MESSAGE, isSubmitNetworkError, readApplicationDraft } from '@/lib/applicationSubmit';
 
 
@@ -1619,6 +1618,8 @@ export default function PublicApplicationForm() {
   }
 
   const taskOrder = posting.project_task_orders;
+  const applyLang = intakeLang(currentLanguage);
+  const showPhoneStep = expressPath === null && !showDeviceOffer && linkState !== "redeeming";
   const hasTheme = theme.backgroundImage || theme.backgroundGradient || theme.backgroundColor;
 
   return (
@@ -1651,7 +1652,7 @@ export default function PublicApplicationForm() {
       )}
       <SEO 
         title={`Apply - ${taskOrder.title}`}
-        description={taskOrder.job_description?.slice(0, 160) || "Submit your job application"}
+        description={shareDescription(taskOrder as any, ((posting as any).positions ?? []) as any).slice(0, 200)}
         image={theme.backgroundImage}
       />
       <div 
@@ -1661,93 +1662,33 @@ export default function PublicApplicationForm() {
           fontFamily: theme.fontFamily || "inherit",
         }}
       >
-      <div className="max-w-2xl mx-auto space-y-6">
-        {/* Language Selector */}
-        <div className="flex justify-end">
-          <LanguageSelector
-            currentLanguage={currentLanguage}
-            onLanguageChange={changeLanguage}
-            isTranslating={isTranslating}
-          />
-        </div>
-
-        {/* Job Info Card */}
-        <Card 
-          className={cn(theme.backgroundImage && "backdrop-blur-sm")}
-          style={theme.backgroundImage ? { 
-            backgroundColor: `hsl(var(--background) / ${(theme.cardOpacity ?? 90) / 100})` 
-          } : undefined}
-        >
-          <CardHeader>
-            <CardTitle className="text-xl">{taskOrder.title}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {(() => {
-              const publicPositions = (((posting as any).positions ?? []) as {
-                advertised_pay_rate: number | null;
-              }[]);
-              const rates = publicPositions
-                .map((p) => p.advertised_pay_rate)
-                .filter((r): r is number => r != null);
-              const payLabel = rates.length
-                ? rates.every((r) => r === rates[0])
-                  ? `$${rates[0]}/hr`
-                  : `$${Math.min(...rates)}–$${Math.max(...rates)}/hr`
-                : null;
-              // Derive a short city/state chunk from the address (last two comma parts).
-              const addr = taskOrder.location_address || "";
-              const parts = addr.split(",").map((s) => s.trim()).filter(Boolean);
-              const shortLoc = parts.length >= 2
-                ? `${parts[parts.length - 2]}, ${parts[parts.length - 1].split(" ")[0]}`
-                : addr;
-              const openings = taskOrder.headcount_needed || 0;
-              return (
-                <div className="flex flex-wrap gap-2">
-                  {payLabel && (
-                    <Badge className="text-sm px-3 py-1.5 gap-1.5" variant="default">
-                      <DollarSign className="h-4 w-4" /> {payLabel}
-                    </Badge>
-                  )}
-                  {taskOrder.start_at && (
-                    <Badge className="text-sm px-3 py-1.5 gap-1.5" variant="secondary">
-                      <Calendar className="h-4 w-4" /> Starts {format(new Date(taskOrder.start_at), "MMM d")}
-                    </Badge>
-                  )}
-                  {shortLoc && (
-                    <Badge className="text-sm px-3 py-1.5 gap-1.5" variant="secondary">
-                      <MapPin className="h-4 w-4" /> {shortLoc}
-                    </Badge>
-                  )}
-                  {openings > 0 && (
-                    <Badge className="text-sm px-3 py-1.5 gap-1.5" variant="secondary">
-                      <Users className="h-4 w-4" /> {openings} opening{openings === 1 ? "" : "s"}
-                    </Badge>
-                  )}
-                </div>
-              );
-            })()}
-
-            {taskOrder.job_description && (
-              <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                {renderMergeTags(taskOrder.job_description, {
-                  project: (taskOrder as any).projects ?? null,
-                  taskOrder,
-                  positions: ((posting as any).positions ?? []) as any,
-                })}
-              </p>
-            )}
-            {taskOrder.location_address && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <MapPin className="h-3.5 w-3.5" />
-                <span>{taskOrder.location_address}</span>
-              </div>
-            )}
-            <PublicJobFactsPanel
-              taskOrder={taskOrder as any}
-              positions={((posting as any).positions ?? []) as any}
+      <main className={cn("max-w-2xl mx-auto space-y-6", showPhoneStep && "pb-20 sm:pb-0")}>
+        <ApplyBrandHeader
+          lang={applyLang}
+          languageSelector={
+            <LanguageSelector
+              currentLanguage={currentLanguage}
+              onLanguageChange={changeLanguage}
+              isTranslating={isTranslating}
             />
-          </CardContent>
-        </Card>
+          }
+        />
+
+        {/* The job: each fact once, positions with pay, the work, what we provide, requirements */}
+        <ApplyJobOverview
+          taskOrder={taskOrder as any}
+          positions={((posting as any).positions ?? []) as any}
+          lang={applyLang}
+          fallbackDescription={taskOrder.job_description ? cleanJobText(renderMergeTags(taskOrder.job_description, {
+            project: (taskOrder as any).projects ?? null,
+            taskOrder,
+            positions: ((posting as any).positions ?? []) as any,
+          })) : null}
+          className={cn(theme.backgroundImage && "backdrop-blur-sm")}
+          style={theme.backgroundImage ? {
+            backgroundColor: `hsl(var(--background) / ${(theme.cardOpacity ?? 90) / 100})`
+          } : undefined}
+        />
 
         {/* Remembered device */}
         {showDeviceOffer && linkState !== "redeeming" && (
@@ -1778,7 +1719,7 @@ export default function PublicApplicationForm() {
         )}
 
         {/* Phone-first step */}
-        {expressPath === null && !showDeviceOffer && linkState !== "redeeming" && (
+        {showPhoneStep && (
           <Card
             className={cn(theme.backgroundImage && "backdrop-blur-sm")}
             style={theme.backgroundImage ? {
@@ -1792,14 +1733,15 @@ export default function PublicApplicationForm() {
               {linkState === "invalid" && (
                 <p className="text-sm text-muted-foreground">That link expired or was already used — enter your number below. / Ese enlace venció o ya se usó — ingresa tu número abajo.</p>
               )}
-              <form onSubmit={(e) => { e.preventDefault(); void handlePhoneContinue(); }} className="space-y-3">
-                <FormattedPhoneInput label="Mobile / Celular" value={stepPhone} onChange={setStepPhone} showIcon />
-                <Button type="submit" size="lg" className="w-full h-12 text-base" disabled={expressChecking || stepPhone.replace(/\D/g, "").length < 10}>
+              <form id="apply-phone-step" onSubmit={(e) => { e.preventDefault(); void handlePhoneContinue(); }} className="space-y-3">
+                <FormattedPhoneInput id="apply-phone" label="Mobile / Celular" value={stepPhone} onChange={setStepPhone} showIcon large />
+                {/* On phones the Continue button lives in the sticky bar at the bottom of the screen. */}
+                <Button type="submit" size="lg" className="hidden h-14 w-full text-lg font-semibold text-black sm:inline-flex" disabled={expressChecking || stepPhone.replace(/\D/g, "").length < 10}>
                   {expressChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : "Continue / Continuar"}
                 </Button>
               </form>
-              <button type="button" className="block w-full text-center text-sm text-muted-foreground underline underline-offset-2" onClick={() => setExpressPath("new")}>
-                Start a new application / Empezar nueva solicitud
+              <button type="button" className="mx-auto block text-center text-xs text-muted-foreground underline underline-offset-2" onClick={() => setExpressPath("new")}>
+                {APPLY_TEXT[applyLang].startNew}
               </button>
               {/* Social prefill (hidden entirely unless a provider is enabled) */}
               <SocialPrefillButtons onProfile={handleSocialProfile} />
@@ -2162,7 +2104,29 @@ export default function PublicApplicationForm() {
           </CardContent>
         </Card>
         )}
-      </div>
+        <ApplyTrustFooter lang={applyLang} />
+      </main>
+      {/* Phone step on small screens: one big Continue that is always reachable. */}
+      {showPhoneStep && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:hidden">
+          <Button
+            type="button"
+            size="lg"
+            className="h-14 w-full text-lg font-semibold text-black"
+            disabled={expressChecking}
+            data-testid="apply-sticky-continue"
+            onClick={() => {
+              if (stepPhone.replace(/\D/g, "").length < 10) {
+                const field = document.getElementById("apply-phone");
+                field?.scrollIntoView({ block: "center", behavior: "smooth" });
+                field?.focus({ preventScroll: true });
+              } else void handlePhoneContinue();
+            }}
+          >
+            {expressChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : APPLY_TEXT[applyLang].cont}
+          </Button>
+        </div>
+      )}
     </div>
     </>
   );

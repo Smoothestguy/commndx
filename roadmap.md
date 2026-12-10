@@ -446,3 +446,11 @@
 - [x] Approve → onboarding: already sends the link for newly created workers; no change needed.
 - [x] Stale cleanup dialog + cards; daily digest job and Settings toggle.
 - [ ] Not verified: browser check of the new screens as a signed-in manager; a real cleanup run or text (none sent on purpose).
+
+# Phase 5 — owner bugs, smoke fixes, apply page
+- [x] A Applicant dialog/drawer keyed per person, parents select by id, optimistic single-row contacted, tests + signed-in browser check (no data changed).
+- [x] B Location positions save fixed (no undefined id), created location switches to edit mode, in-dialog "Retry positions"; end-to-end check on TEST project, verification rows removed.
+- [x] C "Pull positions from location" + no-positions warnings; live posting untouched (owner added its positions himself).
+- [x] D Apply page rebuilt, single phone field, sticky Continue, trust footer, share preview, Polish description (review-only), slim start-up. Lighthouse mobile 87–88 performance / 100 accessibility (was 61 / 95).
+- [x] E 1 receipt kept on double submit; 2 phone-change guard + Workforce flag; 3 Approved-not-hired + Create worker; 4 Needs-info Remind + digest; 5 onboarding in digest; 6 watchdog auto-resolve daily; 7 confirmed by trigger.
+- Not exercised: real Create worker / Remind clicks, a real double submit from a phone, the published build (nothing published).

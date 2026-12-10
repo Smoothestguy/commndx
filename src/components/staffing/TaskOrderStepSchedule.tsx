@@ -1,3 +1,5 @@
+import { PolishDescription } from "./PolishDescription";
+import type { PolishedDescription } from "@/lib/applyPage";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -6,6 +8,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 export interface ScheduleValue {
   workSummary: string;
+  /** Staff-accepted polished EN/ES version; used publicly only while its source matches workSummary. */
+  polished?: PolishedDescription | null;
   daysPerWeek: string;
   hoursPerDay: string;
   scheduleNotes: string;
@@ -97,6 +101,7 @@ export function TaskOrderStepSchedule({
         {workSummaryError && (
           <p className="text-xs text-destructive mt-1">{workSummaryError}</p>
         )}
+        <PolishDescription text={value.workSummary} value={value.polished ?? null} onChange={(polished) => onChange({ polished })} />
         <p className="text-xs text-muted-foreground mt-1">
           Applicants read this first — describe the actual work in one sentence.
         </p>

@@ -4,7 +4,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { createPersonnelOverride, findContactMatches, logCreateAnyway, parseDuplicateError } from "@/lib/contactMatches";
 import { askHireMatch, HireCancelledError, hireMatchesFrom } from "@/lib/hireMatch";
-import { retryApplicationSubmit } from '@/lib/applicationSubmit';
+// The public apply page's reads/writes live in usePublicApply so applicants never download staff code.
+export { jobPostingByTokenQuery, useJobPostingByToken, useSubmitApplication, VerificationRequiredError } from './usePublicApply';
+export type { GeoSubmissionData } from './usePublicApply';
 import { readPersonnelHistories } from '@/lib/personnelHistoryReader';
 import { personnelDeleteBlocked, personnelHistorySummary } from '@/lib/personnelHistory';
 
@@ -15,6 +17,7 @@ export interface TaskOrder {
   title: string;
   job_description: string | null;
   work_summary?: string | null;
+  work_summary_polished?: unknown;
   headcount_needed: number;
   start_at: string | null;
   location_address: string | null;
@@ -161,7 +164,7 @@ export const useCreateTaskOrder = () => {
     mutationFn: async (taskOrder: Omit<TaskOrder, 'id' | 'created_at' | 'updated_at' | 'projects'>) => {
       const { data, error } = await supabase
         .from("project_task_orders")
-        .insert(taskOrder)
+        .insert(taskOrder as never)
         .select()
         .single();
 
@@ -321,53 +324,6 @@ export const useJobPostings = (taskOrderId?: string) => {
   });
 };
 
-export const useJobPostingByToken = (token: string) => {
-  return useQuery({
-    queryKey: ["job-posting-token", token],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("job_postings")
-        .select(`
-          *,
-          project_task_orders (
-            *,
-            projects:project_id (name)
-          )
-        `)
-        .eq("public_token", token)
-        .eq("is_open", true)
-        .maybeSingle();
-
-      if (error) throw error;
-      if (!data) return null;
-
-      // Fetch public-safe positions from the view (pay is nulled server-side when show_pay_publicly=false)
-      let positions: PublicTaskOrderPosition[] = [];
-      const taskOrderId = (data as any).task_order_id as string | undefined;
-      if (taskOrderId) {
-        const { data: posData, error: posErr } = await supabase
-          .from("public_task_order_positions" as any)
-          .select("*")
-          .eq("task_order_id", taskOrderId);
-        if (posErr) {
-          console.warn("[useJobPostingByToken] positions fetch error (non-fatal):", posErr);
-        } else if (posData) {
-          positions = posData as unknown as PublicTaskOrderPosition[];
-        }
-      }
-
-      return {
-        ...(data as any),
-        positions,
-      } as (JobPosting & {
-        project_task_orders: TaskOrder & { projects: { name: string } };
-        positions: PublicTaskOrderPosition[];
-      });
-    },
-    enabled: !!token,
-  });
-};
-
 export const useCreateJobPosting = () => {
   const queryClient = useQueryClient();
 
@@ -507,101 +463,6 @@ export const useApplications = (filters?: { postingId?: string; status?: string;
 };
 
 // ============ PUBLIC SUBMISSION (no auth required) ============
-
-export interface GeoSubmissionData {
-  lat: number | null;
-  lng: number | null;
-  accuracy: number | null;
-  source: "device" | "ip_fallback" | null;
-  capturedAt: string | null;
-  error: string | null;
-}
-
-/** Thrown when an existing contact matched and the worker must confirm with a code. Carries no identity details. */
-export class VerificationRequiredError extends Error {
-  constructor(public channel: "email" | "sms") { super("VERIFICATION_REQUIRED"); }
-}
-
-export const useSubmitApplication = () => {
-  return useMutation({
-    mutationFn: async ({
-      posting_id,
-      agencyToken,
-      postingToken,
-      applicant: applicantData,
-      answers,
-      geo,
-      clientSubmittedAt,
-      userAgent,
-      smsConsent,
-      smsConsentPhone,
-      smsConsentTextVersion,
-      verification,
-      attribution,
-    }: {
-      verification?: { proof_id?: string; skip?: boolean };
-      /** Where the applicant came from (?src=) and who referred them (?ref=). */
-      attribution?: { src?: string; ref?: string };
-      posting_id: string;
-      agencyToken?: string;
-      postingToken?: string;
-      applicant: {
-        first_name: string;
-        last_name: string;
-        phone: string;
-        email: string;
-        address?: string;
-        city?: string;
-        state?: string;
-        home_zip?: string;
-        photo_url?: string;
-      };
-      answers: Record<string, unknown>;
-      geo?: GeoSubmissionData;
-      clientSubmittedAt?: string;
-      userAgent?: string;
-      smsConsent?: boolean;
-      smsConsentPhone?: string;
-      smsConsentTextVersion?: string;
-    }) => {
-      const data = await retryApplicationSubmit(async () => {
-      const { data, error } = await supabase.functions.invoke("public-application", { body: {
-        action: "submit", agency_token: agencyToken, posting_token: postingToken,
-        posting_id, applicant: { ...applicantData, email: applicantData.email.trim().toLowerCase() }, answers, geo, clientSubmittedAt,
-        userAgent, smsConsent, smsConsentPhone, smsConsentTextVersion, verification, attribution,
-      } });
-      if (error) throw error;
-      if (data?.status === "verification_required") throw new VerificationRequiredError(data.channel === "sms" ? "sms" : "email");
-      if (!data?.id) throw new Error(data?.error || "Application could not be submitted");
-      return data;
-      });
-      const application = data as { id: string; intake_token: string; device_token?: string; device_label?: string };
-
-      // Send SMS confirmation if consent was given
-      if (data.created && smsConsent && smsConsentPhone) {
-        try {
-          console.log("[Application] Sending SMS confirmation to:", smsConsentPhone);
-          await supabase.functions.invoke("send-application-sms-confirmation", {
-            body: {
-              applicationId: application.id,
-              phone: smsConsentPhone,
-              firstName: applicantData.first_name,
-            },
-          });
-          console.log("[Application] SMS confirmation sent successfully");
-        } catch (smsError) {
-          // Non-critical error - log but don't fail the submission
-          console.error("[Application] Error sending SMS confirmation (non-critical):", smsError);
-        }
-      }
-
-
-      return application;
-    },
-  });
-};
-
-// ============ APPROVE/REJECT ============
 
 export type ApprovalRecordType = "personnel" | "vendor" | "customer" | "personnel_vendor";
 
@@ -1279,6 +1140,65 @@ export const useApplicationByPersonnelId = (personnelId: string | undefined) => 
 type HireDecisionResolved = { action: "link"; personnelId: string } | { action: "create"; reason?: string };
 
 /** Same normalized phone/email on existing personnel → manager chooses Link (default) or Create new anyway. */
+/** Applicants that already have a worker record (used to spot "approved, not hired"). */
+export const useHiredApplicantIds = () =>
+  useQuery({
+    queryKey: ["personnel-applicant-ids"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("personnel").select("applicant_id").not("applicant_id", "is", null);
+      if (error) throw error;
+      return new Set((data ?? []).map((r) => r.applicant_id as string));
+    },
+  });
+
+/** An approved application that never got a worker record: run the normal hire step (match prompt, create or link, onboarding email). */
+export const useCreateWorkerForApproved = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ applicationId }: { applicationId: string }) => {
+      const { data: application, error } = await supabase.from("applications").select("id, status, applicant_id, applicants (*)").eq("id", applicationId).single();
+      if (error) throw error;
+      if (application.status !== "approved") throw new Error("Only approved applications can be turned into a worker here");
+      const existing = await supabase.from("personnel").select("id").eq("applicant_id", application.applicant_id).limit(1);
+      if (existing.error) throw existing.error;
+      if (existing.data?.length) return { linked: true, alreadyThere: true };
+      const applicant = application.applicants as unknown as Applicant;
+      const hired = await hirePersonnel(applicant, await resolveHireDecision(applicant));
+      let emailed = false;
+      if (!hired.linked && applicant.email) {
+        try {
+          const sent = await supabase.functions.invoke("send-personnel-onboarding-email", {
+            body: { personnelId: hired.personnel.id, email: applicant.email, firstName: applicant.first_name, lastName: applicant.last_name },
+          });
+          emailed = !sent.error;
+        } catch (emailErr) {
+          console.error("[Create worker] onboarding email failed:", emailErr);
+        }
+      }
+      return { linked: hired.linked, alreadyThere: false, emailed };
+    },
+    onSettled: () => {
+      for (const key of ["personnel-applicant-ids", "applications", "personnel"]) queryClient.invalidateQueries({ queryKey: [key] });
+    },
+  });
+};
+
+/** Re-send the "we need more info" email for one application. Manual click only. */
+export const useRemindNeedsInfo = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (app: { id: string; missing_fields?: unknown; admin_message?: string | null }) => {
+      const { data, error } = await supabase.functions.invoke("send-application-edit-request", {
+        body: { applicationId: app.id, missingFields: Array.isArray(app.missing_fields) ? app.missing_fields : [], adminMessage: app.admin_message || undefined },
+      });
+      if (error) throw error;
+      if (data && data.success === false) throw new Error(data.emailError || "The reminder email could not be sent");
+      return data;
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["applications"] }),
+  });
+};
+
 async function resolveHireDecision(applicant: Applicant): Promise<HireDecisionResolved> {
   const matches = hireMatchesFrom(await findContactMatches({ first_name: applicant.first_name, last_name: applicant.last_name, email: applicant.email, phone: applicant.phone }));
   if (!matches.length) return { action: "create" };

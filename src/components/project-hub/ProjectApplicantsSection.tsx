@@ -1,3 +1,4 @@
+import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
 import { useSessionState } from "@/hooks/useSessionState";
 import { ApplicantTagBadges, ApplicantNoteLine } from "@/components/staffing/ApplicantMetaInline";
@@ -127,8 +128,6 @@ export function ProjectApplicantsSection({
 
   const [isOpen, setIsOpen] = useSessionState(`project-applicants:${projectId}:open`, false);
   const [activeTab, setActiveTab] = useSessionState<"pending" | "approved">(`project-applicants:${projectId}:tab`, "pending");
-  const [selectedApplication, setSelectedApplication] =
-    useState<Application | null>(null);
   const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false);
   const [isApprovalDialogOpen, setIsApprovalDialogOpen] = useState(false);
   const [showPhotoPrompt, setShowPhotoPrompt] = useState(false);
@@ -145,6 +144,8 @@ export function ProjectApplicantsSection({
   const { data: applications = [], isLoading } = useApplications({
     projectId,
   });
+  // Selection is an id; the record comes from the live list so the open dialog and the row always agree.
+  const [selectedApplication, setSelectedApplication] = useSelectedRecord<Application>(applications);
 
   const certSummary = useApplicantCertSummary(applications.map((a) => a.applicant_id));
   const resolveLocation = useApplicantLocations(applications.map((app) => app.applicants));

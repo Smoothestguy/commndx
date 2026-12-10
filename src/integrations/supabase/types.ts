@@ -9795,6 +9795,7 @@ export type Database = {
           title: string
           updated_at: string
           work_summary: string | null
+          work_summary_polished: Json | null
         }
         ComputedFields: never
         Insert: {
@@ -9823,6 +9824,7 @@ export type Database = {
           title: string
           updated_at?: string
           work_summary?: string | null
+          work_summary_polished?: Json | null
         }
         Update: {
           approx_duration?: string | null
@@ -9850,6 +9852,7 @@ export type Database = {
           title?: string
           updated_at?: string
           work_summary?: string | null
+          work_summary_polished?: Json | null
         }
         Relationships: [
           {
@@ -15623,6 +15626,10 @@ export type Database = {
       }
       validate_onboarding_token: { Args: { p_token: string }; Returns: Json }
       verify_cron_secret: { Args: { p_token: string }; Returns: boolean }
+      watchdog_auto_resolve_stale: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       zip_from_text: {
         Args: { p_address: string; p_zip: string }
         Returns: string

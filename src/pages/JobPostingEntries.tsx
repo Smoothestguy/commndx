@@ -1,3 +1,4 @@
+import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Download, FileText, FileSpreadsheet, File, Code, Send } from "lucide-react";
@@ -48,7 +49,6 @@ export default function JobPostingEntries() {
   const location = useLocation();
   const [statusFilter, setStatusFilter] = useState<string>("active");
   const [positionFilter, setPositionFilter] = useState<string>("all");
-  const [selectedApp, setSelectedApp] = useState<Application | null>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showInvitePast, setShowInvitePast] = useState(false);
@@ -74,6 +74,8 @@ export default function JobPostingEntries() {
     postingId,
     status: statusFilter === "all" ? undefined : statusFilter === "active" ? undefined : statusFilter,
   });
+  // Selection is an id; the record comes from the live list so the open dialog and the row always agree.
+  const [selectedApp, setSelectedApp] = useSelectedRecord<Application>(applications);
 
   // Further filter for "active" (non-rejected) applications
   const filteredByStatus = useMemo(() => {

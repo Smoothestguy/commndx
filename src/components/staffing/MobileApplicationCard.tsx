@@ -77,6 +77,8 @@ interface MobileApplicationCardProps {
   selected?: boolean;
   onSelect?: () => void;
   extraFields?: React.ReactNode;
+  /** Follow-up badge and its one-tap action (Create worker / Remind). */
+  followUp?: React.ReactNode;
 }
 
 export function MobileApplicationCard({
@@ -92,6 +94,7 @@ export function MobileApplicationCard({
   possibleDuplicate,
   selected, onSelect,
   extraFields,
+  followUp,
 }: MobileApplicationCardProps) {
   const handleClick = () => {
     onView(application);
@@ -210,6 +213,7 @@ export function MobileApplicationCard({
               </div>
               <div>State: {recruitingState(application.applicants?.state,application.answers)||'—'}</div>
               <ApplicantNoteLine applicant={application.applicants as any} />
+              {followUp}
               {extraFields}
               {application.job_postings?.project_task_orders?.title && (
                 <div className="flex items-center gap-2">

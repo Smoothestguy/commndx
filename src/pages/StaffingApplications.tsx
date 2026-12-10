@@ -1,3 +1,4 @@
+import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { useSessionState } from "@/hooks/useSessionState";
 import { useTransientSelection } from "@/hooks/useTransientSelection";
 import { useState, useMemo, useEffect } from "react";
@@ -129,7 +130,6 @@ export default function StaffingApplications() {
   const [statusFilter, setStatusFilter] = useSessionState("applicant-pool:statusFilter", "all");
   const [experienceFilter, setExperienceFilter] = useSessionState("applicant-pool:experienceFilter", "all");
   const [postingFilter, setPostingFilter] = useSessionState("applicant-pool:postingFilter", "all");
-  const [selectedApp, setSelectedApp] = useState<Application | null>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showEditPostingDialog, setShowEditPostingDialog] = useState(false);
@@ -162,6 +162,8 @@ export default function StaffingApplications() {
     status: statusFilter !== "all" ? statusFilter : undefined,
     projectId: projectFilter !== "all" ? projectFilter : undefined,
   });
+  // Selection is an id; the record comes from the live list so the open dialog and the row always agree.
+  const [selectedApp, setSelectedApp] = useSelectedRecord<Application>(applications);
   const { data: taskOrders } = useTaskOrders();
   const { data: jobPostings } = useJobPostings();
   const { data: watchdogAlerts } = useWatchdogPostingAlerts();
@@ -480,6 +482,11 @@ export default function StaffingApplications() {
                           </Badge>
                         )}
                         <QuickApplyStats postingId={posting.id} />
+                        {((posting.project_task_orders as any)?.task_order_positions ?? []).length === 0 && (
+                          <Badge variant="outline" className="text-xs shrink-0 whitespace-nowrap border-amber-500/60 text-amber-600 dark:text-amber-400" title="Applicants can't pick a role, and the public page shows no openings or pay. Add positions in the posting.">
+                            No positions
+                          </Badge>
+                        )}
                         {(watchdogAlerts?.[posting.id] ?? 0) > 0 && (
                           <Link
                             to="/settings?tab=watchdog"

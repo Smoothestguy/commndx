@@ -17,7 +17,7 @@ import { useProjectDocuments } from "@/integrations/supabase/hooks/useProjectDoc
 import { useDocumentSignatures } from "@/integrations/supabase/hooks/useDocumentSignatures";
 import { LocationDocumentsLine } from "@/components/documents/LocationDocumentsLine";
 import { LocationKioskActions } from '@/components/signin/LocationKioskActions';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutGrid, Rows3 } from "lucide-react";
 import { LocationsGrid } from "./LocationsGrid";
 import { LocationsCommandCenter } from "./LocationsCommandCenter";
@@ -131,6 +131,8 @@ export function ProjectLocationsTab({ projectId, projectName, deploymentMode = f
   const [form, setForm] = useState<FormState>(EMPTY);
   const [toDelete, setToDelete] = useState<ProjectLocation | null>(null);
   const [rows, setRows] = useState<ReqRow[]>([]);
+  const rowsRef = useRef<ReqRow[]>([]); rowsRef.current = rows;
+  const [positionsError, setPositionsError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
   const [savingReqs, setSavingReqs] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
@@ -141,9 +143,10 @@ export function ProjectLocationsTab({ projectId, projectName, deploymentMode = f
     setSeeded(true);
   }
 
-  const openNew = () => { setEditing(null); setForm({...EMPTY,customer_id:project?.customer_id||''}); setRows([newRow()]); setSeeded(true); setOpen(true); };
+  const openNew = () => { setPositionsError(null); setEditing(null); setForm({...EMPTY,customer_id:project?.customer_id||''}); setRows([newRow()]); setSeeded(true); setOpen(true); };
   useEffect(() => { if (locationParams.get('action') === 'new-location' && canWrite) openNew(); }, [canWrite, locationParams.get('action')]);
   const openEdit = (l: ProjectLocation) => {
+    setPositionsError(null);
     setEditing(l);
     setForm({
       per_diem_days: l.per_diem_days==null?"":String(l.per_diem_days), per_diem_day_rate:l.per_diem_day_rate==null?"":String(l.per_diem_day_rate), per_diem_headcount:l.per_diem_headcount==null?"":String(l.per_diem_headcount), per_diem_notes:l.per_diem_notes??"",
@@ -203,16 +206,29 @@ export function ProjectLocationsTab({ projectId, projectName, deploymentMode = f
     };
     let locationId: string;
     if (editing) { await update.mutateAsync({ id: editing.id, ...payload }); locationId = editing.id; }
-    else locationId = (await add.mutateAsync(payload)).id;
-    const clean = rows.filter((r) => r.role_label.trim()).map((r) => ({
+    else {
+      const created = await add.mutateAsync(payload);
+      locationId = created.id;
+      // The location exists now: switch to edit mode before saving positions, so a retry updates it instead of creating a duplicate.
+      setEditing({ ...payload, id: created.id } as unknown as ProjectLocation);
+    }
+    await savePositions(locationId, editing ? existingReqs ?? [] : []);
+  };
+
+  // Positions are saved after the location. `expected` guards concurrent edits on the first try; a retry re-reads the current rows instead.
+  const savePositions = async (locationId: string, expected?: Parameters<typeof saveLocationRequirements>[2]) => {
+    const clean = rowsRef.current.filter((r) => r.role_label.trim()).map((r) => ({
       id: r.id, role_label: r.role_label.trim(), headcount_needed: Math.max(0, parseInt(r.headcount) || 0),
       bill_rate: r.rate.trim() ? Number(r.rate) : null,
     }));
     setSavingReqs(true);
     try {
-      await saveLocationRequirements(locationId, clean, editing ? existingReqs ?? [] : []);
+      await saveLocationRequirements(locationId, clean, expected);
     } catch (e: any) {
-      toast.error(`Location saved, but positions failed: ${e?.message ?? e}`);
+      // The retry lives inside the dialog: a toast button cannot be clicked while a dialog is open.
+      const message = `Location saved, but positions failed: ${e?.message ?? e}`;
+      setPositionsError(message);
+      toast.error(message, { id: `positions-failed-${locationId}`, duration: 10_000 });
       return;
     } finally {
       setSavingReqs(false);
@@ -220,6 +236,8 @@ export function ProjectLocationsTab({ projectId, projectName, deploymentMode = f
       qc.invalidateQueries({ queryKey: ["location-staffing-summary"] });
       for(const key of ["location-task-orders","location-task-orders-asof","location-authorization","customer-project-counts","deployment-alerts"])qc.invalidateQueries({queryKey:[key]});
     }
+    toast.dismiss(`positions-failed-${locationId}`);
+    setPositionsError(null);
     setOpen(false);
     onEditClosed?.();
   };
@@ -425,6 +443,14 @@ export function ProjectLocationsTab({ projectId, projectName, deploymentMode = f
             </fieldset>
             {editing&&<LocationAutoTextOverrides locationId={editing.id}/>}
           </div>
+          {positionsError && editing && (
+            <div role="alert" data-testid="positions-error" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1">{positionsError}</span>
+              <Button type="button" size="sm" variant="outline" disabled={savingReqs} onClick={() => { void savePositions(editing.id); }}>
+                {savingReqs && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Retry positions
+              </Button>
+            </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => {setOpen(false);onEditClosed?.();}}>Cancel</Button>
             <Button onClick={save} disabled={!form.name.trim() || saving || geocoding}>{saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Save</Button>

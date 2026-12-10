@@ -302,6 +302,15 @@ function TaskOrderCard({
           </div>
         )}
 
+        {posting && positions.length === 0 && (
+          <div role="alert" data-testid="no-positions-warning" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+            <span>This posting has no positions. Applicants can't pick a role, and the public page shows no openings or pay.</span>
+            {(isAdmin || isManager) && (
+              <Button size="sm" variant="outline" onClick={() => onEditTaskOrder(taskOrder)}>Add positions</Button>
+            )}
+          </div>
+        )}
+
         {/* Positions progress */}
         {positions.length > 0 && (
           <div className="space-y-2">

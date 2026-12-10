@@ -1,0 +1,143 @@
+import type { CSSProperties, ReactNode } from "react";
+import { Calendar, CheckCircle2, Clock, MapPin, Timer, Users } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+import {
+  APPLY_TEXT, COMPANY_PHONE, heroFacts, jobContent, payLabel, provideChips,
+  type ApplyLang, type ApplyPosition, type ApplyTaskOrder,
+} from "@/lib/applyPage";
+
+const FACT_ICON: Record<string, ReactNode> = {
+  start: <Calendar aria-hidden className="h-4 w-4" />,
+  location: <MapPin aria-hidden className="h-4 w-4" />,
+  duration: <Timer aria-hidden className="h-4 w-4" />,
+  schedule: <Clock aria-hidden className="h-4 w-4" />,
+  openings: <Users aria-hidden className="h-4 w-4" />,
+};
+
+/** Company identity + language toggle above the job. */
+export function ApplyBrandHeader({ lang, languageSelector }: { lang: ApplyLang; languageSelector?: ReactNode }) {
+  return (
+    <header className="flex items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <img src="/images/company-logo-sm.webp" alt="Fairfield Response Group" width={130} height={48} className="h-10 w-auto shrink-0 dark:invert" />
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-black">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-black" />
+          {APPLY_TEXT[lang].hiringNow}
+        </span>
+      </div>
+      {languageSelector}
+    </header>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+interface Props {
+  taskOrder: ApplyTaskOrder;
+  positions: ApplyPosition[];
+  lang: ApplyLang;
+  /** Used only when staff wrote no "what will they be doing" text. */
+  fallbackDescription?: string | null;
+  className?: string;
+  style?: CSSProperties;
+}
+
+/** The job at a glance: each fact once, positions with pay, the work as bullets, what is provided, requirements. */
+export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescription, className, style }: Props) {
+  const t = APPLY_TEXT[lang];
+  const facts = heroFacts(taskOrder, positions, lang);
+  const { bullets, requirements } = jobContent(taskOrder, lang);
+  const provide = provideChips(taskOrder, lang);
+  return (
+    <Card className={className} style={style}>
+      <CardContent className="space-y-5 p-5 sm:p-6">
+        <div className="space-y-3">
+          <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">{taskOrder.title}</h1>
+          {facts.length > 0 && (
+            <ul className="flex flex-wrap gap-2" data-testid="apply-facts">
+              {facts.map((f) => (
+                <li key={f.key} data-fact={f.key} className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground">
+                  {FACT_ICON[f.key]} {f.label}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {positions.length > 0 && (
+          <Section title={t.positions}>
+            <ul className="divide-y rounded-md border" data-testid="apply-positions">
+              {positions.map((p, i) => (
+                <li key={p.id ?? i} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{p.position_label}</p>
+                    <p className="text-xs text-muted-foreground">{t.openings(Number(p.headcount) || 0)}</p>
+                  </div>
+                  <p className={cn("shrink-0 text-right", p.advertised_pay_rate == null ? "text-xs text-muted-foreground" : "text-base font-semibold")}>
+                    {payLabel(p, lang)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        {(bullets.length > 0 || fallbackDescription) && (
+          <Section title={t.theJob}>
+            {bullets.length > 0 ? (
+              <ul className="space-y-1.5 text-sm" data-testid="apply-job">
+                {bullets.map((b, i) => (
+                  <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /><span>{b}</span></li>
+                ))}
+              </ul>
+            ) : (
+              <p className="whitespace-pre-wrap text-sm">{fallbackDescription}</p>
+            )}
+          </Section>
+        )}
+
+        <Section title={t.provide}>
+          <ul className="flex flex-wrap gap-2" data-testid="apply-provide">
+            {provide.map((c) => (
+              <li key={c} className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm">
+                <CheckCircle2 aria-hidden className="h-3.5 w-3.5 text-primary" /> {c}
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        {requirements.length > 0 && (
+          <Section title={t.requirements}>
+            <ul className="list-disc space-y-1 pl-5 text-sm" data-testid="apply-requirements">
+              {requirements.map((r, i) => <li key={i}>{r}</li>)}
+            </ul>
+          </Section>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Reassurance under the form: how long it takes, how we reach them, how to stop, who to call. */
+export function ApplyTrustFooter({ lang }: { lang: ApplyLang }) {
+  const t = APPLY_TEXT[lang];
+  return (
+    <footer className="space-y-1 pb-2 text-center text-xs text-muted-foreground" data-testid="apply-trust">
+      <p>{t.trust}</p>
+      <p>
+        Fairfield Response Group · {t.questions}{" "}
+        <a className="font-medium underline underline-offset-2" href={`tel:+1${COMPANY_PHONE.replace(/\D/g, "")}`}>{COMPANY_PHONE}</a>
+        {" · "}
+        <a className="underline underline-offset-2" href="/legal/privacy">{t.privacy}</a>
+      </p>
+    </footer>
+  );
+}

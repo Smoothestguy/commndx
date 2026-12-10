@@ -1,3 +1,4 @@
+import { patchRowById } from "@/lib/selectedRecord";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -98,22 +99,14 @@ export const useAddApplicationNote = () => {
   });
 };
 
-// Toggle application contacted status
+// Toggle application contacted status.
+// Optimistic: exactly the matching row changes in every cached applications list, then the lists refetch.
 export const useToggleApplicationContacted = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({
-      applicationId,
-      contacted,
-    }: {
-      applicationId: string;
-      contacted: boolean;
-    }) => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
+    mutationFn: async ({ applicationId, contacted }: { applicationId: string; contacted: boolean }) => {
+      const { data: { user } } = await supabase.auth.getUser();
       const { data, error } = await supabase
         .from("applications")
         .update({
@@ -121,13 +114,25 @@ export const useToggleApplicationContacted = () => {
           contacted_by: contacted ? user?.id : null,
         })
         .eq("id", applicationId)
-        .select()
+        .select("id, contacted_at, contacted_by")
         .single();
-
       if (error) throw error;
       return data;
     },
-    onSuccess: () => {
+    onMutate: async ({ applicationId, contacted }) => {
+      await queryClient.cancelQueries({ queryKey: ["applications"] });
+      const previous = queryClient.getQueriesData({ queryKey: ["applications"] });
+      queryClient.setQueriesData({ queryKey: ["applications"] }, (old: unknown) =>
+        Array.isArray(old)
+          ? patchRowById(old as { id: string }[], applicationId, { contacted_at: contacted ? new Date().toISOString() : null } as never)
+          : old,
+      );
+      return { previous };
+    },
+    onError: (_e, _v, ctx) => {
+      for (const [key, data] of ctx?.previous ?? []) queryClient.setQueryData(key, data);
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
     },
   });

@@ -60,12 +60,20 @@ export default defineConfig(({ mode }) => ({
     target: "esnext",
     rollupOptions: {
       output: {
-        manualChunks: {
-          "pdf-libs": ["pdf-lib", "jspdf"],
-          "excel-libs": ["exceljs", "xlsx"],
-          "map-libs": ["mapbox-gl"],
-          "vendor": ["react", "react-dom", "react-router-dom"],
-          "ui": ["@radix-ui/react-dialog", "@radix-ui/react-select", "@radix-ui/react-tabs"],
+        // Function form so the shared loader helpers get their own tiny chunk. In the object form they were hoisted
+        // into "pdf-libs", which made every page (including the public apply page) download the PDF tools first.
+        manualChunks(id: string) {
+          if (id.includes("commonjsHelpers") || id.includes("vite/preload-helper") || id.includes("vite/modulepreload-polyfill")) return "runtime-helpers";
+          const groups: Record<string, string[]> = {
+            "pdf-libs": ["pdf-lib", "jspdf"],
+            "excel-libs": ["exceljs", "xlsx"],
+            "map-libs": ["mapbox-gl"],
+            "vendor": ["react", "react-dom", "react-router-dom"],
+            "ui": ["@radix-ui/react-dialog", "@radix-ui/react-select", "@radix-ui/react-tabs"],
+          };
+          for (const [name, pkgs] of Object.entries(groups)) {
+            if (pkgs.some((pkg) => id.includes(`/node_modules/${pkg}/`))) return name;
+          }
         },
       },
     },

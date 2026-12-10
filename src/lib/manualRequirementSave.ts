@@ -2,6 +2,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { adjustmentLines, adjustmentNumber } from './taskOrderExtras';
 import { localDay } from './signinSheets';
 export type RequirementRow={id?:string;role_label:string;headcount_needed:number;bill_rate?:number|null;notes?:string|null};
+/** New rows only, as explicit columns. An `id: undefined` key in an array insert is sent as NULL and violates NOT NULL, so new rows never carry an id (or any non-column key). */
+export function requirementInsertRows(rows:RequirementRow[],locationId:string){
+  return rows.filter(r=>!r.id).map(r=>({location_id:locationId,role_label:r.role_label,headcount_needed:r.headcount_needed,bill_rate:r.bill_rate??null,notes:r.notes??null}));
+}
 // No atomic RPC exists: stage rejected evidence, guard current-state writes, then accept; failures retain evidence.
 export async function saveManualRequirements(locationId:string, rows:RequirementRow[], expected?:RequirementRow[]) {
   if (navigator.locks) return navigator.locks.request(`requirements-${locationId}`,()=>save(locationId,rows,expected));
@@ -37,7 +41,7 @@ async function save(locationId:string, rows:RequirementRow[], expected?:Requirem
       if(!keep.has(old.id)){const result=await supabase.from('location_requirements').delete().eq('id',old.id).eq('headcount_needed',old.headcount_needed).select('id');if(result.error||!result.data?.length)throw result.error||new Error('Requirements changed during save');}
       else if(next){const result=await supabase.from('location_requirements').update({role_label:next.role_label,headcount_needed:next.headcount_needed,bill_rate:next.bill_rate??null,notes:next.notes===undefined?old.notes:next.notes}).eq('id',old.id).eq('headcount_needed',old.headcount_needed).eq('role_label',old.role_label).select('id');if(result.error||!result.data?.length)throw result.error||new Error('Requirements changed during save');}
     }
-    const added=rows.filter(r=>!r.id);if(added.length){const result=await supabase.from('location_requirements').insert(added.map(r=>({...r,location_id:locationId})));if(result.error)throw result.error;}
+    const added=requirementInsertRows(rows,locationId);if(added.length){const result=await supabase.from('location_requirements').insert(added);if(result.error)throw result.error;}
     if(staged.length){const result=await supabase.from('location_task_orders').update({status:'accepted'}).in('id',staged).select('id');if(result.error||result.data?.length!==staged.length)throw result.error||new Error('Adjustment history could not be accepted');}
   }catch(e){
     // Preserve headers and make partial outcomes explicit; do not silently retry or overwrite concurrent edits.
