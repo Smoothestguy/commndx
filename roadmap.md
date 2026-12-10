@@ -476,4 +476,5 @@
 # Phase 8 — post-publish lockdown + Best match order
 - [x] 1 Published build confirmed free of whole-record personnel reads; SSN/ITIN/bank column lockdown applied and checked.
 - [x] 2 Best match lists people who can be texted first.
-- [ ] 3 Worker-portal sign-in check, then publish.
+- [x] 3 Checked as admin, manager and a plain signed-in account; published.
+- Not exercised: the worker portal as a real worker (no worker sign-in available here), a real onboarding link, the WH-347 export click, a real approve→hire.
