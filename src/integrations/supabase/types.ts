@@ -1003,6 +1003,9 @@ export type Database = {
           job_posting_id: string
           missing_fields: Json | null
           notes: string | null
+          score: number | null
+          score_breakdown: Json | null
+          scored_at: string | null
           sms_confirmation_sent_at: string | null
           sms_consent: boolean | null
           sms_consent_at: string | null
@@ -1040,6 +1043,9 @@ export type Database = {
           job_posting_id: string
           missing_fields?: Json | null
           notes?: string | null
+          score?: number | null
+          score_breakdown?: Json | null
+          scored_at?: string | null
           sms_confirmation_sent_at?: string | null
           sms_consent?: boolean | null
           sms_consent_at?: string | null
@@ -1076,6 +1082,9 @@ export type Database = {
           job_posting_id?: string
           missing_fields?: Json | null
           notes?: string | null
+          score?: number | null
+          score_breakdown?: Json | null
+          scored_at?: string | null
           sms_confirmation_sent_at?: string | null
           sms_consent?: boolean | null
           sms_consent_at?: string | null
@@ -14402,6 +14411,15 @@ export type Database = {
         Args: { _applicant_id: string }
         Returns: boolean
       }
+      application_answer: {
+        Args: {
+          p_answers: Json
+          p_fields: Json
+          p_key: string
+          p_label_pattern: string
+        }
+        Returns: string
+      }
       approve_join_request: { Args: { p_request: string }; Returns: Json }
       asset_catalog: { Args: Record<PropertyKey, never>; Returns: Json }
       asset_number_suggestion: {
@@ -14436,6 +14454,16 @@ export type Database = {
         Returns: boolean
       }
       check_returning_contact: { Args: { _contact: string }; Returns: boolean }
+      close_out_stale_applications: {
+        Args: { p_by: string; p_posting_id: string }
+        Returns: {
+          applicant_id: string
+          application_id: string
+          can_text: boolean
+          first_name: string
+          phone: string
+        }[]
+      }
       complete_personnel_onboarding:
         | {
             Args: {
@@ -14955,6 +14983,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      haversine_miles: {
+        Args: { lat1: number; lat2: number; lng1: number; lng2: number }
+        Returns: number
+      }
       image_compression_candidates: {
         Args: { p_limit: number }
         Returns: {
@@ -15073,9 +15105,17 @@ export type Database = {
         }
         Returns: string
       }
+      mark_applicants_contacted: {
+        Args: { p_applicant_ids: string[]; p_by?: string }
+        Returns: number
+      }
       mark_onboarding_link_opened: {
         Args: { p_token: string }
         Returns: undefined
+      }
+      mark_personnel_applicant_contacted: {
+        Args: { p_by?: string; p_personnel_id: string }
+        Returns: number
       }
       mark_workforce_invite_opened: {
         Args: { _token: string }
@@ -15127,6 +15167,10 @@ export type Database = {
           personnel_number: string
           reason: string
         }[]
+      }
+      position_capability_category_ids: {
+        Args: { p_label: string }
+        Returns: string[]
       }
       preview_move_onboarding: {
         Args: { p_source: string; p_target: string }
@@ -15229,6 +15273,10 @@ export type Database = {
         }
         Returns: string
       }
+      recruiting_daily_digest: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       request_closed_shift_extension: {
         Args: { p_reason: string; p_token: string; p_until: string }
         Returns: Json
@@ -15303,6 +15351,7 @@ export type Database = {
         Args: { p_at?: string; p_dry?: boolean; p_location?: string }
         Returns: Json
       }
+      score_application: { Args: { p_application_id: string }; Returns: Json }
       set_photo_by_token: {
         Args: { _photo_url: string; _token: string }
         Returns: boolean
@@ -15325,6 +15374,18 @@ export type Database = {
           p_token: string
         }
         Returns: Json
+      }
+      stale_posting_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          posting_id: string
+          project_id: string
+          project_name: string
+          stale_count: number
+          task_order_id: string
+          textable_count: number
+          title: string
+        }[]
       }
       submit_public_application: {
         Args: {

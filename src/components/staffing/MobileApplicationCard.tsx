@@ -18,6 +18,7 @@ import { Eye, CheckCircle, XCircle, MoreVertical, Calendar, Briefcase, User, Tra
 import type { Application } from "@/integrations/supabase/hooks/useStaffingApplications";
 import { ApplicantStarButton } from "./ApplicantStarButton";
 import { formatApplicantLocation } from "@/lib/applicantLocation";
+import { ScoreChip } from "./ScoreChip";
 
 const statusColors: Record<string, string> = {
   submitted: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
@@ -172,6 +173,7 @@ export function MobileApplicationCard({
             </div>
 
             <div className="flex flex-wrap gap-1">
+              {application.score != null && <span onClick={(e) => e.stopPropagation()}><ScoreChip application={application} /></span>}
               {possibleDuplicate && <Badge variant="outline">Possible duplicate</Badge>}
               <Badge className={statusColors[application.status]}>
                 {application.status.charAt(0).toUpperCase() + application.status.slice(1)}

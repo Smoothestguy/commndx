@@ -45,6 +45,10 @@ import { InvitePastWorkersDialog } from "@/components/staffing/InvitePastWorkers
 import { ProjectApplicantsSection } from "@/components/project-hub/ProjectApplicantsSection";
 import { InviteFunnelBadge } from "@/components/workforce/InviteFunnelBadge";
 import { ProjectJoinLinks } from "./ProjectJoinLinks";
+import { PositionShortlist } from "@/components/staffing/PositionShortlist";
+import { StaleCleanupDialog } from "@/components/staffing/StaleCleanupDialog";
+import { isPending, isStale } from "@/lib/applicationScore";
+import { useUserRole } from "@/hooks/useUserRole";
 
 interface Props {
   projectId: string;
@@ -78,6 +82,9 @@ function TaskOrderCard({
   const navigate = useNavigate();
   const [inviteNearbyOpen, setInviteNearbyOpen] = useState(false);
   const [invitePastOpen, setInvitePastOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const { isAdmin, isManager } = useUserRole();
+  const staleCount = posting && !posting.is_open ? applications.filter((a) => isStale(a)).length : 0;
 
   const applyUrl = posting
     ? `${window.location.origin}/apply/${posting.public_token}`
@@ -85,9 +92,7 @@ function TaskOrderCard({
 
   // approved-per-position tallies
   const approved = applications.filter((a) => a.status === "approved");
-  const pendingCount = applications.filter(
-    (a) => a.status === "submitted" || a.status === "reviewing",
-  ).length;
+  const pendingCount = applications.filter((a) => isPending(a.status)).length;
   const positionCounts = useMemo(() => {
     const map = new Map<string, number>();
     let unassigned = 0;
@@ -256,6 +261,11 @@ function TaskOrderCard({
                     Find candidates
                   </Button>
                   <InviteFunnelBadge jobPostingId={posting.id} />
+                  {(isAdmin || isManager) && staleCount > 0 && (
+                    <Button size="sm" variant="outline" onClick={() => setCleanupOpen(true)}>
+                      Clean up {staleCount} stale applicant{staleCount === 1 ? "" : "s"}
+                    </Button>
+                  )}
                   <div className="flex items-center gap-2 ml-auto">
                     <Label htmlFor={`open-${posting.id}`} className="text-xs">
                       Accepting applications
@@ -337,7 +347,16 @@ function TaskOrderCard({
             )}
           </div>
         )}
+        {posting && positions.length > 0 && pendingCount > 0 && (
+          <PositionShortlist
+            positions={positions}
+            applications={applications}
+            onView={() => navigate(`/staffing/applications/posting/${posting.id}`, { state: { from: `/projects/${taskOrder.project_id}#recruiting` } })}
+          />
+        )}
       </CardContent>
+
+      <StaleCleanupDialog postingId={cleanupOpen && posting ? posting.id : null} title={taskOrder.title} onClose={() => setCleanupOpen(false)} />
 
       {postingForInvite && (
         <>

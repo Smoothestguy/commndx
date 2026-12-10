@@ -111,6 +111,10 @@ export interface Application {
   admin_message?: string | null;
   contacted_at?: string | null;
   contacted_by?: string | null;
+  /** 0–100 triage score computed in the database, with its plain-English breakdown. */
+  score?: number | null;
+  score_breakdown?: unknown;
+  scored_at?: string | null;
   applicants?: Applicant;
   job_postings?: JobPosting & {
     project_task_orders?: TaskOrder & {

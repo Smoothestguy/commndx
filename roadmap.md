@@ -428,3 +428,11 @@
 - [x] 1. Tokenized personnel search (any order, phone digits, safe chars) + name whitespace trigger + one-time cleanup
 - [x] 2. Profile "Resend onboarding"; email-change confirm resend; clear bounce + alerts
 - [x] 3. Insert-only duplicate trigger + admin override RPC + UI match/attach in Add/Quick/CSV; AGENTS rule
+
+# Phase 2 — applicant triage (Dec 10)
+- [x] ITIN onboarding fix (W-9 ID type), rollback-only test passed.
+- [x] Scoring columns, function, triggers and backfill; shortlist UI (score chip, Top 10 per position, filter chips).
+- [x] Automatic contact log (database triggers + sender hooks); staff status changes mark contacted.
+- [x] Approve → onboarding: already sends the link for newly created workers; no change needed.
+- [x] Stale cleanup dialog + cards; daily digest job and Settings toggle.
+- [ ] Not verified: browser check of the new screens as a signed-in manager; a real cleanup run or text (none sent on purpose).

@@ -31,6 +31,10 @@ import { TaskOrderFacts } from "@/components/staffing/TaskOrderFacts";
 import { toast } from "sonner";
 import { PostingEntriesTable } from "@/components/staffing/PostingEntriesTable";
 import { ApplicationDetailDialog } from "@/components/staffing/ApplicationDetailDialog";
+import { PositionShortlist } from "@/components/staffing/PositionShortlist";
+import { StaleCleanupDialog } from "@/components/staffing/StaleCleanupDialog";
+import { isPending, isStale } from "@/lib/applicationScore";
+import { useUserRole } from "@/hooks/useUserRole";
 import {
   exportApplicationsToCSV,
   exportApplicationsToExcel,
@@ -48,6 +52,8 @@ export default function JobPostingEntries() {
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showInvitePast, setShowInvitePast] = useState(false);
+  const [showCleanup, setShowCleanup] = useState(false);
+  const { isAdmin, isManager } = useUserRole();
 
   const { data: jobPostings } = useJobPostings();
   const { data: formTemplates } = useApplicationFormTemplates();
@@ -77,6 +83,11 @@ export default function JobPostingEntries() {
     }
     return applications;
   }, [applications, statusFilter]);
+
+  const staleCount = useMemo(
+    () => (currentPosting && !currentPosting.is_open ? (applications ?? []).filter((a) => isStale(a)).length : 0),
+    [applications, currentPosting],
+  );
 
   // Get form fields for dynamic columns
   const formFields = useMemo<FormField[]>(() => {
@@ -211,6 +222,11 @@ export default function JobPostingEntries() {
             <Send className="h-4 w-4 mr-2" />
             Invite past workers
           </Button>
+          {(isAdmin || isManager) && staleCount > 0 && (
+            <Button variant="outline" onClick={() => setShowCleanup(true)}>
+              Clean up {staleCount} stale applicant{staleCount === 1 ? "" : "s"}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -240,7 +256,7 @@ export default function JobPostingEntries() {
               </div>
               <div className="text-center">
                 <p className="text-2xl font-bold text-yellow-600">
-                  {filteredApplications.filter((a) => a.status === "submitted").length}
+                  {filteredApplications.filter((a) => isPending(a.status)).length}
                 </p>
                 <p className="text-xs text-muted-foreground">Pending</p>
               </div>
@@ -288,6 +304,18 @@ export default function JobPostingEntries() {
         </CardContent>
       </Card>
 
+      {taskOrderPositions && taskOrderPositions.length > 0 && statusFilter !== "all" && (
+        <Card>
+          <CardContent className="pt-6">
+            <PositionShortlist
+              positions={taskOrderPositions}
+              applications={applications ?? []}
+              onView={(app) => { setSelectedApp(app); setShowDetailDialog(true); }}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       {/* Entries Table */}
       <Card>
         <CardHeader className="pb-3">
@@ -301,6 +329,7 @@ export default function JobPostingEntries() {
             applications={filteredApplications}
             formFields={formFields}
             isLoading={isLoading}
+            triage
             selectable
             selectedIds={selectedIds}
             onSelectionChange={setSelectedIds}
@@ -323,6 +352,8 @@ export default function JobPostingEntries() {
           />
         </CardContent>
       </Card>
+
+      <StaleCleanupDialog postingId={showCleanup ? postingId ?? null : null} title={taskOrder?.title} onClose={() => setShowCleanup(false)} />
 
       {/* Application Detail Dialog */}
       <ApplicationDetailDialog

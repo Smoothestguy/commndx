@@ -14,6 +14,7 @@ interface PostingEntriesTableProps {
   selectable?: boolean;
   selectedIds?: Set<string>;
   onSelectionChange?: (ids: Set<string>) => void;
+  triage?: boolean;
 }
 
 // Format field value based on type
@@ -86,8 +87,8 @@ function formatFieldValue(value: unknown, field: FormField): React.ReactNode {
   }
 }
 
-export function PostingEntriesTable({ applications, formFields, isLoading, onViewApplication, onApprove, onReject, selectable, selectedIds, onSelectionChange }: PostingEntriesTableProps) {
+export function PostingEntriesTable({ applications, formFields, isLoading, onViewApplication, onApprove, onReject, selectable, selectedIds, onSelectionChange, triage }: PostingEntriesTableProps) {
   const fields = formFields.filter(f => f.type !== 'section').slice(0,4);
-  return <ApplicationsTable applications={applications} isLoading={isLoading} onViewApplication={onViewApplication} onApprove={onApprove} onReject={onReject} selectable={selectable} selectedIds={selectedIds} onSelectionChange={onSelectionChange}
+  return <ApplicationsTable applications={applications} isLoading={isLoading} onViewApplication={onViewApplication} onApprove={onApprove} onReject={onReject} selectable={selectable} selectedIds={selectedIds} onSelectionChange={onSelectionChange} triage={triage}
     extraColumns={fields.map(field => ({key:`answer-${field.id}`,header:field.label,width:180,getValue:app=>{const value=app.answers?.[field.id];return value==null?'':typeof value==='object'?JSON.stringify(value):String(value);},render:app=>formatFieldValue(app.answers?.[field.id],field)}))} />;
 }

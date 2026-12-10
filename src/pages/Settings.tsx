@@ -46,6 +46,7 @@ import { InvitationDefaultsCard } from "@/components/settings/InvitationDefaults
 import { SigninProvidersCard } from "@/components/settings/SigninProvidersCard";
 import { ModulesCard } from '@/components/settings/ModulesCard';
 import { AutoTextsCard } from '@/components/settings/AutoTextsCard';
+import { RecruitingDigestToggle } from '@/components/settings/RecruitingDigestToggle';
 
 
 import AppWalkthroughDownload from "@/components/AppWalkthroughDownload";
@@ -428,7 +429,7 @@ export default function Settings() {
                       </div>
                       <div>
                         <CardTitle className="text-base">Recruiting</CardTitle>
-                        <CardDescription>Defaults for new job postings</CardDescription>
+                        <CardDescription>Defaults for new job postings and the daily digest</CardDescription>
                       </div>
                     </div>
                   </CardHeader>
@@ -463,6 +464,7 @@ export default function Settings() {
                         Automatically attached to new job postings.
                       </p>
                     </div>
+                    <RecruitingDigestToggle />
                   </CardContent>
                 </Card>
               )}

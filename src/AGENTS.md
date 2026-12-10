@@ -21,3 +21,6 @@
 - Personnel list hooks use PERSONNEL_LIST_COLUMNS (no base64 signatures). Why: detoasting made 234 rows take ~1s.
 - Tab strip is opt-in (after Open in new tab/pin); menus may show a cached last-known role for display only, never access.
 - Personnel/registration SSN, ITIN and bank numbers live only in `*_encrypted` columns; plaintext columns stay NULL via DB trigger `trg_encrypt_sensitive`. Never select them in the browser: read through `src/lib/sensitivePersonnelData.ts` (logged, role-checked RPCs) and show last-four masks by default. Why: full values must never ship in list/detail payloads.
+- Application scores are computed only in the database (`score_application`, rescore triggers); the UI reads `score`/`score_breakdown` via `src/lib/applicationScore.ts` and never recomputes. Score-only writes keep `updated_at`. Why: one ranking everywhere.
+- `applications.contacted_at` is filled server-side (triggers on applicant_messages, quick_apply_invites, messages, inbound conversation texts, staff status changes, plus `_shared/contactLog.ts` for senders that log nowhere). New applicant senders must log to `applicant_messages` or call that helper.
+- Recruiting texts and stale close-outs go through the `recruiting-actions` function on an explicit staff click with a preview; nothing in recruiting sends automatically.

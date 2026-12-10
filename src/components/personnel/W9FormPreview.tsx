@@ -320,8 +320,8 @@ export function W9FormPreview({ w9Form, ssnLastFour, ssnFull: ssnFullProp, perso
 
             <div className="flex flex-col md:flex-row gap-4 mt-4">
               <div className="md:w-1/2">
-                <div className="font-bold text-xs mb-2">Social security number</div>
-                {w9Form.tin_type === "ssn" && ssn ? (
+                <div className="font-bold text-xs mb-2">{w9Form.tin_type === "itin" ? "Individual taxpayer identification number (ITIN)" : "Social security number"}</div>
+                {w9Form.tin_type !== "ein" && ssn ? (
                   <div className="flex items-center gap-1">
                     <div className="border border-black px-2 py-1 font-mono text-center min-w-[40px]">{ssn.ssn1}</div>
                     <span>–</span>

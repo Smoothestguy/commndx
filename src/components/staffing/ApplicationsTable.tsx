@@ -22,6 +22,8 @@ import { useApplicationFormTemplates, FormField } from "@/integrations/supabase/
 import { cn } from "@/lib/utils";
 import { formatApplicantLocation } from "@/lib/applicantLocation";
 import { useApplicantLocations } from "@/hooks/useZipLookup";
+import { ScoreChip } from "./ScoreChip";
+import { TRIAGE_FILTERS, matchesAllTriage, type TriageFilterKey } from "@/lib/applicationScore";
 
 const statusColors: Record<string, string> = {
   submitted: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
@@ -80,6 +82,8 @@ interface ApplicationsTableProps {
   onSelectionChange?: (ids: Set<string>) => void;
   bulkActions?: (rows: Application[], clear: () => void) => React.ReactNode;
   extraColumns?: EnhancedColumn<Application>[];
+  /** Shortlist mode: opens sorted by score (date sort stays available) and shows the triage filter chips. */
+  triage?: boolean;
 }
 
 export function ApplicationsTable({
@@ -96,15 +100,20 @@ export function ApplicationsTable({
   onSelectionChange,
   bulkActions,
   extraColumns = [],
+  triage = false,
 }: ApplicationsTableProps) {
   const [stateFilter, setStateFilter] = useState('all');
+  const [triageKeys, setTriageKeys] = useState<Set<TriageFilterKey>>(new Set());
+  const [mobileSort, setMobileSort] = useState<'score' | 'latest'>(triage ? 'score' : 'latest');
+  const toggleTriage = (k: TriageFilterKey) => setTriageKeys(prev => { const next = new Set(prev); if (next.has(k)) next.delete(k); else next.add(k); return next; });
+  const triageChips = triage ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="Shortlist filters">{TRIAGE_FILTERS.map(f => <Button key={f.key} size="sm" variant={triageKeys.has(f.key) ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={triageKeys.has(f.key)} onClick={() => toggleTriage(f.key)}>{f.label}</Button>)}</div> : null;
   const [mergePair, setMergePair] = useState<MergeCandidate[] | null>(null);
   const { groupsFor } = useApplicantDuplicates();
   const { isAdmin, isManager } = useUserRole();
   const [localSelected, setLocalSelected] = useState<Set<string>>(new Set());
   const selection = selectedIds ?? localSelected;
   const setSelection = onSelectionChange ?? setLocalSelected;
-  const applications = useMemo(() => rawApplications.filter(a => a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter)).slice().sort((a,b)=>submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,stateFilter]);
+  const applications = useMemo(() => rawApplications.filter(a => a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter) && (!triage || matchesAllTriage(a, triageKeys))).slice().sort((a,b)=> mobileSort === 'score' ? ((b.score ?? -1) - (a.score ?? -1)) || submissionTime(b).localeCompare(submissionTime(a)) : submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,stateFilter,triage,triageKeys,mobileSort]);
   const isMobile = useIsMobile();
   const certSummary = useApplicantCertSummary(applications.map((a) => a.applicant_id));
   const resolveLocation = useApplicantLocations(applications.map((app) => app.applicants));
@@ -181,6 +190,7 @@ export function ApplicationsTable({
         );
       },
     },
+    {key:"score",header:"Score",width:90,sortable:true,filterable:false,getValue:app => app.score ?? -1,render:app => <ScoreChip application={app}/>},
     {key:"flags",header:"Flags",width:240,sortable:false,getValue:app => [...(app.applicants?.role_tags ?? []), ...(certSummary[app.applicant_id]?.types ?? [])].join(", "),render:app => <ApplicantTagBadges applicant={app.applicants} certs={certSummary[app.applicant_id]} className="flex-nowrap"/>},
     {key:"notes",header:"Notes",width:220,getValue:app => app.applicants?.staff_notes ?? "",render:app => <span className="block truncate text-muted-foreground" title={app.applicants?.staff_notes ?? undefined}>{app.applicants?.staff_notes || "—"}</span>},
     {key:'state',header:'State',width:100,sortable:true,filterable:true,getValue:app=>recruitingState(app.applicants?.state,app.answers)},
@@ -345,7 +355,8 @@ export function ApplicationsTable({
   if (isMobile) {
     return (
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm">Latest</Button><RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/></div>
+        <div className="flex flex-wrap gap-2">{triage ? <><Button variant={mobileSort==='score'?'secondary':'outline'} size="sm" onClick={()=>setMobileSort('score')}>Best score</Button><Button variant={mobileSort==='latest'?'secondary':'outline'} size="sm" onClick={()=>setMobileSort('latest')}>Latest</Button></> : <Button variant="secondary" size="sm">Latest</Button>}<RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/></div>
+        {triageChips}
         {selection.size>0 && <div role="region" aria-label="Applicant bulk actions" className="flex flex-wrap items-center gap-2"><span>{selection.size} selected</span>{bulkActions?.(applications.filter(a=>selection.has(a.id)),()=>setSelection(new Set()))}{(()=>{const candidates=[...new Map(applications.filter(a=>selection.has(a.id)&&a.applicants).map(a=>[a.applicant_id,a.applicants as MergeCandidate])).values()];return canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))?<Button variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>:null;})()}<Button variant="ghost" onClick={()=>setSelection(new Set())}>Clear selection</Button></div>}
         {applications.map((app) => {
           const fieldTypeMap = getFieldTypeMap(app);
@@ -374,12 +385,12 @@ export function ApplicationsTable({
 
   return (
     <><EnhancedDataTable
-      tableId="applications"
+      tableId={triage ? "applications-shortlist" : "applications"}
       data={applications}
       columns={columns}
       onRowClick={onViewApplication}
-      defaultSortKey="submitted" defaultSortDirection="desc" latestSortKey="submitted"
-      toolbar={<RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>}
+      defaultSortKey={triage ? "score" : "submitted"} defaultSortDirection="desc" latestSortKey="submitted" latestSortOnMount={!triage}
+      toolbar={<><RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>{triageChips}</>}
       selectable={selectable}
       selectedIds={selection}
       onSelectionChange={setSelection}

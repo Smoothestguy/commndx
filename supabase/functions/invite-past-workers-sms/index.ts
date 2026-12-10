@@ -1,6 +1,7 @@
 // Sends re-apply SMS to a curated list of past workers (applicants + personnel).
 // Admins/managers only. Reuses the same Twilio env used by invite-applicants-sms.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { markApplicantsContacted } from "../_shared/contactLog.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,6 +78,7 @@ Deno.serve(async (req) => {
     }
 
     const results: Result[] = [];
+    const contactedApplicantIds: string[] = [];
     for (const r of body.recipients) {
       if (!r.phone) {
         results.push({ name: r.name, phone: "", status: "skipped", error: "no phone" });
@@ -108,11 +110,14 @@ Deno.serve(async (req) => {
           results.push({ name: r.name, phone: to, status: "failed", error: tw?.message || `HTTP ${twRes.status}` });
         } else {
           results.push({ name: r.name, phone: to, status: "sent" });
+          if (r.applicantId) contactedApplicantIds.push(r.applicantId);
         }
       } catch (e) {
         results.push({ name: r.name, phone: to, status: "failed", error: String(e) });
       }
     }
+
+    await markApplicantsContacted(client, contactedApplicantIds, user.id);
 
     const sent = results.filter(r => r.status === "sent").length;
     const failed = results.filter(r => r.status === "failed").length;

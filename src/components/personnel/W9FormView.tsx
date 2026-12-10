@@ -344,13 +344,13 @@ export function W9FormView({ personnelId, personnelSsnLastFour, canRevealSsn = f
               </div>
               <div>
                 <Label className="text-muted-foreground text-xs">
-                  {w9Form.tin_type === "ssn" ? "SSN" : (w9Form.tin_type as string) === "itin" ? "ITIN" : "EIN"}
+                  {w9Form.tin_type === "ssn" ? "SSN" : w9Form.tin_type === "itin" ? "ITIN" : "EIN"}
                 </Label>
                 <div className="flex items-center gap-2">
                   <p className="font-medium font-mono">
                     {w9Form.tin_type === "ssn"
                       ? (revealed?.ssn || (personnelSsnLastFour ? maskSsn(personnelSsnLastFour) : "On file"))
-                      : (w9Form.tin_type as string) === "itin"
+                      : w9Form.tin_type === "itin"
                         ? (revealed?.itin || "On file")
                         : (w9Form.ein || "Not provided")
                     }

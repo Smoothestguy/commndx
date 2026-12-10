@@ -1,6 +1,7 @@
 // Bulk-invites previously-applied applicants via SMS with a custom message and apply link.
 // Only admins/managers may invoke.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { markApplicantsContacted } from "../_shared/contactLog.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -189,6 +190,8 @@ Deno.serve(async (req) => {
         });
       }
     }
+
+    await markApplicantsContacted(client, results.filter((r) => r.status === "sent").map((r) => r.applicantId), user.id);
 
     const sent = results.filter((r) => r.status === "sent").length;
     const failed = results.filter((r) => r.status === "failed").length;

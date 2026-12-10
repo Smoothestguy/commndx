@@ -91,6 +91,8 @@ interface EnhancedDataTableProps<T> {
   defaultSortKey?: string;
   defaultSortDirection?: 'asc' | 'desc';
   latestSortKey?: string;
+  /** false keeps the "Latest" pill but opens on defaultSortKey instead of forcing newest-first. */
+  latestSortOnMount?: boolean;
   /** Rows returning true stay above others regardless of column sort (stable). */
   pinFirst?: (item: T) => boolean;
   /** Instant search box top-left (default true). */
@@ -214,6 +216,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
   defaultSortKey,
   defaultSortDirection = 'desc',
   latestSortKey,
+  latestSortOnMount = true,
   pinFirst,
   searchable = true,
   searchPlaceholder = "Search all columns…",
@@ -245,7 +248,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
   const { preferences, setSort, toggleColumnVisibility, setColumnOrder, setColumnFilter } = useTablePreferences({
     tableId, defaultColumns: defaultColumnKeys, defaultVisible: defaultVisibleKeys, defaultSortKey, defaultSortDirection,
   });
-  useEffect(() => { if (latestSortKey) setSort(latestSortKey, 'desc'); }, [latestSortKey, setSort]);
+  useEffect(() => { if (latestSortKey && latestSortOnMount) setSort(latestSortKey, 'desc'); }, [latestSortKey, latestSortOnMount, setSort]);
 
   // Per-screen grid state preserved for the session (workspace tabs).
   const scope = `grid:${tableId}:${typeof window !== "undefined" ? window.location.pathname : ""}`;

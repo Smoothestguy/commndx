@@ -18,7 +18,7 @@ export interface W9Form {
   state: string;
   zip: string;
   account_numbers: string | null;
-  tin_type: "ssn" | "ein";
+  tin_type: "ssn" | "ein" | "itin";
   ein: string | null;
   signature_data: string | null;
   signature_date: string;
@@ -52,7 +52,7 @@ export interface W9FormInput {
   state: string;
   zip: string;
   account_numbers?: string | null;
-  tin_type: "ssn" | "ein";
+  tin_type: "ssn" | "ein" | "itin";
   ein?: string | null;
   signature_data?: string | null;
   signature_date: string;

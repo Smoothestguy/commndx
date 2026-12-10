@@ -27,6 +27,7 @@ import {
 
   ShieldAlert,
 } from "lucide-react";
+import { StaleApplicationsCard } from "@/components/staffing/StaleApplicationsCard";
 import { useWatchdogPostingAlerts } from "@/hooks/useApplicationWatchdog";
 import { InviteNearbyApplicantsDialog } from "@/components/staffing/InviteNearbyApplicantsDialog";
 import { InvitePastWorkersDialog } from "@/components/staffing/InvitePastWorkersDialog";
@@ -433,6 +434,8 @@ export default function StaffingApplications() {
           </Button>
         </div>
       </div>
+
+      <StaleApplicationsCard />
 
       {/* Active Postings - Collapsible */}
       {jobPostings && jobPostings.filter(p => p.is_open).length > 0 && (

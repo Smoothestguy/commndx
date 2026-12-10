@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { markPersonnelApplicantContacted } from "../_shared/contactLog.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { createOnlyMode } from "../_shared/onboardingSendMode.ts";
@@ -122,6 +123,7 @@ This link is valid for 21 days. Reply to this email if you have questions.`;
       throw new Error(`Email sending failed: ${emailResponse.error.message}`);
     }
     await revokeOlderOnboardingTokens(supabase, personnelId, tokenRow.id);
+    await markPersonnelApplicantContacted(supabase, personnelId, null);
 
     if (emailResponse.data?.id && tokenRow) {
       const { error: trackingError } = await supabase.from('onboarding_email_deliveries').insert({ personnel_id: personnelId, token_id: tokenRow.id, resend_id: emailResponse.data.id });

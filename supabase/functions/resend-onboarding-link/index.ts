@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { markPersonnelApplicantContacted } from "../_shared/contactLog.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { ctaButton, preheader } from "../_shared/applicant-email.ts";
@@ -175,6 +176,7 @@ This link is valid for 21 days. If you did not request it, you can ignore this e
     }
 
     console.log("[Resend Onboarding] Email sent successfully, ID:", emailResponse.data?.id);
+    await markPersonnelApplicantContacted(supabase, personnel.id, null);
 
     // Log the successful resend
     await supabase.from("admin_notifications").insert({

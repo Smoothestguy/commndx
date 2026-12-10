@@ -145,7 +145,7 @@ export default function PortalTaxForms() {
         state: w9Form.state || "",
         zip: w9Form.zip || "",
         account_numbers: w9Form.account_numbers || "",
-        tin_type: w9Form.tin_type || "ssn",
+        tin_type: w9Form.tin_type === "ein" ? "ein" : "ssn",
         ein: w9Form.ein || "",
         certified_us_person: w9Form.certified_us_person ?? true,
         certified_correct_tin: w9Form.certified_correct_tin ?? true,
@@ -175,7 +175,8 @@ export default function PortalTaxForms() {
       state: formData.state,
       zip: formData.zip,
       account_numbers: formData.account_numbers || null,
-      tin_type: formData.tin_type,
+      // A worker who onboarded with an ITIN keeps that ID type when they edit other W-9 details.
+      tin_type: formData.tin_type === "ssn" && w9Form?.tin_type === "itin" ? "itin" : formData.tin_type,
       ein: formData.tin_type === "ein" ? formData.ein : null,
       signature_data: formData.signature_data,
       signature_date: new Date().toISOString().split("T")[0],
@@ -384,6 +385,12 @@ export default function PortalTaxForms() {
                     <div>
                       <p className="text-xs text-muted-foreground mb-1">Social Security Number</p>
                       <p className="font-medium font-mono">XXX-XX-{personnel?.ssn_last_four || "XXXX"}</p>
+                    </div>
+                  )}
+                  {w9Form.tin_type === "itin" && (
+                    <div>
+                      <p className="text-xs text-muted-foreground mb-1">Individual Taxpayer Identification Number</p>
+                      <p className="font-medium font-mono">On file</p>
                     </div>
                   )}
                   {w9Form.tin_type === "ein" && w9Form.ein && (

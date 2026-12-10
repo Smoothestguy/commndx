@@ -711,7 +711,7 @@ export function ProjectApplicantsSection({
                     {pendingApplications.length === 0 ? (
                       renderEmptyState("pending")
                     ) : (
-                      <ApplicationsTable applications={pendingApplications} isLoading={isLoading} selectable
+                      <ApplicationsTable applications={pendingApplications} isLoading={isLoading} selectable triage
                         onViewApplication={handleViewApplication} onApprove={handleApproveClick} onReject={handleReject} />
                     )}
                   </TabsContent>
