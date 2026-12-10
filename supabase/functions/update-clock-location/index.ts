@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { getCaller, callerAllowed, MANAGER_ROLES } from "../_shared/requireCaller.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -54,6 +55,7 @@ serve(async (req: Request) => {
       .select(`
         id,
         personnel_id,
+        user_id,
         project_id,
         clock_in_at,
         clock_out_at,
@@ -70,6 +72,22 @@ serve(async (req: Request) => {
         JSON.stringify({ error: "Time entry not found" }),
         { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+    }
+
+    // Only the person this entry belongs to, a manager/admin or another server function may update it.
+    const caller = await getCaller(req);
+    if (!caller) {
+      return new Response(JSON.stringify({ error: "Sign in required" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    if (!callerAllowed(caller, MANAGER_ROLES)) {
+      let own = !!caller.uid && (timeEntry as { user_id?: string | null }).user_id === caller.uid;
+      if (!own && timeEntry.personnel_id) {
+        const { data: me } = await supabase.from("personnel").select("id").eq("id", timeEntry.personnel_id).eq("user_id", caller.uid).maybeSingle();
+        own = !!me;
+      }
+      if (!own) {
+        return new Response(JSON.stringify({ error: "Not allowed" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
     }
 
     // Skip if already clocked out

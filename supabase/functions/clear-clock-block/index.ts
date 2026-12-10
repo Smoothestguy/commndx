@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { requireCaller, MANAGER_ROLES } from "../_shared/requireCaller.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -16,6 +17,10 @@ serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in staff, scheduled jobs or other server functions may call this.
+  const caller = await requireCaller(req, MANAGER_ROLES);
+  if (caller instanceof Response) return caller;
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;

@@ -478,3 +478,7 @@
 - [x] 2 Best match lists people who can be texted first.
 - [x] 3 Checked as admin, manager and a plain signed-in account; published.
 - Not exercised: the worker portal as a real worker (no worker sign-in available here), a real onboarding link, the WH-347 export click, a real approve→hire.
+
+# Phase 8b — security findings from the publish notice
+- [x] 30 server actions now refuse signed-out callers; change-order signature link token validated.
+- [ ] Remaining scan findings (database access rules, file storage rules, log contents, export formulas) need a fresh deep scan and an owner-approved pass.

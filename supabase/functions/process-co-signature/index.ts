@@ -22,6 +22,14 @@ Deno.serve(async (req) => {
       });
     }
 
+    // The token is placed in a filter below, so it must be a plain link token and nothing else.
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+      return new Response(JSON.stringify({ error: "Invalid token" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!

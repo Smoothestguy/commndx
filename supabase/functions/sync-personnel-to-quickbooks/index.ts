@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { getCaller, callerAllowed, STAFF_ROLES } from "../_shared/requireCaller.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -27,6 +28,18 @@ serve(async (req) => {
         JSON.stringify({ success: false, error: 'Missing personnel_id' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
+    }
+
+    // Staff or another server function may sync anyone. The public onboarding page may only trigger the
+    // sync for a person who finished onboarding in the last 15 minutes.
+    const caller = await getCaller(req);
+    if (!callerAllowed(caller, STAFF_ROLES)) {
+      const { data: justOnboarded } = await supabase.from('personnel').select('id').eq('id', personnel_id)
+        .gte('onboarding_completed_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).maybeSingle();
+      if (!justOnboarded) {
+        return new Response(JSON.stringify({ success: false, error: 'Sign in required' }),
+          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
     }
 
     console.log(`[sync-personnel-to-qb] Starting sync for personnel: ${personnel_id}`);

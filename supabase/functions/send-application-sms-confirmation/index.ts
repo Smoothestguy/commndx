@@ -39,7 +39,7 @@ Deno.serve(async (req: Request) => {
     // Get the application to verify it exists and get the edit token
     const { data: application, error: appError } = await supabaseClient
       .from("applications")
-      .select("id, edit_token, sms_consent, sms_confirmation_sent_at")
+      .select("id, edit_token, sms_consent, sms_confirmation_sent_at, created_at, sms_consent_phone, applicants(phone)")
       .eq("id", applicationId)
       .single();
 
@@ -47,6 +47,19 @@ Deno.serve(async (req: Request) => {
       console.error("Application not found:", appError);
       return new Response(JSON.stringify({ error: "Application not found" }), {
         status: 404,
+        headers: { "Content-Type": "application/json", ...corsHeaders },
+      });
+    }
+
+    // This is a public action, so it only works right after the application was submitted and only
+    // for the phone number stored with that application; nobody can aim it at another number later.
+    const last10 = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
+    const stored = [last10((application as any).sms_consent_phone), last10((application as any).applicants?.phone)].filter((v) => v.length === 10);
+    const fresh = Date.now() - new Date((application as any).created_at).getTime() < 30 * 60 * 1000;
+    if (!fresh || !stored.includes(last10(phone))) {
+      console.warn("[SMS Confirmation] Refused: stale application or phone mismatch");
+      return new Response(JSON.stringify({ error: "Not allowed" }), {
+        status: 403,
         headers: { "Content-Type": "application/json", ...corsHeaders },
       });
     }

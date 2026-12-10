@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { requireCaller, STAFF_ROLES } from "../_shared/requireCaller.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -39,6 +40,10 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in staff, scheduled jobs or other server functions may call this.
+  const caller = await requireCaller(req, STAFF_ROLES);
+  if (caller instanceof Response) return caller;
 
   try {
     const supabase = createClient(

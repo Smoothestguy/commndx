@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 
+import { requireCaller, STAFF_ROLES } from "../_shared/requireCaller.ts";
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -19,6 +20,10 @@ const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in staff, scheduled jobs or other server functions may call this.
+  const caller = await requireCaller(req, STAFF_ROLES);
+  if (caller instanceof Response) return caller;
 
   try {
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
