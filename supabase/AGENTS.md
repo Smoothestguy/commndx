@@ -1,2 +1,3 @@
 # Database rules
 - Public views: never call functions revoked from anon (inline the rule instead) and grant SELECT only. Why: one revoked helper silently removed the apply form's position list, and write grants on an owner-rights view bypass table RLS.
+- personnel / personnel_registrations are column-granted: SSN, ITIN and bank columns (plain and encrypted) have no SELECT for anon/authenticated, so `select *` and caller-rights `p.*` fail; every new column needs `GRANT SELECT (col) ... TO authenticated` in the migration that adds it, plus personnelColumns. Why: full values leave only through the logged reveal RPCs.

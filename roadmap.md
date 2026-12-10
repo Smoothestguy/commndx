@@ -472,3 +472,8 @@
 - [x] 4 Invite candidates screen (filters, hidden list, sort, select top N, masked phones, EN/ES message, results) replacing the three old entry points.
 - [x] 5 Verified signed out + signed in, server-side exclusion proof, tests, test rows removed.
 - Not exercised: a delivered text (only a fictional number was used), the worker portal card in a browser (no worker sign-in available), "Ask for text consent" and "Request profile update" real sends, Translate to Spanish, the published build.
+
+# Phase 8 — post-publish lockdown + Best match order
+- [x] 1 Published build confirmed free of whole-record personnel reads; SSN/ITIN/bank column lockdown applied and checked.
+- [x] 2 Best match lists people who can be texted first.
+- [ ] 3 Worker-portal sign-in check, then publish.

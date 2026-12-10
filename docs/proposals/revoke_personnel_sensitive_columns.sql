@@ -1,4 +1,5 @@
--- PROPOSAL — NOT APPLIED. Review, publish the app first, then apply as a migration.
+-- APPLIED 2026-12-10 as drizzle/migrations/0123_phase8_lock_personnel_sensitive_columns.sql (after publish 6437196f was confirmed to name its columns).
+-- The applied version also covers anon on personnel_registrations, which held a table-wide read grant. Kept for reference and rollback.
 --
 -- Goal: signed-in staff sessions can no longer download SSN, ITIN or bank numbers (readable or encrypted)
 -- straight from the personnel / personnel_registrations tables. Full values stay available only through the

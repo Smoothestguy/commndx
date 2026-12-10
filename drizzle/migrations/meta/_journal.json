@@ -862,6 +862,20 @@
       "when": 1796940835150,
       "tag": "0122_phase7_invite_candidates_key_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1796942111518,
+      "tag": "0123_phase8_lock_personnel_sensitive_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1796942229921,
+      "tag": "0124_phase8_invite_best_match_textable_first",
+      "breakpoints": true
     }
   ]
 }
