@@ -34,14 +34,32 @@ import {
 } from "lucide-react";
 import { downloadFormW9 } from "@/lib/generateW9";
 import { toast } from "sonner";
+import { fetchPersonnelTaxIdentity, maskSsn } from "@/lib/sensitivePersonnelData";
 
 interface W9FormViewProps {
   personnelId: string;
   personnelSsnLastFour?: string | null;
+  /** @deprecated never populated: the full SSN is fetched on demand for admins. */
   personnelSsnFull?: string | null;
+  /** Admin only: allows revealing / exporting the full SSN (each read is logged server-side). */
+  canRevealSsn?: boolean;
 }
 
-export function W9FormView({ personnelId, personnelSsnLastFour, personnelSsnFull }: W9FormViewProps) {
+export function W9FormView({ personnelId, personnelSsnLastFour, canRevealSsn = false }: W9FormViewProps) {
+  const [revealed, setRevealed] = useState<{ ssn: string | null; itin: string | null } | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const toggleReveal = async () => {
+    if (revealed) { setRevealed(null); return; }
+    setRevealing(true);
+    try {
+      const t = await fetchPersonnelTaxIdentity(personnelId, "w9_reveal");
+      setRevealed({ ssn: t.ssn, itin: t.itin });
+    } catch {
+      toast.error("Could not reveal the tax ID");
+    } finally {
+      setRevealing(false);
+    }
+  };
   const { data: w9Form, isLoading } = usePersonnelW9Form(personnelId);
   const verifyW9 = useVerifyW9Form();
   const requestW9Edit = useRequestW9Edit();
@@ -134,13 +152,20 @@ export function W9FormView({ personnelId, personnelSsnLastFour, personnelSsnFull
     );
   }
 
-  const handleDownloadW9 = () => {
+  const handleDownloadW9 = async () => {
     if (!w9Form) return;
     try {
-      downloadFormW9({
+      let ssnFull: string | null = null;
+      if (canRevealSsn && w9Form.tin_type !== "ein") {
+        try {
+          const t = await fetchPersonnelTaxIdentity(personnelId, "w9_download");
+          ssnFull = t.ssn || t.itin;
+        } catch { /* falls back to the last four */ }
+      }
+      await downloadFormW9({
         w9Form,
         ssnLastFour: personnelSsnLastFour,
-        ssnFull: personnelSsnFull,
+        ssnFull,
       });
       toast.success("W-9 PDF downloaded successfully");
     } catch (error) {
@@ -319,14 +344,23 @@ export function W9FormView({ personnelId, personnelSsnLastFour, personnelSsnFull
               </div>
               <div>
                 <Label className="text-muted-foreground text-xs">
-                  {w9Form.tin_type === "ssn" ? "SSN" : "EIN"}
+                  {w9Form.tin_type === "ssn" ? "SSN" : (w9Form.tin_type as string) === "itin" ? "ITIN" : "EIN"}
                 </Label>
-                <p className="font-medium">
-                  {w9Form.tin_type === "ssn" 
-                    ? (personnelSsnLastFour ? `***-**-${personnelSsnLastFour}` : "On file")
-                    : (w9Form.ein || "Not provided")
-                  }
-                </p>
+                <div className="flex items-center gap-2">
+                  <p className="font-medium font-mono">
+                    {w9Form.tin_type === "ssn"
+                      ? (revealed?.ssn || (personnelSsnLastFour ? maskSsn(personnelSsnLastFour) : "On file"))
+                      : (w9Form.tin_type as string) === "itin"
+                        ? (revealed?.itin || "On file")
+                        : (w9Form.ein || "Not provided")
+                    }
+                  </p>
+                  {canRevealSsn && w9Form.tin_type !== "ein" && (
+                    <Button variant="ghost" size="sm" className="h-7 px-2" onClick={toggleReveal} disabled={revealing}>
+                      {revealed ? "Hide" : revealing ? "…" : "Reveal"}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

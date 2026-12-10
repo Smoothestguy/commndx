@@ -6,23 +6,47 @@ import { format } from "date-fns";
 import { W9Form } from "@/integrations/supabase/hooks/useW9Forms";
 import { downloadFormW9 } from "@/lib/generateW9";
 import { toast } from "sonner";
+import { Eye, EyeOff } from "lucide-react";
+import { fetchPersonnelTaxIdentity } from "@/lib/sensitivePersonnelData";
 
 interface W9FormPreviewProps {
   w9Form: W9Form;
   ssnLastFour?: string | null;
+  /** Only for records that are not encrypted personnel (vendors, sample preview). */
   ssnFull?: string | null;
+  /** Personnel record whose full SSN an admin may reveal; each read is logged server-side. */
+  personnelId?: string;
+  canReveal?: boolean;
 }
 
-export function W9FormPreview({ w9Form, ssnLastFour, ssnFull }: W9FormPreviewProps) {
+export function W9FormPreview({ w9Form, ssnLastFour, ssnFull: ssnFullProp, personnelId, canReveal = false }: W9FormPreviewProps) {
   const [isDownloading, setIsDownloading] = useState(false);
+  const [revealedSsn, setRevealedSsn] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const canFetch = !!personnelId && canReveal && w9Form.tin_type !== "ein";
+  const ssnFull = ssnFullProp || revealedSsn;
+
+  const fetchFull = async (purpose: string) => {
+    if (!canFetch) return null;
+    const t = await fetchPersonnelTaxIdentity(personnelId!, purpose);
+    return t.ssn || t.itin;
+  };
+  const toggleReveal = async () => {
+    if (revealedSsn) { setRevealedSsn(null); return; }
+    setRevealing(true);
+    try { setRevealedSsn(await fetchFull("w9_preview_reveal")); }
+    catch { toast.error("Could not reveal the SSN"); }
+    finally { setRevealing(false); }
+  };
 
   const handleDownload = async () => {
     setIsDownloading(true);
     try {
+      const full = ssnFull || (await fetchFull("w9_download").catch(() => null));
       await downloadFormW9({
         w9Form,
         ssnLastFour: ssnLastFour || undefined,
-        ssnFull: ssnFull || undefined,
+        ssnFull: full || undefined,
       });
       toast.success("W-9 downloaded successfully");
     } catch (error) {
@@ -88,6 +112,12 @@ export function W9FormPreview({ w9Form, ssnLastFour, ssnFull }: W9FormPreviewPro
   return (
     <div className="w-full">
       <div className="flex justify-end mb-4">
+        {canFetch && (
+          <Button onClick={toggleReveal} size="sm" variant="outline" className="mr-2" disabled={revealing}>
+            {revealedSsn ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
+            {revealedSsn ? "Hide SSN" : "Reveal SSN"}
+          </Button>
+        )}
         <Button onClick={handleDownload} size="sm" disabled={isDownloading}>
           {isDownloading ? (
             <Loader2 className="h-4 w-4 mr-2 animate-spin" />

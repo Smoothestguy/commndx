@@ -18,6 +18,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { downloadForm1099, Generate1099Options } from "@/lib/generate1099";
 import { FileText, Download, AlertCircle, DollarSign, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { fetchPersonnelTaxIdentity, maskSsn } from "@/lib/sensitivePersonnelData";
 
 interface Generate1099DialogProps {
   open: boolean;
@@ -119,10 +120,18 @@ export function Generate1099Dialog({
 
     setIsGenerating(true);
     try {
+      // Full TIN is decrypted server-side only now, for admins (logged). Otherwise the form shows the last four.
+      let fullSsn: string | null = null;
+      try {
+        const identity = await fetchPersonnelTaxIdentity(personnelId, "generate_1099");
+        fullSsn = identity.ssn || identity.itin;
+      } catch {
+        toast.warning("Full TIN is admin-only — this 1099 shows the last four digits.");
+      }
       const options: Generate1099Options = {
         taxYear,
         w9Form,
-        personnel: personnelData,
+        personnel: { ...personnelData, ssn_full: fullSsn },
         company: companyInfo,
         payments: {
           totalNonemployeeCompensation: paymentSummary.totalPayments,
@@ -242,7 +251,7 @@ export function Generate1099Dialog({
                   <p className="font-medium">{w9Form.name_on_return}</p>
                   <p className="text-muted-foreground">{w9Form.address}</p>
                   <p className="text-muted-foreground">{w9Form.city}, {w9Form.state} {w9Form.zip}</p>
-                  <p className="text-muted-foreground">TIN: ***-**-{personnelData.ssn_last_four || "XXXX"}</p>
+                  <p className="text-muted-foreground">TIN: {maskSsn(personnelData.ssn_last_four)}</p>
                 </div>
               </CardContent>
             </Card>

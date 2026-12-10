@@ -757,6 +757,13 @@
       "when": 1796431017340,
       "tag": "0107_deprecate_tmp_sig_xfer",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1796925840229,
+      "tag": "0108_encrypt_ssn_itin_bank",
+      "breakpoints": true
     }
   ]
 }

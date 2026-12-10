@@ -26,6 +26,8 @@ interface AgreementSignatureViewProps {
   w9Form?: W9Form | null;
   ssnLastFour?: string | null;
   ssnFull?: string | null;
+  personnelId?: string;
+  canRevealSsn?: boolean;
 }
 
 export function AgreementSignatureView({
@@ -38,6 +40,8 @@ export function AgreementSignatureView({
   w9Form,
   ssnLastFour,
   ssnFull,
+  personnelId,
+  canRevealSsn = false,
 }: AgreementSignatureViewProps) {
   const [showAgreement, setShowAgreement] = useState(false);
   const [showW9, setShowW9] = useState(false);
@@ -179,6 +183,8 @@ export function AgreementSignatureView({
               w9Form={w9Form} 
               ssnLastFour={ssnLastFour}
               ssnFull={ssnFull}
+              personnelId={personnelId}
+              canReveal={canRevealSsn}
             />
           ) : (
             <div className="space-y-4 py-4">

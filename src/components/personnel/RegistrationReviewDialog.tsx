@@ -315,11 +315,11 @@ export const RegistrationReviewDialog = ({
                   Employment Verification
                 </div>
                 <div className="bg-muted rounded-lg p-4 space-y-2 text-sm">
-                  {registration.ssn_full && (
+                  {registration.ssn_last_four && (
                     <div>
                       <p className="text-muted-foreground">SSN</p>
                       <p className="font-medium font-mono">
-                        •••-••-{registration.ssn_full.slice(-4)}
+                        •••-••-{registration.ssn_last_four}
                       </p>
                     </div>
                   )}
@@ -347,14 +347,6 @@ export const RegistrationReviewDialog = ({
                           new Date(registration.work_auth_expiry),
                           "MMMM d, yyyy"
                         )}
-                      </p>
-                    </div>
-                  )}
-                  {!registration.ssn_full && registration.ssn_last_four && (
-                    <div>
-                      <p className="text-muted-foreground">SSN (Last 4)</p>
-                      <p className="font-medium">
-                        •••-••-{registration.ssn_last_four}
                       </p>
                     </div>
                   )}

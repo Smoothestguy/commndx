@@ -116,6 +116,14 @@ Deno.serve(async (req) => {
       });
     }
 
+    // SSN is stored encrypted; decrypt server-side only (logged). Writing it back to personnel as
+    // ssn_full is safe: the database encrypts it and discards the plaintext before storage.
+    if (action === "approve" && registration.status === "pending") {
+      const { data: regSsn, error: ssnErr } = await serviceClient.rpc("get_registration_ssn", { p_registration_id: registrationId });
+      if (ssnErr) console.error("Registration SSN read failed:", ssnErr.message);
+      registration.ssn_full = regSsn ?? null;
+    }
+
     if (registration.status !== "pending") {
       return new Response(
         JSON.stringify({ error: "Registration already processed" }),
@@ -202,7 +210,9 @@ Deno.serve(async (req) => {
         }
         const fill: Record<string, unknown> = {};
         for (const k of ["phone", "date_of_birth", "address", "city", "state", "zip", "work_authorization_type", "work_auth_expiry", "ssn_last_four", "ssn_full", "citizenship_status", "immigration_status"]) {
-          if ((existing[k] === null || existing[k] === "") && registration[k]) fill[k] = registration[k];
+          // ssn_full is always NULL at rest; "blank" for the SSN means no encrypted value exists yet.
+          const blank = k === "ssn_full" ? !existing.ssn_encrypted : (existing[k] === null || existing[k] === "");
+          if (blank && registration[k]) fill[k] = registration[k];
         }
         const sameEmail = (existing.email ?? "").toLowerCase() === (registration.email ?? "").toLowerCase();
         const samePhone = (fill.phone ?? existing.phone) === registration.phone;

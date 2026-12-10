@@ -71,7 +71,7 @@ const PersonnelDetail = () => {
   const [searchParams,setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const defaultTab = searchParams.get("tab") || "overview";
-  const { isAdmin, isManager } = useUserRole();
+  const { isAdmin, isManager, isAccounting } = useUserRole();
   const { data: agencies = [] } = useVendors();
   const { data: customers = [] } = useCustomers();
   const { data: personnel, isLoading } = usePersonnelById(id);
@@ -876,8 +876,9 @@ const PersonnelDetail = () => {
               email={personnel.email}
               bankName={personnel.bank_name}
               accountType={personnel.bank_account_type}
-              routingNumber={personnel.bank_routing_number}
-              accountNumber={personnel.bank_account_number}
+              personnelId={personnel.id}
+              accountLast4={personnel.bank_account_last4}
+              canReveal={isAdmin || isAccounting}
               signature={personnel.direct_deposit_signature}
               signedAt={personnel.direct_deposit_signed_at}
             />
@@ -893,12 +894,13 @@ const PersonnelDetail = () => {
               ].filter(Boolean).join(", ")}
               w9Form={w9Form}
               ssnLastFour={personnel.ssn_last_four}
-              ssnFull={personnel.ssn_full}
+              personnelId={personnel.id}
+              canRevealSsn={isAdmin}
             />
             <W9FormView 
               personnelId={personnel.id} 
               personnelSsnLastFour={personnel.ssn_last_four}
-              personnelSsnFull={personnel.ssn_full}
+              canRevealSsn={isAdmin}
             />
           </TabsContent>
 
@@ -906,7 +908,7 @@ const PersonnelDetail = () => {
             <W9FormView 
               personnelId={personnel.id} 
               personnelSsnLastFour={personnel.ssn_last_four}
-              personnelSsnFull={personnel.ssn_full}
+              canRevealSsn={isAdmin}
             />
             
             {w9Form && (

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchPersonnelTaxIdentity } from "@/lib/sensitivePersonnelData";
 import { AlertTriangle, Building2, Loader2, Users, ArrowRight, ArrowRightLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useQuickBooksConfig, useSyncSingleVendor } from "@/integrations/supabase/hooks/useQuickBooks";
@@ -88,11 +89,10 @@ export const ConvertRecordTypeDialog = ({
   const createVendorMutation = useMutation({
     mutationFn: async () => {
       // Fetch full personnel record to get SSN for tax purposes
-      const { data: fullPersonnel } = await supabase
-        .from("personnel")
-        .select("ssn_full")
-        .eq("id", personnel.id)
-        .single();
+      // Decrypted server-side for admins only (logged); other roles create the vendor without a tax ID.
+      const fullPersonnel = await fetchPersonnelTaxIdentity(personnel.id, "convert_to_vendor")
+        .then((t) => ({ ssn_full: t.ssn }))
+        .catch(() => null);
 
       const { data: vendor, error: vendorError } = await supabase
         .from("vendors")
@@ -183,11 +183,10 @@ export const ConvertRecordTypeDialog = ({
   const switchToVendorMutation = useMutation({
     mutationFn: async () => {
       // Fetch full personnel record to get SSN for tax purposes
-      const { data: fullPersonnel } = await supabase
-        .from("personnel")
-        .select("ssn_full")
-        .eq("id", personnel.id)
-        .single();
+      // Decrypted server-side for admins only (logged); other roles create the vendor without a tax ID.
+      const fullPersonnel = await fetchPersonnelTaxIdentity(personnel.id, "convert_to_vendor")
+        .then((t) => ({ ssn_full: t.ssn }))
+        .catch(() => null);
 
       // Create vendor record with tax fields
       const { data: vendor, error: vendorError } = await supabase

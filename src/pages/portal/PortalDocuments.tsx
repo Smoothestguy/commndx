@@ -17,6 +17,8 @@ import { ICAFormPreview } from "@/components/personnel/ICAFormPreview";
 import { downloadICAForm } from "@/lib/generateICA";
 import { DirectDepositFormPreview } from "@/components/personnel/DirectDepositFormPreview";
 import { downloadDirectDepositForm } from "@/lib/generateDirectDeposit";
+import { fetchPersonnelBanking, maskAccount } from "@/lib/sensitivePersonnelData";
+import { toast } from "sonner";
 
 export default function PortalDocuments() {
   const { data: personnel, isLoading: personnelLoading } = useCurrentPersonnel();
@@ -28,6 +30,20 @@ export default function PortalDocuments() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [showICADialog, setShowICADialog] = useState(false);
   const [showDirectDepositDialog, setShowDirectDepositDialog] = useState(false);
+  // Bank numbers are encrypted at rest; the worker's own numbers are fetched only when they open or download the form.
+  const [myBanking, setMyBanking] = useState<{ routing: string | null; account: string | null } | null>(null);
+  const loadMyBanking = async () => {
+    if (myBanking || !personnel?.id) return myBanking;
+    try {
+      const b = await fetchPersonnelBanking(personnel.id);
+      const next = { routing: b?.bank_routing_number ?? null, account: b?.bank_account_number ?? null };
+      setMyBanking(next);
+      return next;
+    } catch {
+      toast.error("Could not load your bank numbers");
+      return null;
+    }
+  };
 
   const handleDownload = async (documentId: string, filePath: string, fileName: string) => {
     setDownloadingId(documentId);
@@ -110,8 +126,8 @@ export default function PortalDocuments() {
     phone: personnel.phone,
     bankName: personnel.bank_name,
     accountType: personnel.bank_account_type,
-    routingNumber: personnel.bank_routing_number,
-    accountNumber: personnel.bank_account_number,
+    routingNumber: myBanking?.routing ?? null,
+    accountNumber: myBanking?.account ?? (personnel.bank_account_last4 ? maskAccount(personnel.bank_account_last4) : null),
     signature: personnel.direct_deposit_signature,
     signedAt: personnel.direct_deposit_signed_at,
   } : null;
@@ -199,7 +215,7 @@ export default function PortalDocuments() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => setShowDirectDepositDialog(true)}
+                          onClick={async () => { await loadMyBanking(); setShowDirectDepositDialog(true); }}
                         >
                           <Eye className="h-4 w-4 mr-2" />
                           View
@@ -207,7 +223,10 @@ export default function PortalDocuments() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => downloadDirectDepositForm(directDepositFormData)}
+                          onClick={async () => {
+                            const b = await loadMyBanking();
+                            downloadDirectDepositForm(b ? { ...directDepositFormData, routingNumber: b.routing, accountNumber: b.account } : directDepositFormData);
+                          }}
                         >
                           <Download className="h-4 w-4 mr-2" />
                           Download PDF

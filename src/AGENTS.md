@@ -20,3 +20,4 @@
 - Applicant inserts pass `trg_zz_applicant_phone_guard` (last-10 phone); only the shared-phone review path bypasses it. Why: one dedupe rule.
 - Personnel list hooks use PERSONNEL_LIST_COLUMNS (no base64 signatures). Why: detoasting made 234 rows take ~1s.
 - Tab strip is opt-in (after Open in new tab/pin); menus may show a cached last-known role for display only, never access.
+- Personnel/registration SSN, ITIN and bank numbers live only in `*_encrypted` columns; plaintext columns stay NULL via DB trigger `trg_encrypt_sensitive`. Never select them in the browser: read through `src/lib/sensitivePersonnelData.ts` (logged, role-checked RPCs) and show last-four masks by default. Why: full values must never ship in list/detail payloads.

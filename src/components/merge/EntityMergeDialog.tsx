@@ -35,7 +35,7 @@ const MERGE_FIELDS: Record<EntityType, string[]> = {
   personnel: ["first_name", "last_name", "email", "phone", "address", "city", "state", "zip", "ssn_last_four", "date_of_birth", "citizenship_status", "immigration_status"],
 };
 
-const SENSITIVE_FIELDS = ["tax_id", "ssn_last_four", "ssn_full"];
+const SENSITIVE_FIELDS = ["tax_id", "ssn_last_four"];
 
 const FIELD_LABELS: Record<string, string> = {
   name: "Name",

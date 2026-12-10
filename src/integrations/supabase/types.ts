@@ -6735,6 +6735,7 @@ export type Database = {
           immigration_status: string | null
           is_geocodable: boolean | null
           itin: string | null
+          itin_encrypted: string | null
           last_name: string
           linked_vendor_id: string | null
           merge_reason: string | null
@@ -6759,6 +6760,7 @@ export type Database = {
           rating: number | null
           sms_consent_at: string | null
           sms_consent_version: string | null
+          ssn_encrypted: string | null
           ssn_full: string | null
           ssn_last_four: string | null
           state: string | null
@@ -6829,6 +6831,7 @@ export type Database = {
           immigration_status?: string | null
           is_geocodable?: boolean | null
           itin?: string | null
+          itin_encrypted?: string | null
           last_name: string
           linked_vendor_id?: string | null
           merge_reason?: string | null
@@ -6853,6 +6856,7 @@ export type Database = {
           rating?: number | null
           sms_consent_at?: string | null
           sms_consent_version?: string | null
+          ssn_encrypted?: string | null
           ssn_full?: string | null
           ssn_last_four?: string | null
           state?: string | null
@@ -6922,6 +6926,7 @@ export type Database = {
           immigration_status?: string | null
           is_geocodable?: boolean | null
           itin?: string | null
+          itin_encrypted?: string | null
           last_name?: string
           linked_vendor_id?: string | null
           merge_reason?: string | null
@@ -6946,6 +6951,7 @@ export type Database = {
           rating?: number | null
           sms_consent_at?: string | null
           sms_consent_version?: string | null
+          ssn_encrypted?: string | null
           ssn_full?: string | null
           ssn_last_four?: string | null
           state?: string | null
@@ -8145,6 +8151,7 @@ export type Database = {
           reversed_by: string | null
           reviewed_at: string | null
           reviewed_by: string | null
+          ssn_encrypted: string | null
           ssn_full: string | null
           ssn_last_four: string | null
           state: string | null
@@ -8183,6 +8190,7 @@ export type Database = {
           reversed_by?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
+          ssn_encrypted?: string | null
           ssn_full?: string | null
           ssn_last_four?: string | null
           state?: string | null
@@ -8220,6 +8228,7 @@ export type Database = {
           reversed_by?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
+          ssn_encrypted?: string | null
           ssn_full?: string | null
           ssn_last_four?: string | null
           state?: string | null
@@ -11401,6 +11410,40 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      sensitive_data_access_log: {
+        Row: {
+          access_basis: string
+          accessed_at: string
+          accessed_by: string | null
+          data_type: string
+          id: string
+          personnel_id: string | null
+          purpose: string | null
+          registration_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          access_basis: string
+          accessed_at?: string
+          accessed_by?: string | null
+          data_type: string
+          id?: string
+          personnel_id?: string | null
+          purpose?: string | null
+          registration_id?: string | null
+        }
+        Update: {
+          access_basis?: string
+          accessed_at?: string
+          accessed_by?: string | null
+          data_type?: string
+          id?: string
+          personnel_id?: string | null
+          purpose?: string | null
+          registration_id?: string | null
+        }
+        Relationships: []
       }
       session_activity_log: {
         Row: {
@@ -14854,6 +14897,14 @@ export type Database = {
         Returns: Json
       }
       get_personnel_id_for_user: { Args: { _user_id: string }; Returns: string }
+      get_personnel_tax_identity: {
+        Args: { p_personnel_id: string; p_purpose?: string }
+        Returns: {
+          itin: string
+          ssn: string
+          ssn_last_four: string
+        }[]
+      }
       get_photo_request_info: {
         Args: { _token: string }
         Returns: {
@@ -14872,6 +14923,10 @@ export type Database = {
         }[]
       }
       get_quick_apply_invite: { Args: { _token: string }; Returns: Json }
+      get_registration_ssn: {
+        Args: { p_registration_id: string }
+        Returns: string
+      }
       get_site_checkin_info: { Args: { p_token: string }; Returns: Json }
       get_vendor_id_for_user: { Args: { _user_id: string }; Returns: string }
       get_vendor_onboarding_info: { Args: { p_token: string }; Returns: Json }

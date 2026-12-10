@@ -11,6 +11,8 @@ import {
 import { Building2, CreditCard, Check, X, Eye, EyeOff, FileText } from "lucide-react";
 import { format } from "date-fns";
 import { DirectDepositFormPreview } from "./DirectDepositFormPreview";
+import { fetchPersonnelBanking, maskAccount } from "@/lib/sensitivePersonnelData";
+import { toast } from "sonner";
 
 interface DirectDepositViewProps {
   name?: string;
@@ -26,6 +28,11 @@ interface DirectDepositViewProps {
   accountNumber?: string | null;
   signature?: string | null;
   signedAt?: string | null;
+  /** Personnel mode: numbers are encrypted at rest and fetched on demand (each read is logged server-side). */
+  personnelId?: string;
+  accountLast4?: string | null;
+  /** Admin/accounting only. */
+  canReveal?: boolean;
 }
 
 export function DirectDepositView({
@@ -38,15 +45,47 @@ export function DirectDepositView({
   email,
   bankName,
   accountType,
-  routingNumber,
-  accountNumber,
+  routingNumber: routingProp,
+  accountNumber: accountProp,
   signature,
   signedAt,
+  personnelId,
+  accountLast4,
+  canReveal = false,
 }: DirectDepositViewProps) {
   const [showNumbers, setShowNumbers] = useState(false);
   const [showFullForm, setShowFullForm] = useState(false);
-  const hasDirectDeposit = bankName || routingNumber || accountNumber;
+  const [fetched, setFetched] = useState<{ routing: string | null; account: string | null } | null>(null);
+  const [loadingNumbers, setLoadingNumbers] = useState(false);
+  const secured = !!personnelId;
+  const routingNumber = secured ? fetched?.routing : routingProp;
+  const accountNumber = secured ? fetched?.account : accountProp;
+  const hasDirectDeposit = bankName || routingProp || accountProp || accountLast4;
   const isSigned = !!signature && !!signedAt;
+  const showToggle = secured ? canReveal : !!routingProp || !!accountProp;
+
+  const loadNumbers = async () => {
+    if (!secured || !canReveal || fetched) return true;
+    setLoadingNumbers(true);
+    try {
+      const b = await fetchPersonnelBanking(personnelId!);
+      setFetched({ routing: b?.bank_routing_number ?? null, account: b?.bank_account_number ?? null });
+      return true;
+    } catch {
+      toast.error("Could not load the bank numbers");
+      return false;
+    } finally {
+      setLoadingNumbers(false);
+    }
+  };
+  const toggleNumbers = async () => {
+    if (!showNumbers && !(await loadNumbers())) return;
+    setShowNumbers(!showNumbers);
+  };
+  const openFullForm = async () => {
+    await loadNumbers();
+    setShowFullForm(true);
+  };
 
   const maskNumber = (num: string | null | undefined) => {
     if (!num) return null;
@@ -54,7 +93,11 @@ export function DirectDepositView({
     return "****" + num.slice(-4);
   };
 
-  const displayNumber = (num: string | null | undefined) => {
+  const displayNumber = (num: string | null | undefined, kind: "routing" | "account" = "routing") => {
+    if (secured && !(showNumbers && num)) {
+      if (!accountLast4) return "Not provided";
+      return kind === "account" ? maskAccount(accountLast4) : "•••••••••";
+    }
     if (!num) return "Not provided";
     return showNumbers ? num : maskNumber(num);
   };
@@ -83,13 +126,15 @@ export function DirectDepositView({
                 <label className="text-sm font-medium text-muted-foreground">Routing Number</label>
                 <div className="flex items-center gap-2">
                   <CreditCard className="h-4 w-4 text-muted-foreground" />
-                  <p className="font-mono">{displayNumber(routingNumber)}</p>
-                  {routingNumber && (
+                  <p className="font-mono">{displayNumber(routingNumber, "routing")}</p>
+                  {showToggle && (
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-6 w-6"
-                      onClick={() => setShowNumbers(!showNumbers)}
+                      aria-label={showNumbers ? "Hide bank numbers" : "Reveal bank numbers"}
+                      disabled={loadingNumbers}
+                      onClick={toggleNumbers}
                     >
                       {showNumbers ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </Button>
@@ -100,8 +145,8 @@ export function DirectDepositView({
                 <label className="text-sm font-medium text-muted-foreground">Account Number</label>
                 <div className="flex items-center gap-2">
                   <CreditCard className="h-4 w-4 text-muted-foreground" />
-                  <p className="font-mono">{displayNumber(accountNumber)}</p>
-                  {accountNumber && !routingNumber && (
+                  <p className="font-mono">{displayNumber(accountNumber, "account")}</p>
+                  {!secured && accountNumber && !routingNumber && (
                     <Button
                       variant="ghost"
                       size="icon"
@@ -125,7 +170,7 @@ export function DirectDepositView({
                         <Check className="h-3 w-3" />
                         Authorization Signed
                       </Badge>
-                      <Button variant="outline" size="sm" onClick={() => setShowFullForm(true)}>
+                      <Button variant="outline" size="sm" onClick={openFullForm} disabled={loadingNumbers}>
                         <FileText className="h-4 w-4 mr-2" />
                         View Full Form
                       </Button>
@@ -187,7 +232,7 @@ export function DirectDepositView({
               bankName,
               accountType,
               routingNumber,
-              accountNumber,
+              accountNumber: accountNumber || (secured && accountLast4 ? maskAccount(accountLast4) : accountNumber),
               signature,
               signedAt,
             }}
