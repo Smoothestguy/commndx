@@ -595,7 +595,9 @@ export type Database = {
       applicants: {
         Row: {
           address: string | null
+          availability_asked_at: string | null
           availability_status: string
+          availability_updated_at: string | null
           available_from: string | null
           background_consent_at: string | null
           background_consent_version: string | null
@@ -639,7 +641,9 @@ export type Database = {
         ComputedFields: never
         Insert: {
           address?: string | null
+          availability_asked_at?: string | null
           availability_status?: string
+          availability_updated_at?: string | null
           available_from?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
@@ -682,7 +686,9 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          availability_asked_at?: string | null
           availability_status?: string
+          availability_updated_at?: string | null
           available_from?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
@@ -9945,6 +9951,7 @@ export type Database = {
           closed_at: string | null
           closed_by: string | null
           closeout_summary: Json | null
+          completed_at: string | null
           created_at: string
           customer_field_supervisor_email: string | null
           customer_field_supervisor_name: string | null
@@ -10004,6 +10011,7 @@ export type Database = {
           closed_at?: string | null
           closed_by?: string | null
           closeout_summary?: Json | null
+          completed_at?: string | null
           created_at?: string
           customer_field_supervisor_email?: string | null
           customer_field_supervisor_name?: string | null
@@ -10062,6 +10070,7 @@ export type Database = {
           closed_at?: string | null
           closed_by?: string | null
           closeout_summary?: Json | null
+          completed_at?: string | null
           created_at?: string
           customer_field_supervisor_email?: string | null
           customer_field_supervisor_name?: string | null
@@ -14147,6 +14156,25 @@ export type Database = {
           },
         ]
       }
+      zip_centroids: {
+        Row: {
+          lat: number
+          lng: number
+          zip: string
+        }
+        ComputedFields: never
+        Insert: {
+          lat: number
+          lng: number
+          zip: string
+        }
+        Update: {
+          lat?: number
+          lng?: number
+          zip?: string
+        }
+        Relationships: []
+      }
       zip_codes: {
         Row: {
           city: string
@@ -14368,6 +14396,32 @@ export type Database = {
             }
             Returns: Json
           }
+      _recall_candidates_core: {
+        Args: { p_task_order_id: string }
+        Returns: {
+          already_applied: boolean
+          applicant_id: string
+          availability_status: string
+          availability_updated_at: string
+          available_from: string
+          can_text: boolean
+          cant_text_reason: string
+          first_name: string
+          full_name: string
+          invited_at: string
+          last_project_name: string
+          last_worked_on: string
+          match_reason: string
+          miles: number
+          on_bench: boolean
+          personnel_id: string
+          phone: string
+          position_id: string
+          position_label: string
+          rank: number
+          rating: number
+        }[]
+      }
       _refresh_punch_attendance: {
         Args: { p_stay: string }
         Returns: undefined
@@ -14443,6 +14497,16 @@ export type Database = {
           p_person?: string
         }
         Returns: string
+      }
+      availability_checkin_recipients: {
+        Args: { p_applicant_ids?: string[] }
+        Returns: {
+          applicant_id: string
+          eligible: boolean
+          first_name: string
+          phone: string
+          reason: string
+        }[]
       }
       check_contact_proof: {
         Args: {
@@ -14640,6 +14704,10 @@ export type Database = {
       create_personnel_vendor: {
         Args: { p_personnel_id: string }
         Returns: string
+      }
+      crew_rating_reminders: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       customer_ops_attendance: {
         Args: { _from: string; _location: string; _to: string }
@@ -15219,6 +15287,30 @@ export type Database = {
         Args: { p_confirmation: string; p_export_id: string }
         Returns: number
       }
+      recall_candidates: {
+        Args: { p_task_order_id: string }
+        Returns: {
+          already_applied: boolean
+          applicant_id: string
+          availability_status: string
+          availability_updated_at: string
+          available_from: string
+          can_text: boolean
+          cant_text_reason: string
+          full_name: string
+          invited_at: string
+          last_project_name: string
+          last_worked_on: string
+          match_reason: string
+          miles: number
+          on_bench: boolean
+          personnel_id: string
+          position_id: string
+          position_label: string
+          rank: number
+          rating: number
+        }[]
+      }
       record_applicant_intake: {
         Args: {
           _application_id: string
@@ -15237,6 +15329,10 @@ export type Database = {
       record_applicant_intake_secure: {
         Args: { p_application: string; p_intake: Json; p_receipt: string }
         Returns: boolean
+      }
+      record_availability_reply: {
+        Args: { p_choice: number; p_phone: string }
+        Returns: number
       }
       record_onboarding_contact_verification: {
         Args: {
@@ -15437,6 +15533,10 @@ export type Database = {
       }
       validate_onboarding_token: { Args: { p_token: string }; Returns: Json }
       verify_cron_secret: { Args: { p_token: string }; Returns: boolean }
+      zip_from_text: {
+        Args: { p_address: string; p_zip: string }
+        Returns: string
+      }
     }
     Enums: {
       activity_priority: "low" | "medium" | "high" | "urgent"

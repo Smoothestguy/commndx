@@ -173,6 +173,7 @@ export function WorkforceApplicantDrawer({ applicant, categories, open, onOpenCh
               <SelectContent>
                 <SelectItem value="unknown">Unknown</SelectItem>
                 <SelectItem value="available">Available</SelectItem>
+                <SelectItem value="available_soon">Available soon</SelectItem>
                 <SelectItem value="on_assignment">On assignment</SelectItem>
                 <SelectItem value="unavailable">Unavailable</SelectItem>
               </SelectContent>

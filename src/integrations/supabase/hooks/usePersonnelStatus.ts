@@ -1,4 +1,5 @@
 import { useProjectAgencies } from '@/hooks/useProjectAgencies';
+import { requestRateCrew } from "@/lib/rateCrewPrompt";
 import { personnelAmount } from '@/lib/personnelBilling';
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -111,7 +112,11 @@ export function useSetStatus() {
   return useMutation({
     mutationFn: async (input: { personnelIds: string[]; status: LifecycleStatus; project_id?: string | null; note?: string | null }) =>
       insertStatusRows(input.personnelIds.map((pid) => ({ personnel_id: pid, status: input.status, project_id: input.project_id, note: input.note }))),
-    onSuccess: (_r, v) => { inv(); toast.success(v.personnelIds.length > 1 ? `${v.personnelIds.length} people updated` : "Status updated"); },
+    onSuccess: (_r, v) => {
+      inv(); toast.success(v.personnelIds.length > 1 ? `${v.personnelIds.length} people updated` : "Status updated");
+      // Demobilizing someone from a project offers the crew rating for just those people.
+      if (v.status === "demobilized" && v.project_id) requestRateCrew({ projectId: v.project_id, personnelIds: v.personnelIds, auto: true });
+    },
     onError: (e: any) => toast.error(e?.message ?? "Failed to set status"),
   });
 }

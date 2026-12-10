@@ -30,6 +30,7 @@ import {
 } from "@/integrations/supabase/hooks/usePersonnelProjectAssignments";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { requestRateCrew } from "@/lib/rateCrewPrompt";
 
 interface ActiveAsset {
   assignmentId: string;
@@ -287,6 +288,7 @@ export function UnassignPersonnelDialog({
       toast.success(`${personnelName} has been unassigned`);
       onOpenChange(false);
       onComplete?.();
+      requestRateCrew({ projectId, personnelIds: [personnelId], auto: true });
     } catch (error) {
       console.error("Failed to unassign personnel:", error);
       toast.error("Failed to unassign personnel");

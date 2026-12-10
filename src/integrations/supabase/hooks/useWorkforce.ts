@@ -43,6 +43,7 @@ export type WorkforceApplicant = {
   sms_opted_out: boolean;
   availability_status: string;
   available_from: string | null;
+  availability_updated_at: string | null;
   home_lat: number | null;
   home_lng: number | null;
   has_sms_consent: boolean;
@@ -85,7 +86,7 @@ export const useWorkforcePool = () =>
           supabase
             .from("applicants")
             .select(
-              "id, first_name, last_name, email, phone, photo_url, city, state, home_zip, starred_at, role_tags, staff_notes, status, created_at, capabilities_classified_at, do_not_rehire, do_not_rehire_reason, sms_opted_out, availability_status, available_from, home_lat, home_lng"
+              "id, first_name, last_name, email, phone, photo_url, city, state, home_zip, starred_at, role_tags, staff_notes, status, created_at, capabilities_classified_at, do_not_rehire, do_not_rehire_reason, sms_opted_out, availability_status, available_from, availability_updated_at, home_lat, home_lng"
             )
             .neq("status", "archived")
             .order("created_at", { ascending: false })
@@ -426,6 +427,36 @@ export const useSaveRating = () => {
       toast.success("Rating saved");
     },
     onError: (e: Error) => toast.error(`Failed to save rating: ${e.message}`),
+  });
+};
+
+/** One-screen crew rating: saves every starred person, then one toast. Rollup, bench and do-not-rehire run in the database. */
+export const useSaveCrewRatings = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: {
+      project_id: string;
+      ratings: { personnel_id: string; assignment_id: string | null; overall: number; would_rehire: boolean; notes: string | null }[];
+    }) => {
+      const { data: userRes } = await supabase.auth.getUser();
+      let saved = 0;
+      const failed: string[] = [];
+      for (const r of payload.ratings) {
+        const { error } = await supabase.from("personnel_assignment_ratings").insert({
+          ...r, project_id: payload.project_id, rated_by: userRes.user?.id ?? null,
+        });
+        if (error) { failed.push(error.message); continue; }
+        saved++;
+        if (r.overall >= 3) await verifyCapabilitiesForProject(r.personnel_id, payload.project_id, r.overall).catch(() => undefined);
+      }
+      if (!saved && failed.length) throw new Error(failed[0]);
+      return { saved, failed: failed.length };
+    },
+    onSuccess: (res) => {
+      for (const k of ["workforce-pool", "workforce-history", "personnel-ratings", "project-assignment-ratings", "personnel", "recall-candidates"]) qc.invalidateQueries({ queryKey: [k] });
+      toast.success(`${res.saved} rating${res.saved === 1 ? "" : "s"} saved${res.failed ? `, ${res.failed} failed` : ""}`);
+    },
+    onError: (e: Error) => toast.error(`Failed to save ratings: ${e.message}`),
   });
 };
 

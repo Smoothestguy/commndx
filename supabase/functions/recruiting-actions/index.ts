@@ -2,6 +2,8 @@
 //  - text_applicant: one text to one applicant about their application.
 //  - cleanup_preview / cleanup_execute: close out a CLOSED posting's pending applications older
 //    than 14 days, optionally texting the ones who consented and have not opted out.
+//  - availability_preview / availability_send: "are you available?" check-in to applicants with a phone,
+//    text consent, no opt-out, not do-not-rehire and not asked in the last 14 days.
 // Every send is logged to applicant_messages; the database fills applications.contacted_at from that log.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { z } from "https://esm.sh/zod@3.23.8";
@@ -12,6 +14,8 @@ const json = (body: unknown, status = 200) =>
 
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("text_applicant"), application_id: z.string().uuid(), message: z.string().trim().min(1).max(1000) }),
+  z.object({ action: z.literal("availability_preview"), applicant_ids: z.array(z.string().uuid()).max(5000).nullable().optional() }),
+  z.object({ action: z.literal("availability_send"), applicant_ids: z.array(z.string().uuid()).min(1).max(50), message: z.string().trim().min(1).max(600) }),
   z.object({ action: z.literal("cleanup_preview"), posting_id: z.string().uuid() }),
   z.object({
     action: z.literal("cleanup_execute"),
@@ -88,6 +92,60 @@ Deno.serve(async (req) => {
       });
       if (logErr) console.error("[recruiting-actions] log failed", logErr.message);
       return r.ok ? json({ sent: true }) : json({ sent: false, error: r.error }, 502);
+    }
+
+    // ---- availability check-in: who can get the text (no send) ----
+    if (body.action === "availability_preview") {
+      const ids = body.applicant_ids?.length ? body.applicant_ids : null;
+      // Paged: the API returns at most 1,000 rows per call and the pool is larger than that.
+      // deno-lint-ignore no-explicit-any
+      const rows: any[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await service.rpc("availability_checkin_recipients", { p_applicant_ids: ids })
+          .order("applicant_id").range(offset, offset + 999);
+        if (error) return json({ error: error.message }, 500);
+        rows.push(...(data ?? []));
+        if ((data ?? []).length < 1000) break;
+      }
+      const skipped: Record<string, number> = {};
+      const eligible: string[] = [];
+      // deno-lint-ignore no-explicit-any
+      for (const r of rows) {
+        if (r.eligible) eligible.push(r.applicant_id);
+        else skipped[r.reason ?? "not eligible"] = (skipped[r.reason ?? "not eligible"] ?? 0) + 1;
+      }
+      return json({ eligible: eligible.length, eligible_ids: eligible, skipped });
+    }
+
+    // ---- availability check-in: send one staff-confirmed batch; eligibility is re-checked here ----
+    if (body.action === "availability_send") {
+      const { data: rows, error } = await service.rpc("availability_checkin_recipients", { p_applicant_ids: body.applicant_ids });
+      if (error) return json({ error: error.message }, 500);
+      let sent = 0, failed = 0, skipped = body.applicant_ids.length - (rows ?? []).length;
+      // deno-lint-ignore no-explicit-any
+      for (const row of (rows ?? []) as any[]) {
+        const phone = toE164(row.phone);
+        if (!row.eligible || !phone) { skipped++; continue; }
+        const text = fillTags(body.message, { first_name: row.first_name ?? "" });
+        const r = await sendSms(phone, text);
+        if (r.ok) {
+          sent++;
+          const { error: askErr } = await service.from("applicants").update({ availability_asked_at: new Date().toISOString() }).eq("id", row.applicant_id);
+          if (askErr) console.error("[recruiting-actions] availability stamp failed", askErr.message);
+        } else failed++;
+        if (r.code === 21610) await service.from("applicants").update({ sms_opted_out: true }).eq("id", row.applicant_id);
+        const { error: logErr } = await service.from("applicant_messages").insert({
+          applicant_id: row.applicant_id, channel: "sms", body: text,
+          status: r.ok ? "sent" : "failed", error: r.error, twilio_sid: r.sid, created_by: user.id,
+        });
+        if (logErr) console.error("[recruiting-actions] log failed", logErr.message);
+        await new Promise((res) => setTimeout(res, 150));
+      }
+      await service.from("audit_logs").insert({
+        user_id: user.id, user_email: user.email ?? "", action_type: "availability_checkin_sent", resource_type: "applicant",
+        success: true, metadata: { requested: body.applicant_ids.length, sent, failed, skipped },
+      });
+      return json({ sent, failed, skipped });
     }
 
     // ---- stale cleanup ----

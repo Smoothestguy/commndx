@@ -1,5 +1,6 @@
 import { useUpdateProject, type Project } from "@/integrations/supabase/hooks/useProjects";
 import { format } from "date-fns";
+import { requestRateCrew } from "@/lib/rateCrewPrompt";
 
 export type LifecycleAction = "complete" | "cancel" | "hold" | "reactivate";
 
@@ -9,7 +10,8 @@ export function useProjectLifecycle() {
   const markCompleted = (project: Pick<Project, "id" | "end_date">) => {
     const patch: any = { id: project.id, status: "completed", stage: "complete" };
     if (!project.end_date) patch.end_date = format(new Date(), "yyyy-MM-dd");
-    return updateProject.mutateAsync(patch);
+    // Completing a project offers the one-screen crew rating (skippable; silent when nobody is left to rate).
+    return updateProject.mutateAsync(patch).then((r) => { requestRateCrew({ projectId: project.id, auto: true }); return r; });
   };
 
   const cancelProject = (project: Pick<Project, "id">) =>

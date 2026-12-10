@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { RecallPanel } from "@/components/staffing/RecallPanel";
 import { ProjectTypeSelect } from './ProjectTypeSelect';
 import {
   Dialog,
@@ -524,7 +525,7 @@ export function ProjectCreateWizard({ open, onOpenChange, onProjectCreated }: Pr
                   </Button>
                 </div>
               </div>
-
+              {createdTaskOrderId && <RecallPanel taskOrderId={createdTaskOrderId} defaultOpen />}
             </div>
           ) : failedStage ? (
             <div className="space-y-4 py-4">

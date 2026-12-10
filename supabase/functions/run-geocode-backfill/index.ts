@@ -83,7 +83,7 @@ serve(async (req) => {
     const { data: personnelWithoutCoords, error: personnelError } = await supabase
       .from('personnel')
       .select('id, address, city, state, zip')
-      .or('home_lat.is.null,home_lng.is.null')
+      .or('home_lat.is.null,home_lng.is.null,and(geocode_source.eq.zip_centroid,address.not.is.null)') // ZIP-center placements with a street address are upgraded to a precise point
       .neq('is_geocodable', false);
 
     if (personnelError) {
@@ -152,7 +152,7 @@ serve(async (req) => {
     const { data: applicantsWithoutCoords, error: applicantsError } = await supabase
       .from('applicants')
       .select('id, address, city, state, home_zip')
-      .or('home_lat.is.null,home_lng.is.null')
+      .or('home_lat.is.null,home_lng.is.null,and(geocode_source.eq.zip_centroid,address.not.is.null)') // ZIP-center placements with a street address are upgraded to a precise point
       .neq('is_geocodable', false);
 
     if (applicantsError) {

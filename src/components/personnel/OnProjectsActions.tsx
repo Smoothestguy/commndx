@@ -12,6 +12,7 @@ import { useCustomers } from '@/integrations/supabase/hooks/useCustomers';
 import { useDeletePersonnel, useUpdatePersonnel } from '@/integrations/supabase/hooks/usePersonnel';
 import { useSetStatus } from '@/integrations/supabase/hooks/usePersonnelStatus';
 import { useUnassignPersonnel } from '@/integrations/supabase/hooks/useLocationStaffing';
+import { requestRateCrew } from '@/lib/rateCrewPrompt';
 import { UNASSIGNMENT_REASONS, useUnassignPersonnelFromProject, type UnassignmentReason } from '@/integrations/supabase/hooks/usePersonnelProjectAssignments';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { ON_PROJECTS_KEY } from '@/hooks/usePersonnelActiveAssignments';
@@ -66,7 +67,10 @@ export function OnProjectsActions({ person, projects }: { person: Person; projec
     // Sequential writes: an error stops the run and the view refreshes to show what is left.
     for (const p of projects) {
       for (const l of p.locations) await unassignSite.mutateAsync({ id: l.assignment_id, location_id: l.id });
-      if (p.assignment_id) await unassignProject.mutateAsync({ assignmentId: p.assignment_id, reason, notes: 'Unassigned from Personnel · On Projects' });
+      if (p.assignment_id) {
+        await unassignProject.mutateAsync({ assignmentId: p.assignment_id, reason, notes: 'Unassigned from Personnel · On Projects' });
+        requestRateCrew({ projectId: p.project_id, personnelIds: [person.id], auto: true });
+      }
     }
     await logAction({ actionType: 'update', resourceType: 'personnel', resourceId: person.id, resourceNumber: name,
       metadata: { action: 'unassigned_from_projects', reason, projects: projects.map(p => ({ project_id: p.project_id, location_ids: p.locations.map(l => l.id) })) } as any });

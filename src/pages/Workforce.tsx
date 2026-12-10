@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  Search, Sparkles, Download, Loader2, Users, Send, MessageSquare, Tag, X, BadgeCheck,
+  Search, Sparkles, Download, Loader2, Users, Send, MessageSquare, Tag, X, BadgeCheck, CalendarCheck,
 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -44,6 +44,10 @@ import { TextSelectedDialog } from "@/components/workforce/TextSelectedDialog";
 import { RatingStars } from "@/components/workforce/RatingDialog";
 import { PhotoLightbox, type LightboxPhoto } from "@/components/shared/PhotoLightbox";
 import { calculateDistanceMiles } from "@/utils/geoDistance";
+import { AvailabilityBadge } from "@/components/workforce/AvailabilityBadge";
+import { AskAvailabilityDialog } from "@/components/workforce/AskAvailabilityDialog";
+import { AVAILABILITY_CHIPS, availabilityKey, type AvailabilityKey } from "@/lib/availability";
+import { useUserRole } from "@/hooks/useUserRole";
 
 const PAGE_SIZE = 50;
 const UNCLASSIFIED = "__unclassified__";
@@ -75,7 +79,10 @@ export default function Workforce() {
   // Phase 2 filters
   const [workedWithFrg, setWorkedWithFrg] = useState(false);
   const [ratedHigh, setRatedHigh] = useState(false);
-  const [availableOnly, setAvailableOnly] = useState(false);
+  const [availability, setAvailability] = useState<AvailabilityKey | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const { isAdmin, isManager } = useUserRole();
+  const canText = isAdmin || isManager;
   const [consentOnly, setConsentOnly] = useState(false);
   const [showDnr, setShowDnr] = useState(false);
   const [radius, setRadius] = useState<number>(150);
@@ -161,7 +168,7 @@ export default function Workforce() {
     if (!showDnr) rows = rows.filter((a) => !a.do_not_rehire);
     if (workedWithFrg) rows = rows.filter((a) => (history?.links.get(a.id)?.projects_worked ?? 0) > 0);
     if (ratedHigh) rows = rows.filter((a) => (history?.links.get(a.id)?.rating ?? 0) >= 4);
-    if (availableOnly) rows = rows.filter((a) => a.availability_status === "available");
+    if (availability) rows = rows.filter((a) => availabilityKey(a.availability_status) === availability);
     if (consentOnly) rows = rows.filter((a) => a.has_sms_consent);
     if (stateFilter !== "all") rows = rows.filter((a) => (a.state ?? "") === stateFilter);
 
@@ -214,9 +221,20 @@ export default function Workforce() {
     return sortStarredBlocks(sorted, (a) => a, () => 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availableOnly,
+    pool, selected, matchAll, search, sort, showDnr, workedWithFrg, ratedHigh, availability,
     consentOnly, stateFilter, postingParam, useRadius, radius, postingCoords, history,
   ]);
+
+  const filteredIds = useMemo(() => filtered.map((a) => a.id), [filtered]);
+  const availabilityCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const a of pool) {
+      if (!showDnr && a.do_not_rehire) continue;
+      const k = availabilityKey(a.availability_status);
+      counts[k] = (counts[k] ?? 0) + 1;
+    }
+    return counts;
+  }, [pool, showDnr]);
 
   const alreadyAppliedCount = useMemo(
     () => (postingParam ? pool.filter((a) => a.applied_posting_ids.includes(postingParam)).length : 0),
@@ -252,7 +270,7 @@ export default function Workforce() {
   const pageAllChecked = pageRows.length > 0 && pageRows.every((r) => checked.has(r.id));
 
   const toRows = (rows: WorkforceApplicant[]) => [
-    ["Name", "Phone", "Email", "City", "State", "Status", "Rating", "Projects", "Categories", "Last Application"],
+    ["Name", "Phone", "Email", "City", "State", "Status", "Availability", "Rating", "Projects", "Categories", "Last Application"],
     ...rows.map((a) => [
       `${a.first_name} ${a.last_name}`,
       a.phone ?? "",
@@ -260,6 +278,7 @@ export default function Workforce() {
       a.city ?? "",
       a.state ?? "",
       a.status,
+      a.availability_status ?? "unknown",
       history?.links.get(a.id)?.rating?.toFixed(1) ?? "",
       String(history?.links.get(a.id)?.projects_worked ?? 0),
       a.tags.map((t) => catById.get(t.category_id)?.name ?? "").filter(Boolean).join(" | "),
@@ -313,6 +332,12 @@ export default function Workforce() {
             )}
             <span className="ml-2">Classify unclassified ({unclassifiedCount})</span>
           </Button>
+          {canText && (
+            <Button variant="outline" size="sm" onClick={() => setAskOpen(true)}>
+              <CalendarCheck className="h-4 w-4" />
+              <span className="ml-2">Ask availability</span>
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => downloadCsv(filtered, "workforce")}>
             <Download className="h-4 w-4" />
             <span className="ml-2">Export CSV</span>
@@ -366,7 +391,6 @@ export default function Workforce() {
               {[
                 ["Worked with FRG", workedWithFrg, setWorkedWithFrg],
                 ["Rated 4+", ratedHigh, setRatedHigh],
-                ["Available", availableOnly, setAvailableOnly],
                 ["Has SMS consent", consentOnly, setConsentOnly],
                 ["Show do-not-rehire", showDnr, setShowDnr],
               ].map(([label, value, setter]: any) => (
@@ -483,6 +507,23 @@ export default function Workforce() {
               </Select>
             </div>
 
+            <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Availability">
+              {AVAILABILITY_CHIPS.map((c) => {
+                const on = availability === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => { setAvailability(on ? null : c.key); setPage(1); }}
+                    className={`rounded-full border px-3 py-1 text-xs transition-colors ${on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+                  >
+                    {c.label} <span className={on ? "opacity-80" : "text-muted-foreground"}>{availabilityCounts[c.key] ?? 0}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             {poolLoading || catLoading ? (
               <div className="flex justify-center py-12">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -517,6 +558,7 @@ export default function Workforce() {
                         <TableHead>Location</TableHead>
                         <TableHead>FRG history</TableHead>
                         <TableHead>Rating</TableHead>
+                        <TableHead>Availability</TableHead>
                         <TableHead>Categories</TableHead>
                         <TableHead>Last application</TableHead>
                         <TableHead>Status</TableHead>
@@ -607,6 +649,9 @@ export default function Workforce() {
                             </TableCell>
                             <TableCell>
                               <RatingStars value={link?.rating ?? null} />
+                            </TableCell>
+                            <TableCell>
+                              <AvailabilityBadge value={a} />
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-wrap gap-1">
@@ -725,6 +770,11 @@ export default function Workforce() {
           <Button size="sm" variant="outline" onClick={() => setTextOpen(true)}>
             <MessageSquare className="mr-2 h-4 w-4" /> Text selected
           </Button>
+          {canText && (
+            <Button size="sm" variant="outline" onClick={() => setAskOpen(true)}>
+              <CalendarCheck className="mr-2 h-4 w-4" /> Ask availability
+            </Button>
+          )}
           <div className="flex items-center gap-1">
             <Select value={bulkCategory} onValueChange={setBulkCategory}>
               <SelectTrigger className="h-8 w-44">
@@ -777,6 +827,12 @@ export default function Workforce() {
         onOpenChange={setInviteOpen}
         applicants={checkedApplicants}
         defaultPostingId={postingParam}
+      />
+      <AskAvailabilityDialog
+        open={askOpen}
+        onOpenChange={setAskOpen}
+        selectedIds={[...checked]}
+        filteredIds={filteredIds}
       />
       <TextSelectedDialog
         open={textOpen}

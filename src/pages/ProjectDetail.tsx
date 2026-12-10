@@ -11,6 +11,7 @@ import { format } from "date-fns";
 import { useProject, useArchiveProject, useUnarchiveProject } from "@/integrations/supabase/hooks/useProjects";
 import { useUserRole } from "@/hooks/useUserRole";
 import { ProjectCloseout } from "@/components/project-hub/ProjectCloseout";
+import { requestRateCrew } from "@/lib/rateCrewPrompt";
 import { useCustomer } from "@/integrations/supabase/hooks/useCustomers";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { formatLocalDate } from "@/lib/dateUtils";
@@ -106,6 +107,16 @@ const ProjectDetail = () => {
       } else setSearchParams(next, { replace: true });
     }
   }, [tabParam, activeTab, searchParams, setSearchParams, id, navigate]);
+
+  // "Rate crew for <project>" bell item lands here with ?rate_crew=1.
+  const rateCrewParam = searchParams.get("rate_crew");
+  useEffect(() => {
+    if (!rateCrewParam || !id || !project) return;
+    requestRateCrew({ projectId: id, projectName: project.name });
+    const next = new URLSearchParams(searchParams);
+    next.delete("rate_crew");
+    setSearchParams(next, { replace: true });
+  }, [rateCrewParam, id, project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [detailsOpen, setDetailsOpen] = useSessionState(`project:${id}:details`, false);
   const locationView = searchParams.get('view') ?? (() => { try { return localStorage.getItem(`locations-view2:${id}`) || 'list'; } catch { return 'list'; } })();

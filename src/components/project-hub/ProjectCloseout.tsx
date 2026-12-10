@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { useProjectLocations } from '@/integrations/supabase/hooks/useProjectLocations';
 import { useUserRole } from '@/hooks/useUserRole';
 import { openLocations, projectSummary } from '@/lib/closeout';
+import { requestRateCrew } from '@/lib/rateCrewPrompt';
 
 /** Project close-out: offered once every location is closed; admin-only reopen. Hours come from canonical time_entries. */
 export function ProjectCloseout({ project }: { project: { id: string; name: string; closed_at?: string | null; closeout_summary?: unknown } }) {
@@ -44,6 +45,7 @@ export function ProjectCloseout({ project }: { project: { id: string; name: stri
     setBusy(false);
     if (error) { toast.error(error.message); return; }
     toast.success(`${project.name} closed out`); setOpen(false); refresh();
+    requestRateCrew({ projectId: project.id, projectName: project.name, auto: true });
   };
   return <>
     <Button variant="outline" onClick={() => setOpen(true)}><Lock className="h-4 w-4 mr-2" />Close out project</Button>

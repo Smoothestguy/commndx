@@ -4,6 +4,7 @@ import { RouteSkeleton } from "@/components/layout/RouteSkeleton";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { HireMatchPrompt } from "@/components/staffing/HireMatchPrompt";
+import { RateCrewHost } from "@/components/workforce/RateCrewDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -233,6 +234,7 @@ const App = () => {
               <LocationTrackingProvider>
                 <AIAssistantProvider>
                   <MessageDrawerProvider>
+                  <RateCrewHost />
                   <Suspense fallback={<RouteSkeleton />}><Routes>
                     <Route path="/auth" element={<Auth />} />
                     <Route path="/auth/callback" element={<AuthCallback />} />

@@ -46,6 +46,7 @@ import { ProjectApplicantsSection } from "@/components/project-hub/ProjectApplic
 import { InviteFunnelBadge } from "@/components/workforce/InviteFunnelBadge";
 import { ProjectJoinLinks } from "./ProjectJoinLinks";
 import { PositionShortlist } from "@/components/staffing/PositionShortlist";
+import { RecallPanel } from "@/components/staffing/RecallPanel";
 import { StaleCleanupDialog } from "@/components/staffing/StaleCleanupDialog";
 import { isPending, isStale } from "@/lib/applicationScore";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -346,6 +347,9 @@ function TaskOrderCard({
               </div>
             )}
           </div>
+        )}
+        {positions.length > 0 && (isAdmin || isManager) && (
+          <RecallPanel taskOrderId={taskOrder.id} hiredByPosition={positionCounts.map} />
         )}
         {posting && positions.length > 0 && pendingCount > 0 && (
           <PositionShortlist

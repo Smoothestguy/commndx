@@ -62,6 +62,7 @@ import { toast } from "sonner";
 import { EditPayRateDialog } from "@/components/project-hub/EditPayRateDialog";
 import { ViewRateHistoryDialog } from "@/components/project-hub/ViewRateHistoryDialog";
 import { RatingDialog, RatingStars } from "@/components/workforce/RatingDialog";
+import { requestRateCrew } from "@/lib/rateCrewPrompt";
 import { useProjectAssignmentRatings } from "@/integrations/supabase/hooks/useWorkforce";
 
 // Column configuration for sorting/filtering
@@ -510,7 +511,7 @@ export function ProjectPersonnelSection({ projectId, projectName = "this project
                 </Button>
                 {canRate && (
                   <Button
-                    onClick={() => openRating(
+                    onClick={() => selectedIds.size === 0 ? requestRateCrew({ projectId, projectName }) : openRating(
                       activePersonnel
                         .filter(p => selectedIds.has(p.assignmentId))
                         .map(p => ({
@@ -521,7 +522,6 @@ export function ProjectPersonnelSection({ projectId, projectName = "this project
                     )}
                     size="sm"
                     variant="outline"
-                    disabled={selectedIds.size === 0}
                   >
                     <Star className="h-4 w-4 mr-2" />
                     {isMobile ? "Rate" : `Rate Crew${selectedIds.size ? ` (${selectedIds.size})` : ""}`}

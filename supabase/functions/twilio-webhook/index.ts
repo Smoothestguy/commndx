@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildMetadata, previewFor, storeMedia, type MediaItem } from "../_shared/smsMedia.ts";
+import { availabilityConfirmation, parseAvailabilityReply } from "../_shared/availabilityReply.ts";
 import { decideJobsReply, isJobsKeyword, LINK_TTL_HOURS, MAX_JOBS_IN_REPLY, randomToken, safeEqual, sha256Hex, twilioSignature, twiml } from "../_shared/applyShortcuts.ts";
 
 const corsHeaders = {
@@ -62,6 +63,21 @@ Deno.serve(async (req: Request) => {
         jobsReply = await buildJobsReply(req, formData, supabase, phoneDigits, body);
       } catch (e) {
         console.error("JOBS reply failed", (e as Error).message);
+      }
+    }
+    // Availability check-in answer (1/2/3): exact match only, signed Twilio requests only, and only for
+    // someone we asked in the last 14 days (the database enforces that). The message still flows through
+    // normal conversation logging below.
+    const availability = jobsReply ? null : parseAvailabilityReply(body);
+    if (availability && phoneDigits.length === 10) {
+      try {
+        if (await isSignedTwilioRequest(req, formData)) {
+          const { data: updated, error: availErr } = await supabase.rpc("record_availability_reply", { p_phone: phoneDigits, p_choice: availability.choice });
+          if (availErr) throw availErr;
+          if ((updated ?? 0) > 0) jobsReply = availabilityConfirmation(availability);
+        } else console.warn("Availability reply: unsigned request ignored");
+      } catch (e) {
+        console.error("Availability reply failed", (e as Error).message);
       }
     }
     console.log(`Looking for phone digits: ${phoneDigits}`);
@@ -318,16 +334,7 @@ Deno.serve(async (req: Request) => {
 
 // deno-lint-ignore no-explicit-any
 async function buildJobsReply(req: Request, formData: FormData, supabase: any, phone: string, body: string): Promise<string | null> {
-  const authToken = Deno.env.get("TWILIO_AUTH_TOKEN");
-  const given = req.headers.get("x-twilio-signature") || "";
-  if (!authToken || !given || phone.length !== 10) { console.warn("JOBS: unsigned or invalid request ignored"); return null; }
-  const params: Record<string, string> = {};
-  formData.forEach((v, k) => { if (typeof v === "string") params[k] = v; });
-  const u = new URL(req.url);
-  const candidates = [`${Deno.env.get("SUPABASE_URL")}/functions/v1/twilio-webhook${u.search}`, `https://${u.host}${u.pathname}${u.search}`];
-  let ok = false;
-  for (const url of candidates) if (safeEqual(await twilioSignature(authToken, url, params), given)) { ok = true; break; }
-  if (!ok) { console.warn("JOBS: Twilio signature mismatch; no reply"); return null; }
+  if (phone.length !== 10 || !(await isSignedTwilioRequest(req, formData))) { console.warn("JOBS: unsigned or invalid request ignored"); return null; }
 
   const { data: opted, error: optErr } = await supabase.from("applicants").select("id, phone").eq("sms_opted_out", true).ilike("phone", `%${phone.slice(-4)}`);
   if (optErr) throw optErr; // fail closed: no reply when opt-out status is unknown
@@ -351,4 +358,17 @@ async function buildJobsReply(req: Request, formData: FormData, supabase: any, p
     links.push({ title: (p.project_task_orders?.title || "Open position").slice(0, 60), url: `${site}/apply/${p.public_token}?t=${raw}` });
   }
   return decideJobsReply({ body, optedOut: false, links }).reply;
+}
+
+/** True only when the request carries a valid Twilio signature for this endpoint. */
+async function isSignedTwilioRequest(req: Request, formData: FormData): Promise<boolean> {
+  const authToken = Deno.env.get("TWILIO_AUTH_TOKEN");
+  const given = req.headers.get("x-twilio-signature") || "";
+  if (!authToken || !given) return false;
+  const params: Record<string, string> = {};
+  formData.forEach((v, k) => { if (typeof v === "string") params[k] = v; });
+  const u = new URL(req.url);
+  const candidates = [`${Deno.env.get("SUPABASE_URL")}/functions/v1/twilio-webhook${u.search}`, `https://${u.host}${u.pathname}${u.search}`];
+  for (const url of candidates) if (safeEqual(await twilioSignature(authToken, url, params), given)) return true;
+  return false;
 }
