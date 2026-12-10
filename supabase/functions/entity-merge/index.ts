@@ -1,3 +1,4 @@
+import { PERSONNEL_SAFE_COLUMNS } from "../_shared/personnelColumns.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -441,8 +442,8 @@ async function mergePersonnel(
   try {
     // Fetch source and target personnel
     const [sourceResult, targetResult] = await Promise.all([
-      supabase.from("personnel").select("*").eq("id", sourceId).single(),
-      supabase.from("personnel").select("*").eq("id", targetId).single()
+      supabase.from("personnel").select(PERSONNEL_SAFE_COLUMNS).eq("id", sourceId).single(),
+      supabase.from("personnel").select(PERSONNEL_SAFE_COLUMNS).eq("id", targetId).single()
     ]);
 
     if (sourceResult.error || !sourceResult.data) {

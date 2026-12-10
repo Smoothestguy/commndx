@@ -1,3 +1,4 @@
+import { PERSONNEL_SAFE_COLUMNS } from "@/lib/personnelColumns";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -115,6 +116,11 @@ export interface Application {
   score?: number | null;
   score_breakdown?: unknown;
   scored_at?: string | null;
+  /** Exact position applied for (task_order_positions.id); older applications only have the label in answers. */
+  position_id?: string | null;
+  /** Where the applicant came from (qr, sms_invite, recall, facebook, referral…); "unknown" when not recorded. */
+  source?: string | null;
+  referrer_personnel_id?: string | null;
   applicants?: Applicant;
   job_postings?: JobPosting & {
     project_task_orders?: TaskOrder & {
@@ -531,8 +537,11 @@ export const useSubmitApplication = () => {
       smsConsentPhone,
       smsConsentTextVersion,
       verification,
+      attribution,
     }: {
       verification?: { proof_id?: string; skip?: boolean };
+      /** Where the applicant came from (?src=) and who referred them (?ref=). */
+      attribution?: { src?: string; ref?: string };
       posting_id: string;
       agencyToken?: string;
       postingToken?: string;
@@ -559,7 +568,7 @@ export const useSubmitApplication = () => {
       const { data, error } = await supabase.functions.invoke("public-application", { body: {
         action: "submit", agency_token: agencyToken, posting_token: postingToken,
         posting_id, applicant: { ...applicantData, email: applicantData.email.trim().toLowerCase() }, answers, geo, clientSubmittedAt,
-        userAgent, smsConsent, smsConsentPhone, smsConsentTextVersion, verification,
+        userAgent, smsConsent, smsConsentPhone, smsConsentTextVersion, verification, attribution,
       } });
       if (error) throw error;
       if (data?.status === "verification_required") throw new VerificationRequiredError(data.channel === "sms" ? "sms" : "email");
@@ -1294,13 +1303,13 @@ async function hirePersonnel(applicant: Applicant, decision: HireDecisionResolve
     vendor_id: applicant.vendor_id || null,
     status: 'active' as const,
   };
-  const { data: personnel, error } = await supabase.from("personnel").insert(payload as any).select().single();
+  const { data: personnel, error } = await supabase.from("personnel").insert(payload as any).select(PERSONNEL_SAFE_COLUMNS).single();
   const dup = parseDuplicateError(error);
   if (dup && decision.reason) {
     // Explicit "Create new anyway": admin-only override with an audited reason.
     try {
       const id = await createPersonnelOverride(payload, decision.reason);
-      const { data, error: readErr } = await supabase.from("personnel").select().eq("id", id).single();
+      const { data, error: readErr } = await supabase.from("personnel").select(PERSONNEL_SAFE_COLUMNS).eq("id", id).single();
       if (readErr) throw readErr;
       await logCreateAnyway("hire", payload, [dup], decision.reason, id);
       return { personnel: data, linked: false };

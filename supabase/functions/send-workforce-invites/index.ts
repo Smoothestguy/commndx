@@ -230,9 +230,10 @@ Deno.serve(async (req) => {
           created_by: user.id,
           sent_at: new Date().toISOString(),
           expires_at: expiresAt,
+          source: "sms_invite",
         });
         link = invErr
-          ? `https://fairfieldrg.com/apply/${publicToken}`
+          ? `https://fairfieldrg.com/apply/${publicToken}?src=sms_invite`
           : `https://fairfieldrg.com/apply/${publicToken}?inv=${inviteToken}`;
       }
 

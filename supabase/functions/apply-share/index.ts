@@ -106,7 +106,9 @@ Deno.serve(async (req) => {
   const last = segments[segments.length - 1] || "";
   const token = (url.searchParams.get("t") || (last === "apply-share" ? "" : last) || "").trim();
 
-  const applyUrl = `${SITE}/apply/${encodeURIComponent(token)}`;
+  // Keep the link's source tag (qr, facebook, indeed…) through the redirect.
+  const src = (url.searchParams.get("src") || "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 30);
+  const applyUrl = `${SITE}/apply/${encodeURIComponent(token)}${src ? `?src=${src}` : ""}`;
   const htmlHeaders = {
     ...corsHeaders,
     "Content-Type": "text/html; charset=utf-8",

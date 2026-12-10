@@ -1,3 +1,4 @@
+import { REGISTRATION_SAFE_COLUMNS } from "@/lib/personnelColumns";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -86,7 +87,7 @@ export function usePersonnelRegistrations(status?: string) {
     queryFn: async () => {
       let query = supabase
         .from("personnel_registrations")
-        .select("*")
+        .select(REGISTRATION_SAFE_COLUMNS)
         .order("created_at", { ascending: false });
 
       if (status) {
@@ -107,7 +108,7 @@ export function usePendingRegistrationsCount() {
     queryFn: async () => {
       const { count, error } = await supabase
         .from("personnel_registrations")
-        .select("*", { count: "exact", head: true })
+        .select("id", { count: "exact", head: true })
         .eq("status", "pending");
 
       if (error) throw error;
@@ -146,7 +147,7 @@ export function useSubmitRegistration() {
             phone_verification_proof: data.phone_verification_proof ?? null,
           },
         ])
-        .select()
+        .select(REGISTRATION_SAFE_COLUMNS)
         .single();
 
       if (error) throw error;

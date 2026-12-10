@@ -160,6 +160,7 @@ const AuditLogs = lazy(() => import("./pages/AuditLogs"));
 const StaffingApplications = lazy(() => import("./pages/StaffingApplications"));
 const JobPostingEntries = lazy(() => import("./pages/JobPostingEntries"));
 const PublicApplicationForm = lazy(() => import("./pages/PublicApplicationForm"));
+const OpenJobs = lazy(() => import("./pages/OpenJobs"));
 const PhotoRequest = lazy(() => import("./pages/PhotoRequest"));
 const SitePunch = lazy(() => import("./pages/SitePunch"));
 const SitePunchDemo = lazy(() => import('./pages/SitePunch').then(m => ({ default: m.SitePunchDemoPage })));
@@ -278,6 +279,8 @@ const App = () => {
                       path="/apply/:token"
                       element={<PublicApplicationForm />}
                     />
+                    {/* Public list of open jobs (referral links land here) */}
+                    <Route path="/work" element={<OpenJobs />} />
                     <Route
                       path="/apply/edit/:editToken"
                       element={<EditApplication />}

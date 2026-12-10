@@ -24,6 +24,7 @@ Deno.serve(async req => {
     }
     const { data: posting, error: pe } = await db.from('job_postings').select('id').eq('id',v.posting_id).eq('is_open',true).maybeSingle();if(pe)throw pe;if(!posting)return json({error:'Posting unavailable'},403);
     const {data:receipt,error}=await db.rpc('submit_public_application',{p_posting:posting.id,p_applicant:{...v.applicant,email:v.applicant.email.trim().toLowerCase()},p_submission:v,p_vendor:vendor.id});if(error)throw error;
+    if(receipt?.id){ const at=await db.rpc('apply_application_attribution',{p_application:receipt.id,p_src:null,p_ref:null,p_agency:true}); if(at.error)console.error('Attribution skipped',at.error.code); }
     return json(receipt);
   } catch { return json({ error: 'Application could not be submitted' }, 500); }
 });

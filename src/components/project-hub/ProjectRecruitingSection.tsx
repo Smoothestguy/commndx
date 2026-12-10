@@ -3,7 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { LinkRow } from "@/components/links/LinkList";
-import { buildApplyShareUrl } from "@/lib/applyLinks";
+import { buildApplyShareUrl, buildApplyUrl } from "@/lib/applyLinks";
+import { CopyLinkForMenu } from "@/components/staffing/CopyLinkForMenu";
+import { ProjectRecruitingMetrics } from "@/components/staffing/RecruitingMetrics";
 
 import {
   Briefcase,
@@ -87,9 +89,10 @@ function TaskOrderCard({
   const { isAdmin, isManager } = useUserRole();
   const staleCount = posting && !posting.is_open ? applications.filter((a) => isStale(a)).length : 0;
 
-  const applyUrl = posting
-    ? `${window.location.origin}/apply/${posting.public_token}`
-    : "";
+  // Copy = direct link, QR = its own tag, so each application records how it arrived.
+  const applyUrl = posting ? buildApplyUrl(posting.public_token, "direct") : "";
+  const qrUrl = posting ? buildApplyUrl(posting.public_token, "qr") : "";
+  const previewUrl = posting ? buildApplyUrl(posting.public_token) : "";
 
   // approved-per-position tallies
   const approved = applications.filter((a) => a.status === "approved");
@@ -98,9 +101,11 @@ function TaskOrderCard({
     const map = new Map<string, number>();
     let unassigned = 0;
     const knownLabels = new Set(positions.map((p) => normPos(p.position_label)));
+    const labelById = new Map(positions.map((p) => [p.id, normPos(p.position_label)]));
     for (const app of approved) {
       const ans = app.answers as Record<string, unknown> | null;
-      const raw = normPos(ans?.position_applying_for);
+      // The exact position chosen (position_id) first; the typed label is the fallback for older applications.
+      const raw = labelById.get((app as { position_id?: string | null }).position_id ?? "") ?? normPos(ans?.position_applying_for);
       if (raw && knownLabels.has(raw)) {
         map.set(raw, (map.get(raw) ?? 0) + 1);
       } else {
@@ -155,7 +160,7 @@ function TaskOrderCard({
 
   const handleCopyShare = () => {
     if (!posting) return;
-    navigator.clipboard.writeText(buildApplyShareUrl(posting.public_token));
+    navigator.clipboard.writeText(buildApplyShareUrl(posting.public_token, "direct"));
     toast.success("Share link copied — previews show the job details");
   };
 
@@ -209,7 +214,7 @@ function TaskOrderCard({
         {posting ? (
           <div className="rounded-md border bg-muted/30 p-3">
             <div className="space-y-2">
-              <LinkRow label="Apply link" meta={posting.is_open ? "Accepting applications" : "Closed"} url={applyUrl} qrTitle="Apply link" />
+              <LinkRow label="Apply link" meta={posting.is_open ? "Accepting applications" : "Closed"} url={qrUrl} copyText={applyUrl} qrTitle="Apply link" />
               <div className="space-y-2">
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={handleCopy}>
@@ -229,11 +234,12 @@ function TaskOrderCard({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => window.open(applyUrl, "_blank")}
+                    onClick={() => window.open(previewUrl, "_blank")}
                   >
                     <ExternalLink className="h-4 w-4 mr-1" />
                     Open
                   </Button>
+                  <CopyLinkForMenu token={posting.public_token} />
                   <Button size="sm" variant="outline" onClick={() => setInviteNearbyOpen(true)}>
                     <Send className="h-4 w-4 mr-1" />
                     Invite Nearby
@@ -461,6 +467,7 @@ export function ProjectRecruitingSection({ projectId }: Props) {
         </CardHeader>
 
         <CardContent className="space-y-4">
+          <ProjectRecruitingMetrics projectId={projectId} />
           {loadingTOs ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

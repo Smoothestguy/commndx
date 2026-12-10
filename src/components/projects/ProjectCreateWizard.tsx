@@ -345,12 +345,12 @@ export function ProjectCreateWizard({ open, onOpenChange, onProjectCreated }: Pr
         taskOrderId: taskOrderId!,
         formTemplateId: defaultTemplateId,
       });
-      const url = buildApplyUrl(posting.public_token);
+      const url = buildApplyUrl(posting.public_token, "direct");
       setPublicUrl(url);
-      setShareUrl(buildApplyShareUrl(posting.public_token));
+      setShareUrl(buildApplyShareUrl(posting.public_token, "direct"));
 
       try {
-        const qr = await QRCode.toDataURL(url, { width: 220, margin: 1 });
+        const qr = await QRCode.toDataURL(buildApplyUrl(posting.public_token, "qr"), { width: 220, margin: 1 });
         setQrDataUrl(qr);
       } catch {
         /* ignore QR failure */

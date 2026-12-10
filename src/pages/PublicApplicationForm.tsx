@@ -38,6 +38,8 @@ import { SignaturePad } from "@/components/form-builder/SignaturePad";
 import { FormFileUpload } from "@/components/form-builder/FormFileUpload";
 import { useApplicantLookup, FoundApplicantData, LookupResult } from "@/hooks/useApplicantLookup";
 import { suggestEmailFix } from "@/lib/emailTypo";
+import { cleanName, normalizeEmail, normalizePhone, normalizeZip } from "@/lib/applyNormalize";
+import { captureAttribution } from "@/lib/applySource";
 import { SEO } from "@/components/SEO";
 import { IntakeConsentBlock } from "@/components/intake/IntakeConsentBlock";
 import { GenderRadio } from "@/components/intake/GenderRadio";
@@ -102,24 +104,34 @@ function renderFieldsWithLayout(
   return fields.map((field) => wrap(field));
 }
 
-// Base schema for core fields
+// Base schema for core fields. Values are cleaned up first (formatting, +1, ZIP+4, stray spaces, common
+// email typos) and only rejected when still unusable.
 const baseSchema = z.object({
-  first_name: z.string().min(1, "First name is required"),
-  last_name: z.string().min(1, "Last name is required"),
-  email: z.string().trim().toLowerCase().email("Invalid email address"),
-  phone: z.string()
-    .min(1, "Phone number is required")
-    .regex(/^\d{10}$/, "Phone number must be exactly 10 digits"),
-  home_zip: z.string().optional(),
+  first_name: z.string().transform(cleanName).pipe(z.string().min(1, "First name is required / Falta el nombre")),
+  last_name: z.string().transform(cleanName).pipe(z.string().min(1, "Last name is required / Falta el apellido")),
+  email: z.string().transform(normalizeEmail).pipe(z.string().min(1, "Email is required / Falta el correo").email("That email doesn't look right / Revisa el correo")),
+  phone: z.string().transform(normalizePhone).pipe(
+    z.string()
+      .min(1, "Phone number is required / Falta el teléfono")
+      .regex(/^\d{10}$/, "Enter your 10-digit phone number / Ingresa tu número de 10 dígitos")),
+  // Optional ZIP never blocks: anything without five digits is simply left empty.
+  home_zip: z.string().optional().transform((v) => normalizeZip(v)),
   photo_url: z.string().optional(),
 });
 
 // Schema variant used when Home ZIP is marked required in the template settings.
 const schemaWithHomeZipRequired = baseSchema.extend({
-  home_zip: z.string()
-    .min(1, "Home ZIP Code is required")
-    .regex(/^\d{5}(-\d{4})?$/, "Enter a valid ZIP code (5 digits or 5+4)"),
+  home_zip: z.string().optional().transform((v) => normalizeZip(v)).pipe(
+    z.string().min(1, "Enter your 5-digit home ZIP code / Ingresa tu código postal de 5 dígitos")),
 });
+
+const CORE_FIELD_LABELS: Record<string, string> = {
+  first_name: "First name / Nombre",
+  last_name: "Last name / Apellido",
+  email: "Email / Correo",
+  phone: "Phone / Teléfono",
+  home_zip: "Home ZIP code / Código postal",
+};
 
 const FRG_FACEBOOK_URL = "https://www.facebook.com/profile.php?id=100090326967604";
 const REDIRECT_SECONDS = 4;
@@ -195,7 +207,11 @@ export default function PublicApplicationForm() {
   const [codeChannel, setCodeChannel] = useState<"email" | "sms" | null>(null);
   const verificationRef = useRef<{ proof_id?: string; skip?: boolean } | undefined>(undefined);
   const draftKey = `application_draft:${token || ''}`;
-  const [savedDraft] = useState(() => readApplicationDraft(draftKey));
+  // A draft only counts once the applicant is past the phone step; an empty one must not skip the
+  // phone-first entry, the remembered-device offer or a texted link on refresh.
+  const [savedDraft] = useState(() => { const d = readApplicationDraft(draftKey); return d?.expressPath ? d : null; });
+  // ?src= / ?ref= are read once and kept for the whole form session (personal invite links set their own source).
+  const [attribution] = useState(() => (token ? captureAttribution(token, searchParams) : {}));
 
   const [smsConsent, setSmsConsent] = useState(false);
   const [smsConsentError, setSmsConsentError] = useState<string | null>(null);
@@ -224,6 +240,7 @@ export default function PublicApplicationForm() {
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [linkState, setLinkState] = useState<"idle" | "redeeming" | "invalid">(linkToken ? "redeeming" : "idle");
   const [positionApplyingFor, setPositionApplyingFor] = useState<string>("");
+  const [positionId, setPositionId] = useState<string>("");
   const isExpressMode = expressPath === "returning";
 
   const { data: posting, isLoading, error } = useJobPostingByToken(token || "");
@@ -840,6 +857,22 @@ export default function PublicApplicationForm() {
 
   const isAnyFileUploading = uploadingFields.size > 0;
 
+  // Returning applicants get their saved details locked, but only values that are usable: an empty or
+  // broken saved phone / ZIP / name stays editable, otherwise the applicant can never get past it.
+  const lockedCore = {
+    first_name: coreFieldsLocked && cleanName(form.watch("first_name")).length > 0,
+    last_name: coreFieldsLocked && cleanName(form.watch("last_name")).length > 0,
+    phone: coreFieldsLocked && normalizePhone(form.watch("phone")).length === 10,
+    home_zip: coreFieldsLocked && normalizeZip(form.watch("home_zip")).length === 5,
+  };
+
+  // Posting positions: a single position is chosen automatically (and its picker hidden).
+  const postingPositionList = (((posting as any)?.positions ?? []) as { id: string; position_label: string; advertised_pay_rate: number | null }[]);
+  const selectedPosition =
+    postingPositionList.find((p) => p.id === positionId) ??
+    postingPositionList.find((p) => p.position_label === positionApplyingFor) ??
+    (postingPositionList.length === 1 ? postingPositionList[0] : undefined);
+
   // Scroll the first field that failed validation into view.
   const focusField = (fieldId: string) => {
     if (typeof document === "undefined") return;
@@ -937,7 +970,7 @@ export default function PublicApplicationForm() {
 
   useEffect(() => {
     const save = () => {
-      if (submitted) return;
+      if (submitted || expressPath === null) return;
       try { sessionStorage.setItem(draftKey, JSON.stringify({ savedAt: Date.now(), values: form.getValues(), customAnswers, expressPath, positionApplyingFor, smsConsent, photoConsent, gender, certEntries })); }
       catch { /* Storage can be unavailable; in-memory form remains intact. */ }
     };
@@ -972,8 +1005,11 @@ export default function PublicApplicationForm() {
     if (!photoConsent) { setPhotoConsentError(it.photoError); consentBlocked = true; }
     if (!isExpressMode && !gender) { setGenderError(it.genderError); consentBlocked = true; }
     if (consentBlocked) {
-      logEvent("submit_blocked", { stage: "intake_consents_required" });
-      toast.error(!smsConsent ? it.smsError : !photoConsent ? it.photoError : it.genderError);
+      const consentMissing = !smsConsent || !photoConsent;
+      logEvent("submit_blocked", { stage: "intake_consents_required", fieldId: consentMissing ? "consents" : "gender" });
+      toast.error(consentMissing ? it.agreeError : it.genderError);
+      // The consent box and gender sit at the top of a long form: bring the missing one into view.
+      focusField(consentMissing ? "intake-consents" : "intake-gender");
       return;
     }
 
@@ -987,10 +1023,10 @@ export default function PublicApplicationForm() {
     }
 
     // Position select required when the posting has positions
-    const postingPositions = (posting as any).positions as { position_label: string }[] | undefined;
-    if (postingPositions && postingPositions.length > 0 && !positionApplyingFor) {
+    if (postingPositionList.length > 0 && !selectedPosition) {
       logEvent("submit_blocked", { stage: "position_required" });
-      toast.error("Please select the position you're applying for");
+      toast.error("Please select the position you're applying for / Selecciona el puesto");
+      focusField("position");
       return;
     }
 
@@ -1081,8 +1117,10 @@ export default function PublicApplicationForm() {
         },
         answers: {
           ...customAnswers,
-          ...(positionApplyingFor ? { position_applying_for: positionApplyingFor } : {}),
+          // Exact position (id) plus its label for older screens and exports.
+          ...(selectedPosition ? { position_id: selectedPosition.id, position_applying_for: selectedPosition.position_label } : {}),
         },
+        attribution: inviteToken ? { ref: attribution.ref } : attribution,
         geo: geoToSend,
         clientSubmittedAt: new Date().toISOString(),
         userAgent: navigator.userAgent,
@@ -1791,11 +1829,15 @@ export default function PublicApplicationForm() {
               <form
                 onSubmit={form.handleSubmit(onSubmit, (errors) => {
                   const firstKey = Object.keys(errors)[0];
+                  const message = String((errors as any)?.[firstKey]?.message || "Please check this field");
                   logEvent("submit_blocked", {
                     stage: "core_field_invalid",
                     fieldId: firstKey,
-                    message: (errors as any)?.[firstKey]?.message,
+                    message,
                   });
+                  // Say what is wrong and take the applicant to it; the field itself is far above the Submit button.
+                  toast.error(message, { description: CORE_FIELD_LABELS[firstKey] });
+                  focusField(`core-${firstKey}`);
                 })}
                 className="space-y-6"
               >
@@ -1898,14 +1940,15 @@ export default function PublicApplicationForm() {
                       control={form.control}
                       name="first_name"
                       render={({ field }) => (
-                        <FormItem>
+                        <FormItem data-field-id="core-first_name" className="scroll-mt-24">
                           <FormLabel>{getCoreLabel('firstName')} *</FormLabel>
                           <FormControl>
                             <Input 
                               placeholder="John" 
+                              autoComplete="given-name"
                               {...field} 
-                              readOnly={coreFieldsLocked}
-                              className={cn(coreFieldsLocked && "bg-muted cursor-not-allowed opacity-70")}
+                              readOnly={lockedCore.first_name}
+                              className={cn(lockedCore.first_name && "bg-muted cursor-not-allowed opacity-70")}
                             />
                           </FormControl>
                           <FormMessage />
@@ -1918,14 +1961,15 @@ export default function PublicApplicationForm() {
                       control={form.control}
                       name="last_name"
                       render={({ field }) => (
-                        <FormItem>
+                        <FormItem data-field-id="core-last_name" className="scroll-mt-24">
                           <FormLabel>{getCoreLabel('lastName')} *</FormLabel>
                           <FormControl>
                             <Input 
                               placeholder="Doe" 
+                              autoComplete="family-name"
                               {...field} 
-                              readOnly={coreFieldsLocked}
-                              className={cn(coreFieldsLocked && "bg-muted cursor-not-allowed opacity-70")}
+                              readOnly={lockedCore.last_name}
+                              className={cn(lockedCore.last_name && "bg-muted cursor-not-allowed opacity-70")}
                             />
                           </FormControl>
                           <FormMessage />
@@ -1941,7 +1985,7 @@ export default function PublicApplicationForm() {
                       control={form.control}
                       name="email"
                       render={({ field }) => (
-                        <FormItem>
+                        <FormItem data-field-id="core-email" className="scroll-mt-24">
                           <FormLabel>{getCoreLabel('email')} *</FormLabel>
                           <FormControl>
                             <div className="relative flex items-center">
@@ -1990,14 +2034,14 @@ export default function PublicApplicationForm() {
                       control={form.control}
                       name="phone"
                       render={({ field }) => (
-                        <FormItem>
+                        <FormItem data-field-id="core-phone" className="scroll-mt-24">
                           <FormControl>
                             <FormattedPhoneInput
                               label="Phone *"
                               value={field.value}
                               onChange={field.onChange}
                               showIcon
-                              disabled={coreFieldsLocked}
+                              disabled={lockedCore.phone}
                             />
                           </FormControl>
                           <FormMessage />
@@ -2012,18 +2056,20 @@ export default function PublicApplicationForm() {
                     control={form.control}
                     name="home_zip"
                     render={({ field }) => (
-                      <FormItem>
+                      <FormItem data-field-id="core-home_zip" className="scroll-mt-24">
                         <FormLabel>Home ZIP Code{formSettings.requireHomeZip ? " *" : ""}</FormLabel>
                         <FormControl>
                           <Input 
                             placeholder="12345" 
                             maxLength={10} 
+                            inputMode="numeric"
+                            autoComplete="postal-code"
                             className={cn(
                               "w-1/3 min-w-[120px]",
-                              coreFieldsLocked && "bg-muted cursor-not-allowed opacity-70"
+                              lockedCore.home_zip && "bg-muted cursor-not-allowed opacity-70"
                             )}
                             {...field}
-                            readOnly={coreFieldsLocked}
+                            readOnly={lockedCore.home_zip}
                           />
                         </FormControl>
                         <FormMessage />
@@ -2032,17 +2078,23 @@ export default function PublicApplicationForm() {
                   />
                 )}
 
-                {/* Position select — only when the posting has positions */}
-                {(((posting as any).positions ?? []) as { id: string; position_label: string; advertised_pay_rate: number | null }[]).length > 0 && (
-                  <div className="space-y-2 pt-4 border-t">
+                {/* Position select — only when the posting has more than one position (a single one is chosen automatically) */}
+                {postingPositionList.length > 1 && (
+                  <div className="space-y-2 pt-4 border-t scroll-mt-24" data-field-id="position">
                     <FormLabel>Position applying for *</FormLabel>
-                    <Select value={positionApplyingFor} onValueChange={setPositionApplyingFor}>
+                    <Select
+                      value={selectedPosition?.id ?? ""}
+                      onValueChange={(id) => {
+                        setPositionId(id);
+                        setPositionApplyingFor(postingPositionList.find((p) => p.id === id)?.position_label ?? "");
+                      }}
+                    >
                       <SelectTrigger>
                         <SelectValue placeholder="Select a position" />
                       </SelectTrigger>
                       <SelectContent>
-                        {(((posting as any).positions ?? []) as { id: string; position_label: string; advertised_pay_rate: number | null }[]).map((p) => (
-                          <SelectItem key={p.id} value={p.position_label}>
+                        {postingPositionList.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
                             {p.position_label}
                             {p.advertised_pay_rate != null ? ` — $${Number(p.advertised_pay_rate).toFixed(2)}/hr` : ""}
                           </SelectItem>

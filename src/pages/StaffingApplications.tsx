@@ -28,6 +28,8 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { StaleApplicationsCard } from "@/components/staffing/StaleApplicationsCard";
+import { CopyLinkForMenu } from "@/components/staffing/CopyLinkForMenu";
+import { CompanyRecruitingMetricsCard } from "@/components/staffing/RecruitingMetrics";
 import { useWatchdogPostingAlerts } from "@/hooks/useApplicationWatchdog";
 import { InviteNearbyApplicantsDialog } from "@/components/staffing/InviteNearbyApplicantsDialog";
 import { InvitePastWorkersDialog } from "@/components/staffing/InvitePastWorkersDialog";
@@ -316,12 +318,12 @@ export default function StaffingApplications() {
   }, [search, projectFilter, statusFilter, experienceFilter, postingFilter]);
 
   const copyApplicationLink = (token: string) => {
-    navigator.clipboard.writeText(buildApplyUrl(token));
+    navigator.clipboard.writeText(buildApplyUrl(token, "direct"));
     toast.success("Application link copied to clipboard");
   };
 
   const copyShareLink = (token: string) => {
-    navigator.clipboard.writeText(buildApplyShareUrl(token));
+    navigator.clipboard.writeText(buildApplyShareUrl(token, "direct"));
     toast.success("Share link copied — previews show the job details");
   };
 
@@ -435,6 +437,7 @@ export default function StaffingApplications() {
         </div>
       </div>
 
+      <CompanyRecruitingMetricsCard />
       <StaleApplicationsCard />
 
       {/* Active Postings - Collapsible */}
@@ -584,6 +587,7 @@ export default function StaffingApplications() {
                         <span className="hidden sm:inline">Copy Share Link</span>
                         <span className="sm:hidden ml-1">Share</span>
                       </Button>
+                      <CopyLinkForMenu token={posting.public_token} className="h-9 px-2 text-xs sm:px-3 sm:text-sm" />
 
                       <InviteFunnelBadge jobPostingId={posting.id} />
                       <Button

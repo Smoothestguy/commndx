@@ -1,3 +1,4 @@
+import { ApplicationSource } from "./ApplicationSource";
 import { SecureAvatar } from "@/components/ui/secure-avatar";
 import { PersonnelSafeDeleteDialog } from '@/components/personnel/PersonnelSafeDeleteDialog';
 import { ApplicantDuplicateActions } from './ApplicantMergeDialog';
@@ -752,6 +753,7 @@ export function ApplicationDetailDialog({
 
                 {/* Contact Status & Notes Section */}
                 <div className="space-y-4">
+                  <ApplicationSource source={application.source} referrerPersonnelId={application.referrer_personnel_id} />
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <MessageSquare className="h-4 w-4 text-muted-foreground" />

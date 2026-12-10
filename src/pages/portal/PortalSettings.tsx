@@ -1,3 +1,4 @@
+import { TextConsentCard } from "@/components/portal/TextConsentCard";
 import { Link } from "react-router-dom";
 import { PortalLayout } from "@/components/portal/PortalLayout";
 import { useCurrentPersonnel, usePersonnelNotificationPreferences, useUpdateNotificationPreferences } from "@/integrations/supabase/hooks/usePortal";
@@ -99,6 +100,8 @@ export default function PortalSettings() {
             </div>
           </CardContent>
         </Card>
+
+        <TextConsentCard consentAt={personnel?.sms_consent_at} optedOut={personnel?.sms_opted_out} />
 
         <Card>
           <CardHeader>

@@ -1,3 +1,4 @@
+import { RequestTextConsentDialog } from "@/components/personnel/RequestTextConsentDialog";
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -76,6 +77,7 @@ const Personnel = () => {
   const [qualityOpen, setQualityOpen] = useState(false);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
   const [bulkBadgeDialogOpen, setBulkBadgeDialogOpen] = useState(false);
+  const [consentAllOpen, setConsentAllOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useTransientSelection<string[]>("personnel:selected", []);
   useEffect(() => {
@@ -290,6 +292,11 @@ const Personnel = () => {
                 Select
               </Button>
               {(isAdmin || isManager) && (
+                <Button variant="outline" onClick={() => setConsentAllOpen(true)} className="min-h-[44px] sm:min-h-[40px] text-xs sm:text-sm" title="Ask active workers with no text consent to reply YES">
+                  Request text consent
+                </Button>
+              )}
+              {(isAdmin || isManager) && (
                 <Button variant="outline" onClick={() => setQualityOpen(true)} className="min-h-[44px] sm:min-h-[40px] text-xs sm:text-sm">
                   Review
                   {openReviews.length > 0 && <Badge variant="destructive" className="ml-1.5">{openReviews.length}</Badge>}
@@ -419,6 +426,8 @@ const Personnel = () => {
         onOpenChange={setImportDialogOpen}
       />
 
+      {/* No selection = every active worker with no text consent on file. */}
+      <RequestTextConsentDialog open={consentAllOpen} onOpenChange={setConsentAllOpen} personnelIds={selectedIds.length ? selectedIds : null} />
       <BulkBadgeGenerator
         open={bulkBadgeDialogOpen}
         onOpenChange={setBulkBadgeDialogOpen}

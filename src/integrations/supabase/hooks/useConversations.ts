@@ -461,7 +461,9 @@ export function useSendConversationMessage() {
         // Ignore duplicate-key or race errors
       }
 
-      // If SMS delivery requested, send via edge function
+      // If SMS delivery requested, send via edge function. A failed text keeps the note in the thread
+      // (as an in-app message) and reports why it was not delivered.
+      let smsFailure: { title: string; description: string } | null = null;
       if (sendViaSMS && recipientPhone && recipientType && recipientId && recipientName) {
         try {
           const { error: smsError } = await supabase.functions.invoke("send-sms", {
@@ -476,6 +478,12 @@ export function useSendConversationMessage() {
 
           if (smsError) {
             console.error("Failed to send SMS:", smsError);
+            let detail: { errorTitle?: string; errorDescription?: string; error?: string } = {};
+            try { detail = await (smsError as { context?: Response }).context?.json?.() ?? {}; } catch { /* no readable body */ }
+            smsFailure = {
+              title: detail.errorTitle || "Text not sent",
+              description: detail.errorDescription || detail.error || "The text could not be delivered. The message was saved in the thread only.",
+            };
             // Update message type back to in_app if SMS failed
             await supabase
               .from("conversation_messages")
@@ -484,10 +492,11 @@ export function useSendConversationMessage() {
           }
         } catch (smsErr) {
           console.error("SMS sending error:", smsErr);
+          smsFailure = { title: "Text not sent", description: "Could not reach the texting service. The message was saved in the thread only." };
         }
       }
 
-      return data;
+      return { ...data, smsFailure };
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["conversation-messages", variables.conversationId] });

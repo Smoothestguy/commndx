@@ -74,15 +74,20 @@ export function ConversationThread({ conversation, onBack, recipientPhone, onTog
     const otherType = isParticipant1 ? conversation.participant_2_type : conversation.participant_1_type;
     const otherId = isParticipant1 ? conversation.participant_2_id : conversation.participant_1_id;
 
-    await sendMessage.mutateAsync({
-      conversationId: conversation.id,
-      content,
-      sendViaSMS: sendViaSMS || false,
-      recipientType: otherType,
-      recipientId: otherId,
-      recipientName: conversation.other_participant_name || "Unknown",
-      recipientPhone: recipientPhone || undefined,
-    });
+    try {
+      const result = await sendMessage.mutateAsync({
+        conversationId: conversation.id,
+        content,
+        sendViaSMS: sendViaSMS || false,
+        recipientType: otherType,
+        recipientId: otherId,
+        recipientName: conversation.other_participant_name || "Unknown",
+        recipientPhone: recipientPhone || undefined,
+      });
+      if (result?.smsFailure) toast.error(result.smsFailure.title, { description: result.smsFailure.description, duration: 10000 });
+    } catch (e) {
+      toast.error("Message not sent", { description: (e as Error)?.message || "Please try again." });
+    }
   };
 
   const getParticipantIcon = (type: string | undefined) => {

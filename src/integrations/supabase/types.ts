@@ -1009,6 +1009,8 @@ export type Database = {
           job_posting_id: string
           missing_fields: Json | null
           notes: string | null
+          position_id: string | null
+          referrer_personnel_id: string | null
           score: number | null
           score_breakdown: Json | null
           scored_at: string | null
@@ -1019,6 +1021,7 @@ export type Database = {
           sms_consent_method: string | null
           sms_consent_phone: string | null
           sms_consent_text_version: string | null
+          source: string
           status: Database["public"]["Enums"]["application_status"]
           submitted_at: string | null
           submitted_by_user_id: string | null
@@ -1049,6 +1052,8 @@ export type Database = {
           job_posting_id: string
           missing_fields?: Json | null
           notes?: string | null
+          position_id?: string | null
+          referrer_personnel_id?: string | null
           score?: number | null
           score_breakdown?: Json | null
           scored_at?: string | null
@@ -1059,6 +1064,7 @@ export type Database = {
           sms_consent_method?: string | null
           sms_consent_phone?: string | null
           sms_consent_text_version?: string | null
+          source?: string
           status?: Database["public"]["Enums"]["application_status"]
           submitted_at?: string | null
           submitted_by_user_id?: string | null
@@ -1088,6 +1094,8 @@ export type Database = {
           job_posting_id?: string
           missing_fields?: Json | null
           notes?: string | null
+          position_id?: string | null
+          referrer_personnel_id?: string | null
           score?: number | null
           score_breakdown?: Json | null
           scored_at?: string | null
@@ -1098,6 +1106,7 @@ export type Database = {
           sms_consent_method?: string | null
           sms_consent_phone?: string | null
           sms_consent_text_version?: string | null
+          source?: string
           status?: Database["public"]["Enums"]["application_status"]
           submitted_at?: string | null
           submitted_by_user_id?: string | null
@@ -1117,6 +1126,34 @@ export type Database = {
             columns: ["job_posting_id"]
             isOneToOne: false
             referencedRelation: "job_postings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_position_id_fkey"
+            columns: ["position_id"]
+            isOneToOne: false
+            referencedRelation: "public_task_order_positions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_position_id_fkey"
+            columns: ["position_id"]
+            isOneToOne: false
+            referencedRelation: "task_order_positions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_referrer_personnel_id_fkey"
+            columns: ["referrer_personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_referrer_personnel_id_fkey"
+            columns: ["referrer_personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
             referencedColumns: ["id"]
           },
         ]
@@ -6773,8 +6810,11 @@ export type Database = {
           photo_url: string | null
           portal_required: boolean | null
           rating: number | null
+          referral_code: string | null
           sms_consent_at: string | null
+          sms_consent_requested_at: string | null
           sms_consent_version: string | null
+          sms_opted_out: boolean
           ssn_encrypted: string | null
           ssn_full: string | null
           ssn_last_four: string | null
@@ -6869,8 +6909,11 @@ export type Database = {
           photo_url?: string | null
           portal_required?: boolean | null
           rating?: number | null
+          referral_code?: string | null
           sms_consent_at?: string | null
+          sms_consent_requested_at?: string | null
           sms_consent_version?: string | null
+          sms_opted_out?: boolean
           ssn_encrypted?: string | null
           ssn_full?: string | null
           ssn_last_four?: string | null
@@ -6964,8 +7007,11 @@ export type Database = {
           photo_url?: string | null
           portal_required?: boolean | null
           rating?: number | null
+          referral_code?: string | null
           sms_consent_at?: string | null
+          sms_consent_requested_at?: string | null
           sms_consent_version?: string | null
+          sms_opted_out?: boolean
           ssn_encrypted?: string | null
           ssn_full?: string | null
           ssn_last_four?: string | null
@@ -10436,6 +10482,7 @@ export type Database = {
           opened_at: string | null
           phone: string | null
           sent_at: string | null
+          source: string | null
           token: string
           updated_at: string
           used_at: string | null
@@ -10453,6 +10500,7 @@ export type Database = {
           opened_at?: string | null
           phone?: string | null
           sent_at?: string | null
+          source?: string | null
           token?: string
           updated_at?: string
           used_at?: string | null
@@ -10469,6 +10517,7 @@ export type Database = {
           opened_at?: string | null
           phone?: string | null
           sent_at?: string | null
+          source?: string | null
           token?: string
           updated_at?: string
           used_at?: string | null
@@ -14422,6 +14471,10 @@ export type Database = {
           rating: number
         }[]
       }
+      _recruiting_metrics_core: {
+        Args: { p_days: number; p_project_id: string }
+        Returns: Json
+      }
       _refresh_punch_attendance: {
         Args: { p_stay: string }
         Returns: undefined
@@ -14473,6 +14526,15 @@ export type Database = {
           p_label_pattern: string
         }
         Returns: string
+      }
+      apply_application_attribution: {
+        Args: {
+          p_agency?: boolean
+          p_application: string
+          p_ref?: string
+          p_src?: string
+        }
+        Returns: Json
       }
       approve_join_request: { Args: { p_request: string }; Returns: Json }
       asset_catalog: { Args: Record<PropertyKey, never>; Returns: Json }
@@ -14913,6 +14975,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      gen_referral_code: { Args: Record<PropertyKey, never>; Returns: string }
       generate_change_order_number: {
         Args: { p_project_id: string }
         Returns: string
@@ -15210,10 +15273,26 @@ export type Database = {
         Args: { p_choices: Json; p_source: string; p_target: string }
         Returns: Json
       }
+      normalize_application_source: { Args: { p: string }; Returns: string }
       normalize_email: { Args: { p: string }; Returns: string }
       normalize_person_name: { Args: { p: string }; Returns: string }
       normalize_phone: { Args: { p: string }; Returns: string }
       onboarding_link_channel: { Args: { p_token: string }; Returns: string }
+      onboarding_sms_consent: {
+        Args: { p_personnel_id: string; p_record?: boolean; p_token: string }
+        Returns: Json
+      }
+      personnel_consent_request_recipients: {
+        Args: { p_ids?: string[] }
+        Returns: {
+          eligible: boolean
+          first_name: string
+          full_name: string
+          personnel_id: string
+          phone: string
+          reason: string
+        }[]
+      }
       personnel_duplicate_groups: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -15358,6 +15437,8 @@ export type Database = {
         }
         Returns: Json
       }
+      record_sms_optin_reply: { Args: { p_phone: string }; Returns: number }
+      record_sms_stop: { Args: { p_phone: string }; Returns: number }
       record_to_sheet_signature: {
         Args: {
           p_in: string
@@ -15372,6 +15453,10 @@ export type Database = {
       recruiting_daily_digest: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      recruiting_metrics: {
+        Args: { p_days?: number; p_project_id?: string }
+        Returns: Json
       }
       request_closed_shift_extension: {
         Args: { p_reason: string; p_token: string; p_until: string }
@@ -15448,6 +15533,7 @@ export type Database = {
         Returns: Json
       }
       score_application: { Args: { p_application_id: string }; Returns: Json }
+      set_my_sms_consent: { Args: { p_on: boolean }; Returns: boolean }
       set_photo_by_token: {
         Args: { _photo_url: string; _token: string }
         Returns: boolean
@@ -15470,6 +15556,10 @@ export type Database = {
           p_token: string
         }
         Returns: Json
+      }
+      sms_blocked_for: {
+        Args: { p_id: string; p_phone: string; p_type: string }
+        Returns: boolean
       }
       stale_posting_summary: {
         Args: Record<PropertyKey, never>

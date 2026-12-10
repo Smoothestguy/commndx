@@ -1,3 +1,4 @@
+import { PERSONNEL_SAFE_COLUMNS } from "@/lib/personnelColumns";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -15,7 +16,7 @@ export function useCurrentPersonnel() {
       
       const { data, error } = await supabase
         .from("personnel")
-        .select("*")
+        .select(PERSONNEL_SAFE_COLUMNS)
         .eq("user_id", user.id)
         .single();
       

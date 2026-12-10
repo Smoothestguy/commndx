@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildMetadata, previewFor, storeMedia, type MediaItem } from "../_shared/smsMedia.ts";
 import { availabilityConfirmation, parseAvailabilityReply } from "../_shared/availabilityReply.ts";
+import { CONSENT_CONFIRMATION, isOptInReply, isStopReply } from "../_shared/consentReply.ts";
 import { decideJobsReply, isJobsKeyword, LINK_TTL_HOURS, MAX_JOBS_IN_REPLY, randomToken, safeEqual, sha256Hex, twilioSignature, twiml } from "../_shared/applyShortcuts.ts";
 
 const corsHeaders = {
@@ -78,6 +79,24 @@ Deno.serve(async (req: Request) => {
         } else console.warn("Availability reply: unsigned request ignored");
       } catch (e) {
         console.error("Availability reply failed", (e as Error).message);
+      }
+    }
+    // Text consent: an exact YES from a worker staff asked in the last 14 days records consent; an exact
+    // STOP remembers the opt-out. Signed Twilio requests only. The message still flows through normal logging.
+    if (phoneDigits.length === 10 && (isOptInReply(body) || isStopReply(body))) {
+      try {
+        if (await isSignedTwilioRequest(req, formData)) {
+          if (isStopReply(body)) {
+            const { error: stopErr } = await supabase.rpc("record_sms_stop", { p_phone: phoneDigits });
+            if (stopErr) throw stopErr;
+          } else {
+            const { data: opted, error: optErr } = await supabase.rpc("record_sms_optin_reply", { p_phone: phoneDigits });
+            if (optErr) throw optErr;
+            if ((opted ?? 0) > 0 && !jobsReply) jobsReply = CONSENT_CONFIRMATION;
+          }
+        } else console.warn("Consent reply: unsigned request ignored");
+      } catch (e) {
+        console.error("Consent reply failed", (e as Error).message);
       }
     }
     console.log(`Looking for phone digits: ${phoneDigits}`);
@@ -355,7 +374,7 @@ async function buildJobsReply(req: Request, formData: FormData, supabase: any, p
       expires_at: new Date(Date.now() + LINK_TTL_HOURS * 3600_000).toISOString(),
     });
     if (ins.error) throw ins.error;
-    links.push({ title: (p.project_task_orders?.title || "Open position").slice(0, 60), url: `${site}/apply/${p.public_token}?t=${raw}` });
+    links.push({ title: (p.project_task_orders?.title || "Open position").slice(0, 60), url: `${site}/apply/${p.public_token}?t=${raw}&src=jobs_text` });
   }
   return decideJobsReply({ body, optedOut: false, links }).reply;
 }

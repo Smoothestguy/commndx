@@ -29,8 +29,10 @@ export function FormattedPhoneInput({
   const part2Ref = useRef<HTMLInputElement>(null);
   const part3Ref = useRef<HTMLInputElement>(null);
 
-  // Parse value into 3 parts
-  const digits = value.replace(/\D/g, "");
+  // Parse value into 3 parts. A leading country code (+1 / 1) is dropped so pasted or autofilled
+  // numbers land in the right boxes.
+  const stripCountry = (d: string) => (d.length === 11 && d.startsWith("1") ? d.slice(1) : d);
+  const digits = stripCountry(value.replace(/\D/g, ""));
   const part1 = digits.slice(0, 3);
   const part2 = digits.slice(3, 6);
   const part3 = digits.slice(6, 10);
@@ -40,7 +42,14 @@ export function FormattedPhoneInput({
     newValue: string,
     maxLength: number
   ) => {
-    const onlyDigits = newValue.replace(/\D/g, "").slice(0, maxLength);
+    const typed = newValue.replace(/\D/g, "");
+    // A whole number pasted or autofilled into one box ("+1 (555) 123-4567") fills all three.
+    if (typed.length > maxLength && stripCountry(typed).length >= 10) {
+      onChange?.(stripCountry(typed).slice(0, 10));
+      part3Ref.current?.focus();
+      return;
+    }
+    const onlyDigits = typed.slice(0, maxLength);
     
     let newFull = "";
     if (partIndex === 1) {
@@ -100,8 +109,11 @@ export function FormattedPhoneInput({
             onChange={(e) => handlePartChange(1, e.target.value, 3)}
             onKeyDown={(e) => handleKeyDown(e, 1, part1)}
             placeholder="555"
+            type="tel"
+            autoComplete="tel-national"
+            aria-label={`${label || "Phone"} area code`}
             className="w-14 text-center px-1"
-            maxLength={3}
+            inputMode="numeric"
             disabled={disabled}
           />
           <span className="text-muted-foreground">)</span>
@@ -112,7 +124,7 @@ export function FormattedPhoneInput({
             onKeyDown={(e) => handleKeyDown(e, 2, part2)}
             placeholder="123"
             className="w-14 text-center px-1"
-            maxLength={3}
+            inputMode="numeric"
             disabled={disabled}
           />
           <span className="text-muted-foreground">-</span>
@@ -123,7 +135,7 @@ export function FormattedPhoneInput({
             onKeyDown={(e) => handleKeyDown(e, 3, part3)}
             placeholder="4567"
             className="w-16 text-center px-1"
-            maxLength={4}
+            inputMode="numeric"
             disabled={disabled}
           />
         </div>

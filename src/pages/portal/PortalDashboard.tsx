@@ -1,3 +1,4 @@
+import { ReferFriendCard } from "@/components/portal/ReferFriendCard";
 import { PortalLayout } from "@/components/portal/PortalLayout";
 import { useCurrentPersonnel, usePersonnelTimeEntries, usePersonnelAssignments, usePersonnelReimbursements, usePersonnelNotifications } from "@/integrations/supabase/hooks/usePortal";
 import { usePersonnelAssignedAssets } from "@/integrations/supabase/hooks/usePortalAssets";
@@ -200,6 +201,8 @@ function LegacyPortalDashboard() {
             </CardContent>
           </Card>
         </div>
+
+        <ReferFriendCard referralCode={personnel?.referral_code} />
 
         {/* Secondary Stats */}
         <div className="grid gap-4 md:grid-cols-2">

@@ -2,12 +2,14 @@
 //  - text_applicant: one text to one applicant about their application.
 //  - cleanup_preview / cleanup_execute: close out a CLOSED posting's pending applications older
 //    than 14 days, optionally texting the ones who consented and have not opted out.
+//  - consent_preview / consent_send: one fixed opt-in text ("Reply YES…") to workers with no text consent.
 //  - availability_preview / availability_send: "are you available?" check-in to applicants with a phone,
 //    text consent, no opt-out, not do-not-rehire and not asked in the last 14 days.
 // Every send is logged to applicant_messages; the database fills applications.contacted_at from that log.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { z } from "https://esm.sh/zod@3.23.8";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { CONSENT_REQUEST_TEXT } from "../_shared/consentReply.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -16,6 +18,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("text_applicant"), application_id: z.string().uuid(), message: z.string().trim().min(1).max(1000) }),
   z.object({ action: z.literal("availability_preview"), applicant_ids: z.array(z.string().uuid()).max(5000).nullable().optional() }),
   z.object({ action: z.literal("availability_send"), applicant_ids: z.array(z.string().uuid()).min(1).max(50), message: z.string().trim().min(1).max(600) }),
+  z.object({ action: z.literal("consent_preview"), personnel_ids: z.array(z.string().uuid()).max(2000).nullable().optional() }),
+  z.object({ action: z.literal("consent_send"), personnel_ids: z.array(z.string().uuid()).min(1).max(50) }),
   z.object({ action: z.literal("cleanup_preview"), posting_id: z.string().uuid() }),
   z.object({
     action: z.literal("cleanup_execute"),
@@ -70,6 +74,46 @@ Deno.serve(async (req) => {
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
     const body = parsed.data;
+
+    // Text-consent request to workers: ONE fixed opt-in text, only on a staff click. Eligibility (has a
+    // mobile number, no consent yet, not opted out, not asked in the last 14 days) is decided by the database.
+    if (body.action === "consent_preview" || body.action === "consent_send") {
+      type Row = { personnel_id: string; first_name: string | null; full_name: string | null; phone: string | null; eligible: boolean; reason: string | null };
+      const { data: rows, error: recErr } = await service.rpc("personnel_consent_request_recipients", { p_ids: body.personnel_ids ?? null });
+      if (recErr) throw recErr;
+      const list = (rows ?? []) as Row[];
+      if (body.action === "consent_preview") {
+        const skipped: Record<string, number> = {};
+        for (const r of list) if (!r.eligible) skipped[r.reason ?? "not eligible"] = (skipped[r.reason ?? "not eligible"] ?? 0) + 1;
+        return json({ message: CONSENT_REQUEST_TEXT, total: list.length, eligible_ids: list.filter((r) => r.eligible).map((r) => r.personnel_id), skipped });
+      }
+      let sent = 0, failed = 0, skippedCount = 0;
+      const errors: string[] = [];
+      for (const r of list) {
+        const to = r.eligible ? toE164(r.phone) : null;
+        if (!to) { skippedCount++; continue; }
+        // Stamp first so a retry can never text the same person twice.
+        const { data: stamped, error: stampErr } = await service.from("personnel")
+          .update({ sms_consent_requested_at: new Date().toISOString() })
+          .eq("id", r.personnel_id).is("sms_consent_at", null).select("id");
+        if (stampErr || !stamped?.length) { skippedCount++; continue; }
+        const res = await sendSms(to, CONSENT_REQUEST_TEXT);
+        if (res.ok) sent++; else { failed++; if (res.error) errors.push(res.error); }
+        if (res.code === 21610) await service.from("personnel").update({ sms_opted_out: true }).eq("id", r.personnel_id);
+        const { error: logErr } = await service.from("messages").insert({
+          recipient_type: "personnel", recipient_id: r.personnel_id, recipient_name: r.full_name || "Worker", recipient_phone: to,
+          content: CONSENT_REQUEST_TEXT, status: res.ok ? "sent" : "failed", external_id: res.sid, error_message: res.error,
+          sent_by: user.id, sent_at: res.ok ? new Date().toISOString() : null,
+        });
+        if (logErr) console.error("[recruiting-actions] consent log failed", logErr.message);
+        await new Promise((done) => setTimeout(done, 150));
+      }
+      await service.from("audit_logs").insert({
+        user_id: user.id, user_email: user.email ?? "", action_type: "sms_consent_requested", resource_type: "personnel",
+        success: true, metadata: { requested: body.personnel_ids.length, sent, failed, skipped: skippedCount },
+      });
+      return json({ sent, failed, skipped: skippedCount, error: errors[0] ?? null });
+    }
 
     if (body.action === "text_applicant") {
       const { data: app } = await service

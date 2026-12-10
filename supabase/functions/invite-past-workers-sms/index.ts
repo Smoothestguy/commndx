@@ -185,15 +185,17 @@ async function sendRecall(client: any, user: { id: string; email?: string }, raw
     if (seenPhones.has(r.phone)) { results.push({ personnel_id: id, status: "skipped", error: "same phone as another person" }); continue; }
     seenPhones.add(r.phone);
 
-    let link = `${site}/apply/${posting.public_token}`;
+    const base = `${site}/apply/${posting.public_token}`;
+    let link = `${base}?src=recall`;
     let inviteId: string | null = null;
     if (r.applicant_id) {
       const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
       const { data: inv, error: invErr } = await client.from("quick_apply_invites").insert({
         applicant_id: r.applicant_id, job_posting_id: posting.id, token, phone: r.phone,
         message: body.message, created_by: user.id, expires_at: new Date(Date.now() + 14 * 86400000).toISOString(),
+        source: "recall",
       }).select("id").single();
-      if (!invErr && inv) { inviteId = inv.id; link = `${link}?inv=${token}`; }
+      if (!invErr && inv) { inviteId = inv.id; link = `${base}?inv=${token}`; }
       else console.error("[recall] invite link failed", invErr?.message);
     }
     const text = body.message

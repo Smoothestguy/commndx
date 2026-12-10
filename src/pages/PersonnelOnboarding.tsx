@@ -1,3 +1,4 @@
+import { WORKER_SMS_CONSENT_TEXT } from "@/components/portal/TextConsentCard";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { useParams, useNavigate } from "react-router-dom";
@@ -282,6 +283,18 @@ const PersonnelOnboarding = () => {
 
   const [currentStep, setCurrentStep] = useState(savedProgress?.currentStep ?? 1);
   const [agreedToTerms, setAgreedToTerms] = useState(savedProgress?.agreedToTerms ?? false);
+  // Text consent: optional. Pre-checked only when this person already agreed (as an applicant or before).
+  const [smsConsent, setSmsConsent] = useState<boolean | null>(null);
+  const { data: smsOnFile } = useChannelQuery({
+    queryKey: ["onboarding-sms-consent", token, validationResult?.personnel?.id],
+    enabled: !!token && !!validationResult?.personnel?.id,
+    staleTime: Infinity, retry: 1,
+    queryFn: async () => {
+      const { data } = await verificationClient.rpc("onboarding_sms_consent", { p_token: token!, p_personnel_id: validationResult!.personnel!.id, p_record: false });
+      return (data as { on_file?: boolean } | null)?.on_file === true;
+    },
+  });
+  const smsChecked = smsConsent ?? smsOnFile === true;
 
   // Cache validation data to prevent loss during React Query refetches
   const [cachedValidation, setCachedValidation] = useState<{
@@ -588,6 +601,14 @@ const PersonnelOnboarding = () => {
         } as never);
       } catch (verificationError) {
         console.error("[Onboarding] Contact verification record failed (non-blocking):", verificationError);
+      }
+      // Text consent is recorded while the link is still valid; a failure never blocks onboarding.
+      if (smsChecked) {
+        try {
+          await verificationClient.rpc("onboarding_sms_consent", { p_token: tokenData.token, p_personnel_id: personnelData.id, p_record: true });
+        } catch (consentError) {
+          console.error("[Onboarding] Text consent record failed (non-blocking):", consentError);
+        }
       }
       await completeOnboarding.mutateAsync({
         token: tokenData.token,
@@ -1342,6 +1363,19 @@ const PersonnelOnboarding = () => {
                     <Label htmlFor="terms" className="text-sm leading-normal cursor-pointer">
                       I certify that the information provided is accurate and complete. I understand
                       that any false statements may be grounds for termination.
+                    </Label>
+                  </div>
+                  <div className="mt-4 flex items-start space-x-2">
+                    <Checkbox
+                      id="sms-consent"
+                      checked={smsChecked}
+                      onCheckedChange={(checked) => setSmsConsent(checked === true)}
+                    />
+                    <Label htmlFor="sms-consent" className="text-sm leading-normal cursor-pointer">
+                      {WORKER_SMS_CONSENT_TEXT}
+                      <span className="block text-xs text-muted-foreground">
+                        {smsOnFile ? "You already agreed to texts when you applied. Uncheck to stop them. / Ya aceptaste mensajes al aplicar." : "Optional. / Opcional."}
+                      </span>
                     </Label>
                   </div>
                 </div>

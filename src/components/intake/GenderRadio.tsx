@@ -7,7 +7,7 @@ export function GenderRadio({ lang, value, onChange, error, required = true }: {
 }) {
   const t = INTAKE_TEXT[lang];
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 scroll-mt-24" data-field-id="intake-gender">
       <Label>{t.gender}{required && <span className="text-destructive"> *</span>}</Label>
       <RadioGroup value={value ?? ""} onValueChange={(v) => onChange(v as "male" | "female")} className="flex gap-6" aria-label={t.gender}>
         {(["male", "female"] as const).map((g) => (

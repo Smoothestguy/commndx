@@ -43,7 +43,7 @@ export function PositionShortlist({ positions, applications, onApprove, onView }
     <div className="space-y-2">
       <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Best matches</div>
       {positions.map((p) => {
-        const top = topForPosition(applications, p.position_label, 10);
+        const top = topForPosition(applications, p, 10);
         return (
           <Collapsible key={p.id} className="rounded-md border">
             <CollapsibleTrigger className="group flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm">

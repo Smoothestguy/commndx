@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
     }
 
     const origin = req.headers.get("origin") || "https://commndx.com";
-    const fallbackLink = `${origin}/apply/${posting.public_token}`;
+    const fallbackLink = `${origin}/apply/${posting.public_token}?src=nearby`;
 
     const { data: applicants } = await client
       .from("applicants")
@@ -115,6 +115,10 @@ Deno.serve(async (req) => {
         if (r.already_applied) alreadyAppliedSet.add(r.applicant_id);
         else if (r.token) tokenMap.set(r.applicant_id, r.token);
       }
+      // Tag the invites so the application's source is set when the link is used.
+      const { error: srcErr } = await client.from("quick_apply_invites").update({ source: "nearby" })
+        .eq("job_posting_id", body.postingId).in("applicant_id", Array.from(tokenMap.keys()));
+      if (srcErr) console.error("[invite-applicants-sms] invite source not set", srcErr.message);
     }
 
     const sid = Deno.env.get("TWILIO_ACCOUNT_SID");

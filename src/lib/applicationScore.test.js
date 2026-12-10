@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { scoreBand, positionScore, topForPosition, matchesTriage, isStale, fillMergeTags, STALE_CLEANUP_DEFAULT_MESSAGE } from './applicationScore';
+import { appliedTo, scoreBand, positionScore, topForPosition, matchesTriage, isStale, fillMergeTags, STALE_CLEANUP_DEFAULT_MESSAGE } from './applicationScore';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const daysAgo = (d) => new Date(NOW - d * 86400000).toISOString();
@@ -55,4 +55,18 @@ test('stale means pending and older than 14 days', () => {
 test('cleanup message fills the project name', () => {
   expect(fillMergeTags(STALE_CLEANUP_DEFAULT_MESSAGE, { project_name: 'Garner Camp' })).toBe(
     "Thanks for applying to Garner Camp. This crew is full, but we'll keep you on file and text you about the next job. Reply STOP to opt out.");
+});
+
+test('shortlists use the chosen position: position_id first, label as fallback', () => {
+  const welder = { id: 'p-weld', position_label: 'Welder' };
+  const cook = { id: 'p-cook', position_label: 'Cook' };
+  const byId = { status: 'submitted', score: 50, created_at: '2026-12-01T00:00:00Z', position_id: 'p-cook', answers: { position_applying_for: 'Welder' } };
+  const byLabel = { status: 'submitted', score: 40, created_at: '2026-12-01T00:00:00Z', answers: { position_applying_for: ' welder ' } };
+  const noChoice = { status: 'submitted', score: 30, created_at: '2026-12-01T00:00:00Z', answers: {} };
+  expect(appliedTo(byId, cook)).toBe('this');
+  expect(appliedTo(byId, welder)).toBe('other'); // the id wins over a stale label
+  expect(appliedTo(byLabel, welder)).toBe('this');
+  expect(appliedTo(noChoice, welder)).toBe('none');
+  expect(topForPosition([byId, byLabel, noChoice], welder)).toEqual([byLabel, noChoice]);
+  expect(topForPosition([byId, byLabel, noChoice], cook)).toEqual([byId, noChoice]);
 });

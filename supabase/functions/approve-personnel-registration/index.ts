@@ -1,3 +1,4 @@
+import { PERSONNEL_SAFE_COLUMNS, REGISTRATION_SAFE_COLUMNS } from "../_shared/personnelColumns.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -104,7 +105,7 @@ Deno.serve(async (req) => {
     // Get the registration
     const { data: registration, error: fetchError } = await serviceClient
       .from("personnel_registrations")
-      .select("*")
+      .select(REGISTRATION_SAFE_COLUMNS)
       .eq("id", registrationId)
       .single();
 
@@ -204,14 +205,14 @@ Deno.serve(async (req) => {
       // Create Personnel record if needed
       if (linkPersonnelId) {
         // Existing person: fill only blank fields; never overwrite staff-managed data.
-        const { data: existing, error: exErr } = await serviceClient.from("personnel").select("*").eq("id", linkPersonnelId).is("deleted_at", null).maybeSingle();
+        const { data: existing, error: exErr } = await serviceClient.from("personnel").select(PERSONNEL_SAFE_COLUMNS).eq("id", linkPersonnelId).is("deleted_at", null).maybeSingle();
         if (exErr || !existing) {
           return new Response(JSON.stringify({ error: "Selected person not found" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         }
         const fill: Record<string, unknown> = {};
         for (const k of ["phone", "date_of_birth", "address", "city", "state", "zip", "work_authorization_type", "work_auth_expiry", "ssn_last_four", "ssn_full", "citizenship_status", "immigration_status"]) {
           // ssn_full is always NULL at rest; "blank" for the SSN means no encrypted value exists yet.
-          const blank = k === "ssn_full" ? !existing.ssn_encrypted : (existing[k] === null || existing[k] === "");
+          const blank = k === "ssn_full" ? !existing.ssn_last_four : (existing[k] === null || existing[k] === "");
           if (blank && registration[k]) fill[k] = registration[k];
         }
         const sameEmail = (existing.email ?? "").toLowerCase() === (registration.email ?? "").toLowerCase();

@@ -7,7 +7,7 @@ import { limitWorkspaceTabs,migrateWorkspaceTabs,type WorkspaceTab } from '@/lib
 import { getPageName } from './useRecentPages';
 export type AppTab=WorkspaceTab;
 export const HOME_KEY='/';
-export const shouldTrackWorkspace=(path:string)=>!['/vendors/onboarding','/auth','/unauthorized','/apply','/onboard','/portal','/subcontractor','/punch','/kiosk','/sign','/agency','/customer','/join'].some(p=>path===p||path.startsWith(p+'/'));
+export const shouldTrackWorkspace=(path:string)=>!['/vendors/onboarding','/auth','/unauthorized','/apply','/work','/onboard','/portal','/subcontractor','/punch','/kiosk','/sign','/agency','/customer','/join'].some(p=>path===p||path.startsWith(p+'/'));
 function useWorkspaceState(){
  const {user}=useAuth(),location=useLocation(),navigate=useNavigate(),guard=useNavigationGuard();
  const storageKey=`workspaceTabs:v2:${user?.id||'signed-out'}`;

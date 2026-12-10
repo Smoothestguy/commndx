@@ -1,3 +1,4 @@
+import { REGISTRATION_SAFE_COLUMNS } from "../_shared/personnelColumns.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -81,7 +82,7 @@ Deno.serve(async (req) => {
     // Fetch the registration
     const { data: registration, error: regError } = await serviceClient
       .from("personnel_registrations")
-      .select("*, personnel_id, vendor_id, customer_id")
+      .select(REGISTRATION_SAFE_COLUMNS)
       .eq("id", registrationId)
       .single();
 

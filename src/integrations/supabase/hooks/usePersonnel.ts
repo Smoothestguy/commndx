@@ -1,3 +1,4 @@
+import { PERSONNEL_SAFE_COLUMNS } from "@/lib/personnelColumns";
 import { personnelSearchGroups } from "@/lib/personnelSearch";
 import { createPersonnelOverride, parseDuplicateError } from "@/lib/contactMatches";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ type PersonnelInsert = Database["public"]["Tables"]["personnel"]["Insert"];
 type PersonnelUpdate = Database["public"]["Tables"]["personnel"]["Update"];
 
 /** List columns: every personnel column except the three base64 onboarding signature images (~10 MB across rows) and SSN/ITIN/bank numbers (plain or encrypted), which are read only through the logged server functions in sensitivePersonnelData. */
-export const PERSONNEL_LIST_COLUMNS = "id,personnel_number,first_name,last_name,email,phone,address,city,state,zip,date_of_birth,photo_url,hourly_rate,rating,status,ssn_last_four,work_authorization_status,work_authorization_type,work_auth_expiry,id_document_url,i9_completed_at,everify_status,everify_case_number,everify_verified_at,everify_expiry,notes,created_at,updated_at,citizenship_status,immigration_status,user_id,vendor_id,applicant_id,pay_rate,bill_rate,linked_vendor_id,onboarding_status,onboarding_completed_at,home_lat,home_lng,geocoded_at,geocode_source,is_geocodable,merged_into_id,merged_at,merged_by,merge_reason,bank_name,bank_account_type,direct_deposit_signed_at,tax_classification,tax_ein,tax_business_name,w9_signed_at,w9_certification,ica_signed_at,portal_required,deleted_at,deleted_by,bank_account_last4,banking_info_updated_at,banking_info_updated_by,non_billable,employer_customer_id,on_bench,bench_rank,bench_note,gender,sms_consent_at,sms_consent_version,photo_consent_at,photo_consent_version,background_consent_at,background_consent_version,email_verified_at,email_verified_source,phone_verified_at,phone_verified_source,email_bounced_at,phone_confirmed_at";
+export const PERSONNEL_LIST_COLUMNS = "id,personnel_number,first_name,last_name,email,phone,address,city,state,zip,date_of_birth,photo_url,hourly_rate,rating,status,ssn_last_four,work_authorization_status,work_authorization_type,work_auth_expiry,id_document_url,i9_completed_at,everify_status,everify_case_number,everify_verified_at,everify_expiry,notes,created_at,updated_at,citizenship_status,immigration_status,user_id,vendor_id,applicant_id,pay_rate,bill_rate,linked_vendor_id,onboarding_status,onboarding_completed_at,home_lat,home_lng,geocoded_at,geocode_source,is_geocodable,merged_into_id,merged_at,merged_by,merge_reason,bank_name,bank_account_type,direct_deposit_signed_at,tax_classification,tax_ein,tax_business_name,w9_signed_at,w9_certification,ica_signed_at,portal_required,deleted_at,deleted_by,bank_account_last4,banking_info_updated_at,banking_info_updated_by,non_billable,employer_customer_id,on_bench,bench_rank,bench_note,gender,sms_consent_at,sms_consent_version,photo_consent_at,photo_consent_version,background_consent_at,background_consent_version,email_verified_at,email_verified_source,phone_verified_at,phone_verified_source,email_bounced_at,phone_confirmed_at,referral_code,sms_consent_requested_at,sms_opted_out";
 
 export const usePersonnel = (filters?: {
   status?: string;
@@ -86,7 +87,7 @@ export const useAssignPersonnelToVendor = () => {
         .from("personnel")
         .update({ vendor_id: vendorId })
         .eq("id", personnelId)
-        .select()
+        .select(PERSONNEL_SAFE_COLUMNS)
         .single();
 
       if (error) throw error;
@@ -148,9 +149,7 @@ export const usePersonnelById = (id: string | undefined) => {
 
       const { data, error } = await supabase
         .from("personnel")
-        .select(
-          `
-          *,
+        .select(`${PERSONNEL_SAFE_COLUMNS},
           certifications:personnel_certifications(*),
           languages:personnel_languages(*),
           capabilities:personnel_capabilities(*),
@@ -177,9 +176,9 @@ export const useAddPersonnel = () => {
       let data: any; let error: any;
       if (overrideReason) {
         const id = await createPersonnelOverride(personnel as Record<string, unknown>, overrideReason);
-        ({ data, error } = await supabase.from("personnel").select().eq("id", id).single());
+        ({ data, error } = await supabase.from("personnel").select(PERSONNEL_SAFE_COLUMNS).eq("id", id).single());
       } else {
-        ({ data, error } = await supabase.from("personnel").insert(personnel).select().single());
+        ({ data, error } = await supabase.from("personnel").insert(personnel).select(PERSONNEL_SAFE_COLUMNS).single());
       }
 
       if (error) throw error;
@@ -220,7 +219,7 @@ export const useBulkAddPersonnel = () => {
       const { data, error } = await supabase
         .from("personnel")
         .insert(personnelList)
-        .select();
+        .select(PERSONNEL_SAFE_COLUMNS);
 
       if (error) throw error;
       return data;
@@ -251,7 +250,7 @@ export const useUpdatePersonnel = () => {
       // Fetch original for audit
       const { data: originalData } = await supabase
         .from("personnel")
-        .select("*")
+        .select(PERSONNEL_SAFE_COLUMNS)
         .eq("id", id)
         .single();
 
@@ -259,7 +258,7 @@ export const useUpdatePersonnel = () => {
         .from("personnel")
         .update(updates)
         .eq("id", id)
-        .select()
+        .select(PERSONNEL_SAFE_COLUMNS)
         .single();
 
       if (error) throw error;
@@ -324,7 +323,7 @@ export const useUpdatePersonnelRating = () => {
       // Fetch original for audit
       const { data: originalData } = await supabase
         .from("personnel")
-        .select("*")
+        .select(PERSONNEL_SAFE_COLUMNS)
         .eq("id", id)
         .single();
 
@@ -332,7 +331,7 @@ export const useUpdatePersonnelRating = () => {
         .from("personnel")
         .update({ rating })
         .eq("id", id)
-        .select()
+        .select(PERSONNEL_SAFE_COLUMNS)
         .single();
 
       if (error) throw error;
@@ -370,7 +369,7 @@ export const useDeletePersonnel = () => {
       // Fetch original for audit
       const { data: originalData } = await supabase
         .from("personnel")
-        .select("*")
+        .select(PERSONNEL_SAFE_COLUMNS)
         .eq("id", id)
         .single();
 
@@ -515,7 +514,7 @@ export const useReactivatePersonnel = () => {
     mutationFn: async (id: string) => {
       const { data: originalData } = await supabase
         .from("personnel")
-        .select("*")
+        .select(PERSONNEL_SAFE_COLUMNS)
         .eq("id", id)
         .single();
 
@@ -523,7 +522,7 @@ export const useReactivatePersonnel = () => {
         .from("personnel")
         .update({ status: "active" })
         .eq("id", id)
-        .select()
+        .select(PERSONNEL_SAFE_COLUMNS)
         .single();
 
       if (error) throw error;

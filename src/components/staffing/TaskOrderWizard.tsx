@@ -384,7 +384,7 @@ export function TaskOrderWizard({
           taskOrderId: created.id,
           formTemplateId: formTemplateId || undefined,
         });
-        const publicUrl = `${window.location.origin}/apply/${posting.public_token}`;
+        const publicUrl = `${window.location.origin}/apply/${posting.public_token}?src=direct`;
         try {
           await navigator.clipboard.writeText(publicUrl);
         } catch {

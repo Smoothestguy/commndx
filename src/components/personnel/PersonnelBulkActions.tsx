@@ -7,6 +7,7 @@ import { SendSiteTextDialog } from '@/components/project-hub/SendSiteTextDialog'
 import { TagInput } from './PersonnelTags';
 import { BulkAssignLocationDialog } from './BulkAssignLocationDialog';
 import { BulkSetEmployerDialog } from './BulkSetEmployerDialog';
+import { RequestTextConsentDialog } from './RequestTextConsentDialog';
 import { useUserRole } from '@/hooks/useUserRole';
 import { Building2 } from 'lucide-react';
 import { useAddTags, useBulkPersonnelUpdate } from '@/hooks/usePersonnelTags';
@@ -24,6 +25,7 @@ export function PersonnelBulkActions({ people, worksFor, tagsByPerson, onDone, l
   const [tagOpen, setTagOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [empOpen, setEmpOpen] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
   const { isAdmin, isManager } = useUserRole();
   const upd = useBulkPersonnelUpdate();
   const addTags = useAddTags();
@@ -61,10 +63,12 @@ export function PersonnelBulkActions({ people, worksFor, tagsByPerson, onDone, l
         </DropdownMenuContent>
       </DropdownMenu>
       {(isAdmin || isManager) && <Button size="sm" variant="outline" onClick={() => setEmpOpen(true)}><Building2 className="h-4 w-4 mr-1" />Set employer</Button>}
+      {(isAdmin || isManager) && <Button size="sm" variant="outline" onClick={() => setConsentOpen(true)}><MessageSquare className="h-4 w-4 mr-1" />Request text consent</Button>}
       <Button size="sm" variant="outline" onClick={exportCsv}><Download className="h-4 w-4 mr-1" />Export</Button>
       <BulkAssignLocationDialog open={assignOpen} onOpenChange={setAssignOpen} personnelIds={ids} onDone={onDone} />
       <BulkSetEmployerDialog open={empOpen} onOpenChange={setEmpOpen} personnelIds={ids} locationId={locationId} onDone={onDone} />
       <SendSiteTextDialog open={textOpen} onOpenChange={setTextOpen} personnelIds={ids} />
+      <RequestTextConsentDialog open={consentOpen} onOpenChange={setConsentOpen} personnelIds={ids} />
     </>
   );
 }

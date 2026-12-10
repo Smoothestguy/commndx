@@ -28,3 +28,9 @@
 - ZIP-center coordinates come from the `zip_centroids` table via DB trigger `fill_zip_centroid` (geocode_source `zip_centroid`); never geocode ZIPs per request, and precise coordinates always win.
 - Recall ranking and text eligibility live in `_recall_candidates_core` (service-only, has phones) and `recall_candidates` (manager view, no phones); the browser sends personnel ids only and `invite-past-workers-sms` recall mode resolves recipients. Why: consent rules cannot be bypassed from the client.
 - Crew rating prompts go through `requestRateCrew` (`src/lib/rateCrewPrompt.ts`) and the app-wide `RateCrewHost`; rollup, auto-bench and do-not-rehire stay in the `apply_assignment_rating` trigger.
+- Personnel / registration reads name their columns via `src/lib/personnelColumns.ts` (server copy `supabase/functions/_shared/personnelColumns.ts`); `personnelColumns.test.js` fails on any wildcard or bare `.select()`. Why: SSN/bank columns get locked at the database; `select *` would then fail.
+- An application's position is `applications.position_id` (DB trigger resolves it from `answers.position_id`, else the exact label); fill bars and shortlists read it first via `appliedTo` in `applicationScore.ts`.
+- Application source/referrer are set only server-side (`apply_application_attribution`, first touch wins; invite links via `quick_apply_invites.source`). The browser only forwards `?src`/`?ref` kept by `src/lib/applySource.ts`; build links with `applyLinks.ts` / `withSource`.
+- Recruiting results come only from the `recruiting_metrics` RPC (admin/manager); never recompute in the UI.
+- Worker text consent is written only by `onboarding_sms_consent`, `set_my_sms_consent` and the signed Twilio YES/STOP replies; `send-sms` refuses via `sms_blocked_for`. Why: consent must be provable.
+- Tests: `bun test src` (bun:test) for the app, `deno test` for `supabase/functions`.

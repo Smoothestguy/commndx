@@ -34,7 +34,7 @@ export const InviteNearbyApplicantsDialog = ({ open, onOpenChange, posting }: Pr
   const taskTitle = posting?.project_task_orders?.title ?? "this job";
   const link =
     typeof window !== "undefined"
-      ? `${window.location.origin}/apply/${posting?.public_token}`
+      ? `${window.location.origin}/apply/${posting?.public_token}?src=nearby`
       : "";
 
   const [radius, setRadius] = useState<number>(50);

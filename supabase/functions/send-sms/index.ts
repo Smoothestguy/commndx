@@ -94,6 +94,21 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // Never text someone who opted out (applicant or worker record, or any record on the same number).
+    const { data: blocked, error: blockedErr } = await supabaseClient.rpc("sms_blocked_for", {
+      p_type: recipientType, p_id: recipientId, p_phone: recipientPhone,
+    });
+    if (blockedErr || blocked === true) {
+      return new Response(JSON.stringify({
+        error: blockedErr ? "Could not confirm text consent" : "Recipient opted out of texts",
+        errorCode: "opted_out",
+        errorTitle: blockedErr ? "Could not check opt-out status" : "Opted out of texts",
+        errorDescription: blockedErr
+          ? "We could not confirm this person still accepts texts, so nothing was sent. Try again."
+          : `${recipientName} opted out of text messages, so this text was not sent.`,
+      }), { status: 409, headers: { "Content-Type": "application/json", ...corsHeaders } });
+    }
+
     // Format phone number with country code if missing
     const formattedPhone = cleanPhone.length === 10 ? `+1${cleanPhone}` : `+${cleanPhone}`;
 
@@ -111,7 +126,7 @@ Deno.serve(async (req: Request) => {
         sent_by: user.id,
         status: 'pending'
       })
-      .select()
+      .select("id")
       .single();
 
     if (insertError) {
@@ -205,6 +220,9 @@ Deno.serve(async (req: Request) => {
         errorCode = "blocked";
         errorTitle = "Message Blocked";
         errorDescription = "The recipient has opted out of receiving messages.";
+        // The carrier says this number opted out: remember it so nobody texts it again.
+        if (recipientType === "applicant") await supabaseClient.from("applicants").update({ sms_opted_out: true }).eq("id", recipientId);
+        if (recipientType === "personnel") await supabaseClient.from("personnel").update({ sms_opted_out: true }).eq("id", recipientId);
       } else if (twilioErrorCode === 21408) {
         errorCode = "undeliverable";
         errorTitle = "Number Not Reachable";

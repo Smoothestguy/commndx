@@ -1,3 +1,13 @@
+# Phase 4 — apply friction, positions, sources, metrics, carry-overs
+- [x] 1 Form friction: auto-normalised phone/email/ZIP/names, error toast + scroll, editable empty locked fields, optional work-auth/start/transport, one-tap consent, phone-first confirmed live.
+- [x] 2 Position accuracy: position_id + trigger + backfill (520), single position auto-selected, matcher generic-term fix + rescore; public position list repaired for applicants and made read-only.
+- [x] 3 Source tracking, tagged links, "Copy link for…", referral codes, open-jobs page, referrer on application, Referrals count.
+- [x] 4 Recruiting metrics function, project header strip, company card with by-source table.
+- [x] 5 Applicant direct text: recipient type allowed, opt-out refusal, error shown in Messages.
+- [x] 6 Worker text consent: onboarding checkbox, portal switch, request action (single + bulk), YES/STOP replies.
+- [x] 7 Explicit personnel columns + guard test; revoke proposal in docs/proposals (NOT applied).
+- Not exercised live: real sends (direct applicant text, consent request, YES/STOP reply), a real application submit, worker portal and onboarding screens in a browser.
+
 # Sign-in template grid cleanup
 ## Worker punch demo
 - [x] Shared in-memory /punch/demo, late/early and EN/ES, simulated GPS and admin-only demo SMS branch. Browser in/out/reasons verified zero backend calls/punch storage; owner Settings send intercepted (no real SMS), desktop/phone checked. Typecheck and 574 tests passed; SMS branch deployed, no data writes or publishing.

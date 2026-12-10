@@ -58,7 +58,7 @@ export function InvitePastWorkersDialog({ open, onOpenChange, posting }: Props) 
   const taskTitle = taskOrder?.title ?? "our next job";
   const publicToken = posting?.public_token;
   const link = typeof window !== "undefined"
-    ? `${window.location.origin}/apply/${publicToken}`
+    ? `${window.location.origin}/apply/${publicToken}?src=past_workers`
     : "";
 
   // Publicly-shown top-of-range pay

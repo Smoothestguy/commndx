@@ -12,6 +12,9 @@ export interface ScoreBreakdown {
   flags?: { key: string; label: string }[];
 }
 export interface ScoredApplication {
+  /** Exact position applied for; older applications only carry the label in answers. */
+  position_id?: string | null;
+  answers?: unknown;
   status: string;
   score?: number | null;
   score_breakdown?: unknown;
@@ -50,10 +53,26 @@ export function positionScore(app: ScoredApplication, label: string): number {
   return Math.max(0, Math.min(100, total - skill + entry[1].points));
 }
 
-/** Pending applicants best matching a position, best first. */
-export function topForPosition<T extends ScoredApplication>(apps: T[], label: string, limit = 10): T[] {
+export interface PositionRef { id?: string | null; position_label: string }
+
+/** Which position the applicant chose: position_id first, the answer label as fallback. */
+export function appliedTo(app: ScoredApplication, position: PositionRef): "this" | "other" | "none" {
+  if (app.position_id) return position.id ? (app.position_id === position.id ? "this" : "other") : "none";
+  const ans = app.answers && typeof app.answers === "object" ? (app.answers as Record<string, unknown>).position_applying_for : null;
+  const label = typeof ans === "string" ? ans.trim().toLowerCase() : "";
+  if (!label) return "none";
+  return label === position.position_label.trim().toLowerCase() ? "this" : "other";
+}
+
+/**
+ * Pending applicants best matching a position, best first. Someone who chose a different position on
+ * this posting belongs on that position's list, not this one; applicants with no choice appear on all.
+ */
+export function topForPosition<T extends ScoredApplication>(apps: T[], position: string | PositionRef, limit = 10): T[] {
+  const ref: PositionRef = typeof position === "string" ? { position_label: position } : position;
+  const label = ref.position_label;
   return apps
-    .filter((a) => isPending(a.status) && !hasFlag(a, "do_not_rehire"))
+    .filter((a) => isPending(a.status) && !hasFlag(a, "do_not_rehire") && (typeof position === "string" || appliedTo(a, ref) !== "other"))
     .map((a) => ({ a, s: positionScore(a, label) }))
     .sort((x, y) => y.s - x.s || ageDays(x.a) - ageDays(y.a))
     .slice(0, limit)

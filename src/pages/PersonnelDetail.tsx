@@ -1,3 +1,5 @@
+import { ReferralsChip } from "@/components/staffing/ApplicationSource";
+import { RequestTextConsentDialog } from "@/components/personnel/RequestTextConsentDialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { OnboardingDeliveryBadges } from "@/components/personnel/OnboardingDeliveryAlerts";
 import { IntakeProfileCard } from "@/components/intake/IntakeProfileCard";
@@ -82,6 +84,7 @@ const PersonnelDetail = () => {
   const [reissueOpen, setReissueOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const updateRating = useUpdatePersonnelRating();
+  const [consentRequestOpen, setConsentRequestOpen] = useState(false);
   const updatePersonnel = useUpdatePersonnel();
   const { data: w9Form } = usePersonnelW9Form(id);
   const { data: personnelReimbursements } = usePersonnelReimbursements(id);
@@ -386,6 +389,7 @@ const PersonnelDetail = () => {
                 <div className="flex flex-wrap gap-2">
                   {getStatusBadge()}
                   <OnboardingDeliveryBadges personnelId={personnel.id} />
+                  {(isAdmin || isManager) && <ReferralsChip personnelId={personnel.id} />}
                   {personnel.onboarding_status === "pending" && (
                     <Badge variant="outline" className="gap-1">
                       <Clock className="h-3 w-3" />
@@ -496,6 +500,11 @@ const PersonnelDetail = () => {
                     <Select value={personnel.employer_customer_id || "__none__"} onValueChange={v => updatePersonnel.mutate({ id: personnel.id, updates: v === "__none__" ? { employer_customer_id: null } : employerIds(v, null) })} disabled={updatePersonnel.isPending}><SelectTrigger aria-label="Employer (customer)" className="h-8 w-full sm:w-64"><SelectValue placeholder="Employer (customer)" /></SelectTrigger><SelectContent><SelectItem value="__none__">No customer employer</SelectItem>{customers.map(customer => <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>)}</SelectContent></Select>
                   </>}
                   <NonBillableChip value={personnel.non_billable} employer={personnel.employer_customer_id ? (customers.find(c => c.id === personnel.employer_customer_id)?.name ? `${customers.find(c => c.id === personnel.employer_customer_id)?.name} (customer)` : undefined) : agencies.find(v => v.id === personnel.vendor_id)?.name} />
+                  {(isAdmin || isManager) && (personnel.sms_opted_out
+                    ? <Badge variant="outline" className="text-destructive">Opted out of texts</Badge>
+                    : personnel.sms_consent_at
+                      ? <Badge variant="outline">Text consent on file</Badge>
+                      : <Button size="sm" variant="outline" className="h-8" onClick={() => setConsentRequestOpen(true)}>Request text consent</Button>)}
                   {(isAdmin || isManager) ? <Button size="sm" variant={personnel.on_bench ? "secondary" : "outline"} className="h-8" disabled={updatePersonnel.isPending} onClick={() => updatePersonnel.mutate({ id: personnel.id, updates: personnel.on_bench ? { on_bench: false, bench_rank: null } : { on_bench: true } })}><BenchStar on className={personnel.on_bench ? "" : "fill-none"} />&nbsp;{personnel.on_bench ? "On bench" : "Add to bench"}</Button> : <BenchStar on={personnel.on_bench} />}
                   {!personnel.employer_customer_id && personnel.vendor_id && (
                     <Link to={`/vendors/${personnel.vendor_id}`}>
@@ -1093,6 +1102,7 @@ const PersonnelDetail = () => {
         personnelId={id}
       />
 
+      <RequestTextConsentDialog open={consentRequestOpen} onOpenChange={setConsentRequestOpen} personnelIds={personnel ? [personnel.id] : []} />
       <Dialog open={editDialogOpen} onOpenChange={(open) => {
         setEditDialogOpen(open);
         if (!open) setDefaultEditTab("personal");
@@ -1102,7 +1112,7 @@ const PersonnelDetail = () => {
             <DialogTitle>Edit Personnel</DialogTitle>
           </DialogHeader>
           <PersonnelForm
-            personnel={personnel}
+            personnel={personnel as any}
             onSuccess={() => setEditDialogOpen(false)}
             onCancel={() => setEditDialogOpen(false)}
             defaultTab={defaultEditTab}
