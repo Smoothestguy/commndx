@@ -482,3 +482,26 @@
 # Phase 8b — security findings from the publish notice
 - [x] 30 server actions now refuse signed-out callers; change-order signature link token validated.
 - [ ] Remaining scan findings (database access rules, file storage rules, log contents, export formulas) need a fresh deep scan and an owner-approved pass.
+
+# Phase 15 — hardening
+- [x] 0a Saved code matches live build before start (App-CXSNyAXj.js, index-C4UjPNU3.js identical)
+- [ ] 0b Re-check before publish
+- [ ] 1 Onboarding completion requires verified device (server)
+- [ ] 2 Move prompt for different site in same project
+- [ ] 3 Staff read-only recruiting; decisions admin/manager only (server + UI)
+- [ ] 4 Detail-dialog approve creates vendor only for Personnel + Vendor
+- [ ] 5 Remove false "Existing worker found"
+- [ ] 6 Stop 406 permissions request for non-admins
+- [ ] 7 44px tap targets (header, apply language switch, footer links)
+- [ ] 8 rules-of-hooks fixes (2 dashboards, 1 layout)
+- [ ] 9 Slow requests (project agencies, people lists) with before/after
+- [ ] 10 Realtime publication trimmed; Audit Logs on interval/Refresh
+- [ ] 11 RLS initplan wrapping with policy diff + role matrix
+- [ ] 12 Cron: one watchdog (18), one scheduled_close_punches
+- [ ] 13 check_returning_contact uniform + rate limit
+- [ ] 14 Drop old complete_personnel_onboarding overload
+- [ ] 15 Notification pruning monthly + capped badge
+- [ ] 16 Uptime alert
+- [ ] 17 Active on closed sites review card
+- [ ] 18 One-click unsubscribe on job invite email; all sends respect opt-out
+- [ ] Verify 390/1280, role matrix, tests, typecheck, security scan, publish, confirm live
