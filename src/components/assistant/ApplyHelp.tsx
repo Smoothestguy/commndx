@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LifeBuoy, X } from "lucide-react";
 import { HelpChat, type HelpMsg } from "./HelpChat";
-import { askApplicant, HELP_TEXT } from "@/lib/assistant";
+import { askApplicant, HELP_TEXT, helpStatus } from "@/lib/assistant";
 
 /** Apply-page help: general answers only. It has no access to applications and keeps the chat only on this screen. */
 export function ApplyHelp({ lang, raised = false }: { lang: "en" | "es"; raised?: boolean }) {
   const t = HELP_TEXT[lang];
   const [open, setOpen] = useState(false), [messages, setMessages] = useState<HelpMsg[]>([]);
+  const [on, setOn] = useState(false);
+  useEffect(() => { let live = true; void helpStatus().then((r) => { if (live) setOn(r.applicant); }); return () => { live = false; }; }, []);
+  if (!on) return null;
   if (!open) return (
     <button type="button" onClick={() => setOpen(true)} data-testid="apply-help-open" style={{ marginBottom: "env(safe-area-inset-bottom)" }}
       className={`fixed right-4 z-40 inline-flex h-12 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-lg ${raised ? "bottom-24 sm:bottom-4" : "bottom-4"}`}>

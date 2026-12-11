@@ -122,7 +122,7 @@ async function siteRoster(c: Ctx, a: Out): Promise<Out> {
       : ar?.arrived_at ? 'arrived' : ar?.departed_at ? (t(ar.eta_at) > t(ar.report_at) ? 'late' : 'on the way')
       : ar?.leave_by_at && t(ar.leave_by_at) + 15 * 60_000 < now ? 'not left' : 'booked';
     count[status] = (count[status] ?? 0) + 1;
-    return { name: name(person as never), personnel_number: person?.personnel_number, role: r.role_label, shift: r.shift_choice, status, late_minutes: vp?.late_minutes ?? null, expected_arrival: ar?.eta_at ?? null, arrived_at: ar?.arrived_at ?? null, checked_in_at: vp?.checked_in_at ?? null, link: `/personnel/${pid}` };
+    return { name: name(person as never), personnel_number: person?.personnel_number, role: r.role_label, shift: r.shift_choice, status, late_minutes: vp?.late_minutes ?? null, report_time: ar?.report_at ?? null, expected_arrival: ar?.eta_at ?? null, arrived_at: ar?.arrived_at ?? null, checked_in_at: vp?.checked_in_at ?? null, link: `/personnel/${pid}` };
   });
   return { site: { name: l.name, city: l.city, state: l.state, status: l.status, timezone: l.timezone, link: siteLink(l) }, window: 'last 18 hours', counts: count, people };
 }

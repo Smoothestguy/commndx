@@ -4,14 +4,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { HelpChat, type HelpMsg } from "./HelpChat";
-import { askStaffToCall, askWorker, deleteWorkerChat, HELP_TEXT, workerHistory } from "@/lib/assistant";
+import { askStaffToCall, askWorker, deleteWorkerChat, HELP_TEXT, helpStatus, workerHistory } from "@/lib/assistant";
 
 /** Worker help: answers only about the signed-in worker's own record. The one thing it can do is ask staff to call. */
 export function WorkerHelpCard({ lang }: { lang: "en" | "es" }) {
   const t = HELP_TEXT[lang];
   const [open, setOpen] = useState(false), [messages, setMessages] = useState<HelpMsg[]>([]), [chatId, setChatId] = useState<string | null>(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => { let live = true; void helpStatus().then((r) => { if (live) setOn(r.worker); }); return () => { live = false; }; }, []);
   const [reason, setReason] = useState(""), [note, setNote] = useState<string | null>(null), [busy, setBusy] = useState(false);
   useEffect(() => { if (!open) return; let live = true; void workerHistory().then((h) => { if (live && h.messages.length) { setChatId(h.chat_id); setMessages(h.messages.map((m) => ({ id: m.id, role: m.role, content: m.content }))); } }); return () => { live = false; }; }, [open]);
+  if (!on) return null;
   if (!open) return <Button variant="outline" className="h-11 w-full justify-start gap-2 sm:w-auto" onClick={() => setOpen(true)} data-testid="worker-help-open"><LifeBuoy className="h-4 w-4" />{t.open}</Button>;
   const call = async () => { setBusy(true); const ok = await askStaffToCall(reason || [...messages].reverse().find((m) => m.role === "user")?.content || ""); setBusy(false); setNote(ok ? t.callSent : t.callFailed); if (ok) setReason(""); };
   const wipe = async () => { setBusy(true); const ok = await deleteWorkerChat(); setBusy(false); if (ok) { setMessages([]); setChatId(null); setNote(t.deleted); } };

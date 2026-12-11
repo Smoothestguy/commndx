@@ -60,6 +60,18 @@ export async function workerHistory(): Promise<{ chat_id: string | null; message
 export async function deleteWorkerChat(): Promise<boolean> { const { data, error } = await supabase.functions.invoke("ai-assistant", { body: { action: "delete_chat", audience: "worker" } }); return !error && !!data?.deleted; }
 export async function askStaffToCall(reason: string): Promise<boolean> { const { data, error } = await supabase.functions.invoke("ai-assistant", { body: { action: "call_me", reason: reason.slice(0, 200) } }); return !error && !!data?.sent; }
 
+let statusAt = 0, statusReq: Promise<{ worker: boolean; applicant: boolean }> | null = null;
+/** Whether the owner has switched worker / applicant help on. Any failure counts as off, so a Help button never shows for help that cannot answer. */
+export function helpStatus(): Promise<{ worker: boolean; applicant: boolean }> {
+  if (!statusReq || Date.now() - statusAt > 5 * 60_000) {
+    statusAt = Date.now();
+    statusReq = supabase.functions.invoke("ai-assistant", { body: { action: "status" } })
+      .then(({ data, error }) => ({ worker: !error && data?.worker === true, applicant: !error && data?.applicant === true }))
+      .catch(() => ({ worker: false, applicant: false }));
+  }
+  return statusReq;
+}
+
 /** Every word of the worker and applicant help, one language at a time. */
 export const HELP_TEXT = {
   en: {

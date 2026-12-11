@@ -22,6 +22,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('history'), audience: z.enum(['staff', 'worker']) }),
   z.object({ action: z.literal('delete_chat'), audience: z.enum(['staff', 'worker']) }),
   z.object({ action: z.literal('call_me'), reason: z.string().trim().max(200).optional() }),
+  z.object({ action: z.literal('status') }),
 ]);
 
 async function hmac(key: string, value: string) {
@@ -41,6 +42,12 @@ Deno.serve(async (req) => {
   const uiLang: 'en' | 'es' = ('lang' in v && v.lang) || 'en';
 
   try {
+    // Which help the owner has switched on, so the worker and apply pages can hide the Help button while it is off.
+    if (v.action === 'status') {
+      const s = await svc.from('ai_assistant_settings').select('worker_enabled, applicant_enabled').eq('id', 1).single();
+      if (s.error) throw s.error;
+      return json({ worker: !!s.data.worker_enabled, applicant: !!s.data.applicant_enabled });
+    }
     // ---- who is asking -------------------------------------------------------------------------------
     const audience: Audience = v.action === 'call_me' ? 'worker' : v.action === 'ask' ? 'applicant' : v.audience;
     let uid: string | null = null, me: Worker | null = null, actor = '', actor2: string | null = null;
@@ -74,6 +81,9 @@ Deno.serve(async (req) => {
       return json({ deleted: true });
     }
     if (v.action === 'call_me') {
+      const on = await svc.from('ai_assistant_settings').select('worker_enabled').eq('id', 1).single();
+      if (on.error) throw on.error;
+      if (!on.data.worker_enabled) return json({ sent: false, unavailable: 'off' });
       // The only write the assistant feature makes: one notice in the staff bell. Nobody is texted or emailed.
       const who = [me!.first_name, me!.last_name].filter(Boolean).join(' ') || 'A worker';
       const key = `worker_call_${me!.id}`;
