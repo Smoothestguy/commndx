@@ -1607,6 +1607,141 @@ export type Database = {
           },
         ]
       }
+      assignment_checkins: {
+        Row: {
+          call_list_at: string | null
+          cant_reason: string | null
+          checked_in_at: string | null
+          checked_in_by: string | null
+          checked_in_via: string | null
+          created_at: string
+          deadline_at: string
+          delivered_at: string | null
+          eta_minutes: number | null
+          final_at: string | null
+          final_sent_at: string | null
+          id: string
+          kept_at: string | null
+          kept_by: string | null
+          late_add: boolean
+          location_assignment_id: string
+          location_id: string
+          needs_lodging: boolean | null
+          needs_ride: boolean | null
+          on_my_way_at: string | null
+          open_sent_at: string | null
+          opens_at: string
+          personnel_id: string
+          prior_assigned_status: string | null
+          reinstate_requested_at: string | null
+          remind_at: string | null
+          reminder_sent_at: string | null
+          start_at: string
+          start_date: string
+          status: string
+          unassigned_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          call_list_at?: string | null
+          cant_reason?: string | null
+          checked_in_at?: string | null
+          checked_in_by?: string | null
+          checked_in_via?: string | null
+          created_at?: string
+          deadline_at: string
+          delivered_at?: string | null
+          eta_minutes?: number | null
+          final_at?: string | null
+          final_sent_at?: string | null
+          id?: string
+          kept_at?: string | null
+          kept_by?: string | null
+          late_add?: boolean
+          location_assignment_id: string
+          location_id: string
+          needs_lodging?: boolean | null
+          needs_ride?: boolean | null
+          on_my_way_at?: string | null
+          open_sent_at?: string | null
+          opens_at: string
+          personnel_id: string
+          prior_assigned_status?: string | null
+          reinstate_requested_at?: string | null
+          remind_at?: string | null
+          reminder_sent_at?: string | null
+          start_at: string
+          start_date: string
+          status?: string
+          unassigned_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          call_list_at?: string | null
+          cant_reason?: string | null
+          checked_in_at?: string | null
+          checked_in_by?: string | null
+          checked_in_via?: string | null
+          created_at?: string
+          deadline_at?: string
+          delivered_at?: string | null
+          eta_minutes?: number | null
+          final_at?: string | null
+          final_sent_at?: string | null
+          id?: string
+          kept_at?: string | null
+          kept_by?: string | null
+          late_add?: boolean
+          location_assignment_id?: string
+          location_id?: string
+          needs_lodging?: boolean | null
+          needs_ride?: boolean | null
+          on_my_way_at?: string | null
+          open_sent_at?: string | null
+          opens_at?: string
+          personnel_id?: string
+          prior_assigned_status?: string | null
+          reinstate_requested_at?: string | null
+          remind_at?: string | null
+          reminder_sent_at?: string | null
+          start_at?: string
+          start_date?: string
+          status?: string
+          unassigned_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assignment_checkins_location_assignment_id_fkey"
+            columns: ["location_assignment_id"]
+            isOneToOne: false
+            referencedRelation: "location_assignments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_checkins_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_checkins_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_checkins_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assignment_confirmations: {
         Row: {
           created_at: string
@@ -6068,6 +6203,7 @@ export type Database = {
           mission_day: string | null
           mission_note: string | null
           personnel_id: string
+          report_date: string | null
           role_label: string | null
           shift_choice: string | null
           source_application_id: string | null
@@ -6084,6 +6220,7 @@ export type Database = {
           mission_day?: string | null
           mission_note?: string | null
           personnel_id: string
+          report_date?: string | null
           role_label?: string | null
           shift_choice?: string | null
           source_application_id?: string | null
@@ -6099,6 +6236,7 @@ export type Database = {
           mission_day?: string | null
           mission_note?: string | null
           personnel_id?: string
+          report_date?: string | null
           role_label?: string | null
           shift_choice?: string | null
           source_application_id?: string | null
@@ -7310,6 +7448,7 @@ export type Database = {
           work_authorization_type:
             | Database["public"]["Enums"]["work_auth_type"]
             | null
+          worker_text_exempt: boolean
           zip: string | null
         }
         ComputedFields: never
@@ -7420,6 +7559,7 @@ export type Database = {
           work_authorization_type?:
             | Database["public"]["Enums"]["work_auth_type"]
             | null
+          worker_text_exempt?: boolean
           zip?: string | null
         }
         Update: {
@@ -7529,6 +7669,7 @@ export type Database = {
           work_authorization_type?:
             | Database["public"]["Enums"]["work_auth_type"]
             | null
+          worker_text_exempt?: boolean
           zip?: string | null
         }
         Relationships: [
@@ -9972,6 +10113,11 @@ export type Database = {
       project_locations: {
         Row: {
           address: string | null
+          checkin_deadline_hours: number
+          checkin_enabled: boolean
+          checkin_final_hours: number
+          checkin_open_hours: number
+          checkin_remind_hours: number
           city: string | null
           closed_at: string | null
           closed_by: string | null
@@ -10004,6 +10150,7 @@ export type Database = {
           project_number: string | null
           scope: string | null
           sort_order: number
+          standby_auto_offer: boolean
           state: string | null
           status: string
           timezone: string | null
@@ -10014,6 +10161,11 @@ export type Database = {
         ComputedFields: never
         Insert: {
           address?: string | null
+          checkin_deadline_hours?: number
+          checkin_enabled?: boolean
+          checkin_final_hours?: number
+          checkin_open_hours?: number
+          checkin_remind_hours?: number
           city?: string | null
           closed_at?: string | null
           closed_by?: string | null
@@ -10046,6 +10198,7 @@ export type Database = {
           project_number?: string | null
           scope?: string | null
           sort_order?: number
+          standby_auto_offer?: boolean
           state?: string | null
           status?: string
           timezone?: string | null
@@ -10055,6 +10208,11 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          checkin_deadline_hours?: number
+          checkin_enabled?: boolean
+          checkin_final_hours?: number
+          checkin_open_hours?: number
+          checkin_remind_hours?: number
           city?: string | null
           closed_at?: string | null
           closed_by?: string | null
@@ -10087,6 +10245,7 @@ export type Database = {
           project_number?: string | null
           scope?: string | null
           sort_order?: number
+          standby_auto_offer?: boolean
           state?: string | null
           status?: string
           timezone?: string | null
@@ -14798,6 +14957,97 @@ export type Database = {
           },
         ]
       }
+      worker_messages: {
+        Row: {
+          body: string
+          channel: string
+          checkin_id: string | null
+          created_at: string
+          error: string | null
+          fallback_of: string | null
+          id: string
+          kind: string
+          location_id: string | null
+          personnel_id: string | null
+          provider_id: string | null
+          status: string
+          status_at: string
+          subject: string | null
+          to_hint: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          channel: string
+          checkin_id?: string | null
+          created_at?: string
+          error?: string | null
+          fallback_of?: string | null
+          id?: string
+          kind: string
+          location_id?: string | null
+          personnel_id?: string | null
+          provider_id?: string | null
+          status?: string
+          status_at?: string
+          subject?: string | null
+          to_hint?: string | null
+        }
+        Update: {
+          body?: string
+          channel?: string
+          checkin_id?: string | null
+          created_at?: string
+          error?: string | null
+          fallback_of?: string | null
+          id?: string
+          kind?: string
+          location_id?: string | null
+          personnel_id?: string | null
+          provider_id?: string | null
+          status?: string
+          status_at?: string
+          subject?: string | null
+          to_hint?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "worker_messages_checkin_id_fkey"
+            columns: ["checkin_id"]
+            isOneToOne: false
+            referencedRelation: "assignment_checkins"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "worker_messages_fallback_of_fkey"
+            columns: ["fallback_of"]
+            isOneToOne: false
+            referencedRelation: "worker_messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "worker_messages_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "worker_messages_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "worker_messages_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       zip_centroids: {
         Row: {
           lat: number
@@ -15306,6 +15556,8 @@ export type Database = {
         Returns: boolean
       }
       check_returning_contact: { Args: { _contact: string }; Returns: boolean }
+      checkin_confirm_by_phone: { Args: { p_checkin: string }; Returns: Json }
+      checkin_keep_anyway: { Args: { p_checkin: string }; Returns: Json }
       close_out_stale_applications: {
         Args: { p_by: string; p_posting_id: string }
         Returns: {

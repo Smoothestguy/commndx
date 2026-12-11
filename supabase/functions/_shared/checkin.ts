@@ -1,0 +1,60 @@
+// First-day check-in rules (no I/O). Times are epoch milliseconds; "zone" is the site's time zone.
+// Timeline before the person's first shift: opens, reminder, final warning, deadline. Missing the deadline
+// means "unassigned from project" (never "released"), and only when a check-in message was confirmed delivered.
+export type CheckinHours = { open: number; remind: number; final: number; deadline: number };
+export const CHECKIN_DEFAULTS: CheckinHours = { open: 48, remind: 24, final: 14, deadline: 12 };
+export const KEEP_ANYWAY_MS = 2 * 3600_000;
+const H = 3600_000;
+
+export type Timeline = { required: boolean; lateAdd: boolean; opensAt: number; remindAt: number | null; finalAt: number | null; deadlineAt: number };
+
+/** `addedAt` is when the person was booked (or when check-in was switched on for them). */
+export function checkinTimeline(startAt: number, addedAt: number, h: CheckinHours = CHECKIN_DEFAULTS): Timeline {
+  // Same-day fill after the shift started: no check-in.
+  if (addedAt >= startAt) return { required: false, lateAdd: true, opensAt: addedAt, remindAt: null, finalAt: null, deadlineAt: addedAt };
+  const deadline = startAt - h.deadline * H;
+  if (addedAt >= deadline) {
+    // Last-minute add (inside the deadline): due within 2 hours or 1 hour before start, whichever is sooner.
+    const due = Math.min(addedAt + 2 * H, startAt - H);
+    if (due <= addedAt) return { required: false, lateAdd: true, opensAt: addedAt, remindAt: null, finalAt: null, deadlineAt: addedAt };
+    return { required: true, lateAdd: true, opensAt: addedAt, remindAt: null, finalAt: null, deadlineAt: due };
+  }
+  const later = (t: number) => (t > addedAt ? t : null); // a step already past when they were booked is skipped
+  return { required: true, lateAdd: false, opensAt: Math.max(startAt - h.open * H, addedAt), remindAt: later(startAt - h.remind * H), finalAt: later(startAt - h.final * H), deadlineAt: deadline };
+}
+
+export type CheckinState = {
+  status: string; opensAt: number; remindAt: number | null; finalAt: number | null; deadlineAt: number;
+  openSent: boolean; reminderSent: boolean; finalSent: boolean; delivered: boolean; callListed: boolean;
+};
+export type Step = 'open' | 'reminder' | 'final' | 'unassign' | 'call_list' | null;
+
+/** The one thing to do for this person now. Only the latest due message is sent; earlier ones are not sent late. */
+export function nextCheckinStep(c: CheckinState, now: number): Step {
+  if (c.status !== 'booked') return null;
+  if (now >= c.deadlineAt) {
+    if (c.delivered) return 'unassign';
+    return c.callListed ? null : 'call_list'; // nothing confirmed delivered: staff call instead of an automatic unassign
+  }
+  if (c.finalAt != null && now >= c.finalAt) return c.finalSent ? null : 'final';
+  if (c.remindAt != null && now >= c.remindAt) return c.reminderSent ? null : 'reminder';
+  if (now >= c.opensAt) return c.openSent ? null : 'open';
+  return null;
+}
+
+/** Local hour (0-23) in a zone. */
+export function localHour(at: number, zone: string): number {
+  return Number(new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
+}
+/** Quiet hours: 9 PM to 7 AM local. Texts wait; emails and in-app notices still go. */
+export const QUIET = { from: 21, to: 7 };
+export const inQuietHours = (at: number, zone: string) => { const h = localHour(at, zone); return h >= QUIET.from || h < QUIET.to; };
+
+export const canKeepAnyway = (unassignedAt: number | null, now: number) => unassignedAt != null && now - unassignedAt <= KEEP_ANYWAY_MS && now >= unassignedAt;
+
+export const CHECKIN_LABEL: Record<string, string> = {
+  booked: 'Booked', checked_in: 'Checked in', cant_make_it: "Can't make it", unassigned_no_checkin: 'Unassigned (no check-in)',
+  kept: 'Kept on', not_required: 'No check-in needed', cancelled: 'Date changed',
+};
+/** Sign-in links and missed sign-in texts go only to people who checked in (or were kept on / needed no check-in). */
+export const mayGetSignInTexts = (status: string | null | undefined) => status == null || ['checked_in', 'kept', 'not_required'].includes(status);

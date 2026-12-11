@@ -2,7 +2,7 @@ import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, MapPin } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, MapPin, Navigation } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { SEO } from "@/components/SEO";
 import { Button } from "@/components/ui/button";
@@ -28,9 +28,13 @@ import { cn } from "@/lib/utils";
 type Shift = { key: "day" | "night"; start: string; end: string };
 type Info = {
   ok: true; first_name: string; location: { name: string; address: string }; role: string | null; report: string | null; report_at?: string | null; zone?: string; shifts: Shift[];
+  checkin?: Checkin | null;
   status: "sent" | "opened" | "confirmed" | "declined"; shift_choice: "day" | "night" | null; needs_ride: boolean | null; info_saved: boolean;
   profile: { shirt_size: string | null; pants_waist: string | null; pants_length: string | null; boot_size: string | null; own_ppe: string[]; emergency_name: string; emergency_phone: string };
 };
+
+type Checkin = { status: "booked" | "checked_in" | "cant_make_it" | "unassigned_no_checkin" | "kept" | "not_required"; deadline: string; deadline_at: string; start_at: string;
+  needs_ride: boolean | null; needs_lodging: boolean | null; on_my_way_at: string | null; eta_minutes: number | null; back_requested: boolean; needs_onboarding: boolean };
 
 type Locked = LinkLock & { ok: true; location: { name: string; city?: string }; role: string | null; report: string | null; report_at?: string | null; zone?: string };
 
@@ -43,6 +47,10 @@ const TEXT = {
     ride: "Do you need a ride to the site?", yes: "Yes", no: "No", emergency: "Emergency contact", emergencyName: "Their name", emergencyPhone: "Their phone",
     save: "Save", saved: "Saved. See you on site.", cant: "I can't make it", cantTitle: "Can't make it?", cantHelp: "Tell us so we can fill your spot. A reason helps but is optional.", reason: "Reason (optional)",
     cantSend: "Tell the office I can't make it", cancel: "Never mind", declined: "Thanks for telling us. The office has been notified that you can't make it.", declinedCall: "Changed your mind? Call",
+    ciTitle: "Check in for your first day", ciBy: "Check in by", ciComing: "I'm coming", ciDone: "You're checked in. See you on site.", ciRide: "I need a ride", ciLodging: "I need lodging",
+    ciWarn: "If you don't check in by the deadline, you will be unassigned from the project.", ciOnboarding: "Finish your onboarding first. Use the onboarding link we sent you, then come back and check in.",
+    omw: "On my way", omwAsk: "How long until you arrive?", omwMin: "min", omwSent: (m: number) => `Thanks. We told the site you're about ${m} minutes away.`,
+    unTitle: "You were unassigned from the project", unBody: "We did not get your check-in before the deadline, so your spot was opened up.", unAsk: "Request to be put back", unAsked: "Request sent. A manager will review it and contact you.",
     expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Text us at", retry: "Try again",
   },
   es: {
@@ -53,6 +61,10 @@ const TEXT = {
     ride: "¿Necesitas transporte al sitio?", yes: "Sí", no: "No", emergency: "Contacto de emergencia", emergencyName: "Su nombre", emergencyPhone: "Su teléfono",
     save: "Guardar", saved: "Guardado. Nos vemos en el sitio.", cant: "No puedo ir", cantTitle: "¿No puedes ir?", cantHelp: "Avísanos para cubrir tu lugar. El motivo ayuda, pero es opcional.", reason: "Motivo (opcional)",
     cantSend: "Avisar a la oficina que no puedo ir", cancel: "Mejor no", declined: "Gracias por avisar. La oficina ya sabe que no puedes ir.", declinedCall: "¿Cambiaste de opinión? Llama al",
+    ciTitle: "Confirma tu primer día", ciBy: "Confirma antes de", ciComing: "Voy a ir", ciDone: "Asistencia confirmada. Nos vemos en el sitio.", ciRide: "Necesito transporte", ciLodging: "Necesito hospedaje",
+    ciWarn: "Si no confirmas antes de la hora límite, quedarás sin asignar del proyecto.", ciOnboarding: "Primero termina tu registro. Usa el enlace de registro que te enviamos y luego vuelve a confirmar.",
+    omw: "Voy en camino", omwAsk: "¿Cuánto falta para que llegues?", omwMin: "min", omwSent: (m: number) => `Gracias. Avisamos al sitio que llegas en unos ${m} minutos.`,
+    unTitle: "Quedaste sin asignar del proyecto", unBody: "No recibimos tu confirmación antes de la hora límite, así que tu lugar quedó disponible.", unAsk: "Pedir que me regresen", unAsked: "Solicitud enviada. Un gerente la revisará y te contactará.",
     expired: "Este enlace ya no está activo.", notFound: "No encontramos este enlace.", problem: "Algo salió mal. Inténtalo de nuevo.", call: "¿Preguntas? Envíanos un mensaje al", retry: "Intentar de nuevo",
   },
 } as const;
@@ -103,6 +115,10 @@ export default function AssignmentConfirm() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["assignment-confirm", token] });
   const receive = useMutation({ mutationFn: () => call({ action: "receive", token, shift: shift || undefined }), onSuccess: refresh });
   const save = useMutation({ mutationFn: () => call({ action: "save", token, ...gear }), onSuccess: () => { setSavedInfo(true); void refresh(); } });
+  const [needs, setNeeds] = useState({ ride: false, lodging: false });
+  const checkIn = useMutation({ mutationFn: () => call({ action: "checkin", token, needs_ride: needs.ride, needs_lodging: needs.lodging }), onSuccess: refresh });
+  const onMyWay = useMutation({ mutationFn: (eta: number) => call({ action: "on_my_way", token, eta_minutes: eta }), onSuccess: refresh });
+  const askBack = useMutation({ mutationFn: () => call({ action: "request_back", token }), onSuccess: refresh });
   const decline = useMutation({ mutationFn: () => call({ action: "decline", token, reason: reason.trim() || undefined }), onSuccess: () => { setDeclining(false); void refresh(); } });
 
   const toggle = <ApplyLanguageToggle lang={lang} onChange={setLang} />;
@@ -150,6 +166,22 @@ export default function AssignmentConfirm() {
     </CardContent></Card>);
   }
 
+  const ci = info.checkin ?? null;
+  const deadlineText = ci ? reportText({ report_at: ci.deadline_at, zone: info.zone }, lang) ?? ci.deadline : "";
+  // Someone unassigned for not checking in sees only the notice and the way back.
+  if (ci?.status === "unassigned_no_checkin") {
+    return shell(<Card><CardContent className="space-y-3 p-5" data-testid="checkin-unassigned">
+      <h1 className="text-xl font-bold leading-tight">{t.unTitle}</h1>
+      <p className="text-sm font-medium">{info.location.name}</p>
+      <p className="text-sm text-muted-foreground">{t.unBody}</p>
+      {ci.back_requested
+        ? <p role="status" className="rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm font-medium">{t.unAsked}</p>
+        : <Button size="lg" className="h-12 w-full text-base font-semibold text-black" disabled={askBack.isPending} onClick={() => askBack.mutate()} data-testid="checkin-request-back">{askBack.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t.unAsk}</Button>}
+      {askBack.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
+    </CardContent></Card>);
+  }
+  const startMs = ci ? Date.parse(ci.start_at) : 0;
+  const canOnMyWay = !!ci && ["checked_in", "kept", "not_required"].includes(ci.status) && Date.now() >= startMs - 12 * 3600_000 && Date.now() <= startMs + 6 * 3600_000;
   const confirmed = info.status === "confirmed";
   const shiftLabel = (s: Shift) => `${s.key === "day" ? t.day : t.night} ${mil(s.start)}–${mil(s.end)}`;
   const chosen = info.shifts.find((s) => s.key === (info.shift_choice ?? "day"));
@@ -174,12 +206,47 @@ export default function AssignmentConfirm() {
         </CardContent>
       </Card>
 
+      {ci?.status === "booked" && info.status !== "declined" && (
+        <Card className="border-primary"><CardContent className="space-y-4 p-5" data-testid="checkin-card">
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold">{t.ciTitle}</h2>
+            <p className="flex items-center gap-1.5 text-sm"><Clock aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="text-muted-foreground">{t.ciBy}</span> <span className="font-semibold" data-testid="checkin-deadline">{deadlineText}</span></p>
+          </div>
+          {ci.needs_onboarding ? <p role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm font-medium">{t.ciOnboarding}</p> : <>
+            <div className="flex flex-wrap gap-2">
+              {([["ride", t.ciRide], ["lodging", t.ciLodging]] as const).map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={needs[k]} onClick={() => setNeeds({ ...needs, [k]: !needs[k] })}
+                  className={cn("min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", needs[k] ? "border-primary bg-primary text-black" : "border-input")}>{label}</button>
+              ))}
+            </div>
+            <Button size="lg" className="h-14 w-full text-lg font-semibold text-black" disabled={checkIn.isPending} onClick={() => checkIn.mutate()} data-testid="checkin-coming">
+              {checkIn.isPending && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}{t.ciComing}
+            </Button>
+          </>}
+          <p className="text-xs text-muted-foreground">{t.ciWarn}</p>
+          {checkIn.isError && <p role="alert" className="text-sm font-medium text-destructive">{(checkIn.error as Error)?.message === "onboarding_required" ? t.ciOnboarding : t.problem}</p>}
+        </CardContent></Card>
+      )}
+      {ci?.status === "checked_in" && (
+        <p className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 font-medium" data-testid="checkin-done"><CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-400" />{t.ciDone}</p>
+      )}
+      {canOnMyWay && info.status !== "declined" && (
+        <Card><CardContent className="space-y-3 p-5" data-testid="checkin-omw">
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Navigation aria-hidden className="h-5 w-5" />{t.omw}</h2>
+          {ci?.on_my_way_at && ci.eta_minutes != null
+            ? <p role="status" className="text-sm font-medium">{t.omwSent(ci.eta_minutes)}</p>
+            : <><p className="text-sm text-muted-foreground">{t.omwAsk}</p>
+              <div className="grid grid-cols-4 gap-2">{[15, 30, 45, 60].map((m) => <Button key={m} variant="outline" className="min-h-12" disabled={onMyWay.isPending} onClick={() => onMyWay.mutate(m)}>{m} {t.omwMin}</Button>)}</div></>}
+          {onMyWay.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
+        </CardContent></Card>
+      )}
+
       {info.status === "declined" ? (
         <Card><CardContent className="space-y-2 p-5" data-testid="confirm-declined">
           <p className="font-medium">{t.declined}</p>
           <p className="text-sm text-muted-foreground">{t.declinedCall} {phoneLink}</p>
         </CardContent></Card>
-      ) : !confirmed ? (
+      ) : ci?.status === "booked" && info.shifts.length < 2 ? null : !confirmed ? (
         <Card><CardContent className="space-y-4 p-5">
           {info.shifts.length > 1 && (
             <div className={cn(shiftError && "rounded-lg border-2 border-destructive p-3")}>
@@ -196,9 +263,9 @@ export default function AssignmentConfirm() {
         </CardContent></Card>
       ) : (
         <>
-          <p className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 font-medium" data-testid="confirm-done">
+          {!ci || !["booked", "checked_in"].includes(ci.status) ? <p className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 font-medium" data-testid="confirm-done">
             <CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-400" />{t.confirmed}
-          </p>
+          </p> : null}
           {/* After confirming receipt: only what this worker's profile is still missing (same card as everywhere else). */}
           <FinishProfilePanel auth={{ confirm_token: token }} cacheKey={`confirm:${token}`} lang={lang} />
           <Card><CardContent className="space-y-5 p-5">

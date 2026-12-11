@@ -516,16 +516,17 @@
 - [x] Verified 390/1280, tests, scan (0 critical), published
 - [ ] Owner decision: per-address attempt limit on the contact checker (left out; platform has no rate-limit primitive)
 
-# Phase 16 — first-day check-in, short texts, availability, location, preferences (after Phase 15 part 2 publishes)
-- [x] A (part) texting rules: start date, assignment day, own shift, dated wording — live in the reminder job. Open: per-person report date, exempt flag (need database change)
-- [ ] B first-day check-in timeline, "unassigned from project", Keep anyway, standby, reliability, statuses
-- [ ] C short one-segment texts EN/ES, quiet hours, Settings → Messages, in-app inbox copy
-- [ ] D emails for the same events, .ics, delivery fallback, SMS status callback
-- [ ] E communication preferences
-- [ ] F availability unified across applicant and person
-- [ ] G opt-in location snapshot with consent, 7-day expiry
-- [ ] H wiring (invite ranking, map, workforce, move prompt, activity log, demob)
-- [ ] Test with clock override and test sinks, 390/1280, scan, publish
+# Phase 16 — first-day check-in, short texts, availability, location, preferences
+- [x] A texting rules: start date, assignment day, own shift, dated wording, staff exempt flag (7 office staff set), per-person report date — live
+- [x] B (core) check-in engine in the 10-minute job, per-site switch DEFAULT OFF (0143): timeline 48/24/14/12, last-minute adds, same-day fills, quiet hours, delivered-only unassign, call list, Keep anyway (2h), Confirmed by phone, Can't make it, Request to be put back, On my way + ETA, per-person date move re-confirm, onboarding required, staff panel on the site roster, sign-in texts only to checked-in people
+- [x] C (core) short one-segment texts EN/ES for all 8 events (hyphen instead of en dash; Spanish without á/í/ó/ú so they stay one segment), in-app notice per message
+- [x] D (part) emails: booked, check-in open, last call, unassigned from project — in Settings → Emails, EN/ES
+- [x] Proven on a made-up site with a pretend clock and test sink (no one contacted); fixtures removed
+- [ ] B rest: standby list + auto-offer, reliability count/flag, site-wide date move + cancelled messages (templates exist), 3+ day break / new rotation, conflict with another active assignment, Booked/Checked-in counts on dashboards and customer view, move prompt considers check-in
+- [ ] C rest: Settings → Messages editor, opening-near-you sender, day-of "today" text wired to the sign-in job, worker Messages inbox page
+- [ ] D rest: .ics on booked, date changed / cancelled / opening emails, Twilio status callback, bounce→text and failed-text→email fallback, delivery shown on the profile
+- [ ] E communication preferences; F availability; G opt-in location; H wiring (invite ranking, map, workforce, activity log views, demob)
+- [ ] Owner: switch check-in on per site when ready (Roster tab → First-day check-in)
 
 # Phase 17 — company senders, Email inbox, deliverability (after repair, Phase 15 part 2, Phase 16)
 - [x] reply. and jobs. subdomains registered with the email provider; exact DNS records in docs/proposals/phase17/dns-records.md (owner adds at GoDaddy)

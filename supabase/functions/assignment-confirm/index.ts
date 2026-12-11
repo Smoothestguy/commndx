@@ -21,6 +21,10 @@ const schema = z.discriminatedUnion('action', [
     emergency_name: z.string().trim().max(120).optional(), emergency_phone: z.string().trim().max(40).optional(),
   }),
   z.object({ action: z.literal('decline'), token, devices: Devices, reason: z.string().trim().max(300).optional() }),
+  // First-day check-in: "I'm coming", "On my way" on the morning of, and "Request to be put back" after a missed deadline.
+  z.object({ action: z.literal('checkin'), token, devices: Devices, needs_ride: z.boolean().nullable().optional(), needs_lodging: z.boolean().nullable().optional() }),
+  z.object({ action: z.literal('on_my_way'), token, devices: Devices, eta_minutes: z.number().int().min(0).max(600) }),
+  z.object({ action: z.literal('request_back'), token, devices: Devices }),
 ]);
 
 Deno.serve(async (req) => {
@@ -48,9 +52,14 @@ Deno.serve(async (req) => {
     const project = await db.from('projects').select('*').eq('id', loc.data.project_id).maybeSingle();
     if (project.error) throw project.error;
     const shifts = shiftOptions(loc.data, project.data ?? {});
-    const ended = asg.data.status !== 'active' || (!!asg.data.unassigned_at && new Date(asg.data.unassigned_at).getTime() <= Date.now());
+    const ck = await db.from('assignment_checkins').select('id,status,start_at,deadline_at,needs_ride,needs_lodging,on_my_way_at,eta_minutes,reinstate_requested_at,unassigned_at').eq('location_assignment_id', c.location_assignment_id).neq('status', 'cancelled').order('start_date', { ascending: false }).limit(1).maybeSingle();
+    if (ck.error) throw ck.error;
+    const checkin = ck.data;
+    const missed = checkin?.status === 'unassigned_no_checkin';
+    const ended = asg.data.status === 'unassigned' || (!!asg.data.unassigned_at && new Date(asg.data.unassigned_at).getTime() <= Date.now());
     // An ended assignment only stays readable for the person who said they can't make it.
-    if (ended && !c.declined_at) return json({ error: 'expired' }, 410);
+    // ...and for someone unassigned for not checking in, who can ask to be put back.
+    if (ended && !c.declined_at && !missed) return json({ error: 'expired' }, 410);
     const zone = locationZone(loc.data, project.data ?? {});
 
     const report = c.report_at ? localStamp(c.report_at, zone) : null;
@@ -77,6 +86,11 @@ Deno.serve(async (req) => {
         shift_choice: c.shift_choice,
         needs_ride: c.needs_ride,
         info_saved: !!c.info_saved_at,
+        checkin: checkin ? {
+          status: checkin.status, deadline: localStamp(checkin.deadline_at, zone), deadline_at: checkin.deadline_at, start_at: checkin.start_at,
+          needs_ride: checkin.needs_ride, needs_lodging: checkin.needs_lodging, on_my_way_at: checkin.on_my_way_at, eta_minutes: checkin.eta_minutes,
+          back_requested: !!checkin.reinstate_requested_at, needs_onboarding: asg.data.status === 'pending',
+        } : null,
         profile: {
           shirt_size: person.data.shirt_size, pants_waist: person.data.pants_waist, pants_length: person.data.pants_length, boot_size: person.data.boot_size,
           own_ppe: person.data.own_ppe ?? [], emergency_name: contact.data?.[0]?.contact_name ?? '', emergency_phone: contact.data?.[0]?.phone ?? '',
@@ -86,6 +100,46 @@ Deno.serve(async (req) => {
 
     if (c.declined_at) return json({ error: 'declined' }, 409);
     const now = new Date().toISOString();
+    const who = [person.data.first_name, person.data.last_name].filter(Boolean).join(' ');
+    const alertStaff = async (title: string, message: string, type: string, key: string) => {
+      const staff = await db.from('user_roles').select('user_id').in('role', ['admin', 'manager']);
+      if (staff.error) { console.error('staff lookup failed', staff.error.code); return; }
+      const rows = [...new Set((staff.data ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({ user_id, title, message, notification_type: type, is_read: false, priority: 'high',
+        link_url: `/projects/${loc.data!.project_id}/locations/${loc.data!.id}?tab=crew`, related_id: c.id, group_key: key }));
+      if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('staff alert failed', n.error.code); }
+    };
+
+    if (v.action === 'request_back') {
+      if (!checkin || !missed) return json({ error: 'not_available' }, 409);
+      if (!checkin.reinstate_requested_at) {
+        const u = await db.from('assignment_checkins').update({ reinstate_requested_at: now, updated_at: now }).eq('id', checkin.id);
+        if (u.error) throw u.error;
+        await alertStaff(`Wants back in: ${who}`, `${who} was unassigned from the project at ${loc.data.name} for not checking in and asks to be put back.`, 'checkin', `checkin_back_${checkin.id}`);
+      }
+      return json({ ok: true, back_requested: true });
+    }
+    if (ended) return json({ error: 'expired' }, 410);
+
+    if (v.action === 'checkin') {
+      if (!checkin) return json({ error: 'not_available' }, 409);
+      // Check-in also needs onboarding finished.
+      if (asg.data.status === 'pending') return json({ error: 'onboarding_required' }, 409);
+      if (checkin.status !== 'booked' && checkin.status !== 'checked_in') return json({ error: 'not_available' }, 409);
+      const u = await db.from('assignment_checkins').update({ status: 'checked_in', checked_in_at: checkin.status === 'checked_in' ? undefined : now, checked_in_via: 'link',
+        needs_ride: v.needs_ride ?? checkin.needs_ride ?? null, needs_lodging: v.needs_lodging ?? checkin.needs_lodging ?? null, updated_at: now }).eq('id', checkin.id).in('status', ['booked', 'checked_in']);
+      if (u.error) throw u.error;
+      const r = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, needs_ride: v.needs_ride ?? c.needs_ride ?? null, updated_at: now }).eq('id', c.id);
+      if (r.error) throw r.error;
+      return json({ ok: true, status: 'checked_in' });
+    }
+    if (v.action === 'on_my_way') {
+      if (!checkin || !['checked_in', 'kept', 'not_required'].includes(checkin.status)) return json({ error: 'not_available' }, 409);
+      const start = Date.parse(checkin.start_at);
+      if (Date.now() < start - 12 * 3600_000 || Date.now() > start + 6 * 3600_000) return json({ error: 'too_early' }, 409);
+      const u = await db.from('assignment_checkins').update({ on_my_way_at: now, eta_minutes: v.eta_minutes, updated_at: now }).eq('id', checkin.id);
+      if (u.error) throw u.error;
+      return json({ ok: true, on_my_way: true });
+    }
 
     if (v.action === 'receive') {
       const shift = shifts.length > 1 ? v.shift : 'day';
@@ -124,13 +178,20 @@ Deno.serve(async (req) => {
     const freed = !worked.data?.length;
     const d = await db.from('assignment_confirmations').update({ declined_at: now, decline_reason: reason || null, opened_at: c.opened_at ?? now, updated_at: now }).eq('id', c.id).is('declined_at', null);
     if (d.error) throw d.error;
+    // "Can't make it" on a check-in: recorded on it and in the activity log.
+    if (checkin && ['booked', 'checked_in', 'kept'].includes(checkin.status)) {
+      const k = await db.from('assignment_checkins').update({ status: 'cant_make_it', cant_reason: reason || null, updated_at: now }).eq('id', checkin.id);
+      if (k.error) throw k.error;
+      const log = await db.from('audit_logs').insert({ user_email: 'worker link', action_type: 'checkin_cant_make_it', resource_type: 'personnel', resource_id: c.personnel_id,
+        changes_before: { status: checkin.status }, changes_after: { status: 'cant_make_it', slot_freed: freed }, metadata: { personnel_name: who, location_id: loc.data.id, location_name: loc.data.name, checkin_id: checkin.id }, success: true });
+      if (log.error) console.error('decline log failed', log.error.code);
+    }
     if (freed) {
-      const a = await db.from('location_assignments').update({ status: 'unassigned', unassigned_at: now }).eq('id', asg.data.id).eq('status', 'active');
+      const a = await db.from('location_assignments').update({ status: 'unassigned', unassigned_at: now }).eq('id', asg.data.id).in('status', ['active', 'pending']);
       if (a.error) throw a.error;
     }
     const staff = await db.from('user_roles').select('user_id').in('role', ['admin', 'manager']);
     if (staff.error) throw staff.error;
-    const who = [person.data.first_name, person.data.last_name].filter(Boolean).join(' ');
     const rows = [...new Set((staff.data ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({
       user_id, title: `Can't make it: ${who}`,
       message: `${who} can't make it to ${loc.data!.name}${c.report_at ? ` (${localStamp(c.report_at, zone)})` : ''}.${reason ? ` Reason: ${reason}.` : ''} ${freed ? 'Their slot is open again.' : 'They have worked days here, so they were not removed — review the day list.'}`,

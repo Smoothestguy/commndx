@@ -5,7 +5,8 @@
 // removed. A body line is left out when a merge field on it has no value, so unknown job details never show blank.
 
 export type Lang = 'en' | 'es';
-export const EMAIL_KEYS = ['onboarding_link', 'onboarding_resend', 'onboarding_complete', 'verification_code', 'application_edit', 'workforce_invite', 'portal_invitation'] as const;
+export const EMAIL_KEYS = ['onboarding_link', 'onboarding_resend', 'onboarding_complete', 'verification_code', 'application_edit', 'workforce_invite', 'portal_invitation',
+  'booked', 'checkin_open', 'checkin_last_call', 'unassigned_notice'] as const;
 export type EmailKey = typeof EMAIL_KEYS[number];
 export type EmailContent = { subject: string; preheader: string; body: string };
 export type StoredTemplate = { subject_en: string; preheader_en: string; body_en: string; subject_es: string; preheader_es: string; body_es: string };
@@ -142,6 +143,50 @@ export const EMAIL_DEFS: Record<EmailKey, Def> = {
         body: '# Your worker portal\n\nHi {first_name},\n\nYou are invited to your Fairfield worker portal. There you can:\n\n- See your hours and sites\n- See your pay\n- Send expense reimbursements\n- Choose your notifications\n\n{link}' },
       es: { subject: 'Tu invitación al portal de trabajadores de Fairfield', preheader: 'Activa tu portal para ver tus horas y tu pago.',
         body: '# Tu portal de trabajador\n\nHola {first_name},\n\nTe invitamos a tu portal de trabajador de Fairfield. Ahí puedes:\n\n- Ver tus horas y sitios\n- Ver tu pago\n- Enviar reembolsos de gastos\n- Elegir tus notificaciones\n\n{link}' },
+    },
+  },
+  booked: {
+    key: 'booked', name: 'Booked on a site', when: 'Sent when someone is booked on a site that uses first-day check-in.',
+    sender: 'admin', required: '{link}', fields: ['first_name', 'site', 'city_state', 'address', 'position', 'report_time', 'deadline', 'link', 'text_number'],
+    cta: { en: 'See my booking', es: 'Ver mi lugar' },
+    defaults: {
+      en: { subject: "You're booked: {site}", preheader: 'Your site, start time and what happens next.',
+        body: "# You're booked\n\nHi {first_name},\n\nYou are booked on this site.\n\nSite: {site}\nAddress: {address}\nLocation: {city_state}\nPosition: {position}\nStart: {report_time}\n\nWe will ask you to check in before your first day. If you do not check in by {deadline}, you will be unassigned from the project.\n\n{link}" },
+      es: { subject: 'Ya tienes lugar: {site}', preheader: 'Tu sitio, tu hora de inicio y lo que sigue.',
+        body: '# Ya tienes lugar\n\nHola {first_name},\n\nTienes lugar en este sitio.\n\nSitio: {site}\nDirección: {address}\nUbicación: {city_state}\nPuesto: {position}\nInicio: {report_time}\n\nTe pediremos confirmar tu asistencia antes de tu primer día. Si no confirmas antes de {deadline}, quedarás sin asignar del proyecto.\n\n{link}' },
+    },
+  },
+  checkin_open: {
+    key: 'checkin_open', name: 'Check-in open', when: 'Sent when first-day check-in opens, and again as the reminder.',
+    sender: 'admin', required: '{link}', fields: ['first_name', 'site', 'city_state', 'address', 'position', 'report_time', 'deadline', 'link', 'text_number'],
+    cta: { en: "I'm coming / Can't make it", es: 'Voy a ir / No puedo ir' },
+    defaults: {
+      en: { subject: 'Check in for {report_time}', preheader: 'Tell us you are coming. It takes one tap.',
+        body: "# Check in for your first day\n\nHi {first_name},\n\nPlease check in for your first day. Tap the button and choose \"I'm coming\" or \"Can't make it\".\n\nSite: {site}\nAddress: {address}\nPosition: {position}\nStart: {report_time}\nCheck in by: {deadline}\n\n{link}" },
+      es: { subject: 'Confirma tu asistencia para {report_time}', preheader: 'Dinos que vas a ir. Es un toque.',
+        body: '# Confirma tu primer día\n\nHola {first_name},\n\nConfirma tu asistencia para tu primer día. Toca el botón y elige "Voy a ir" o "No puedo ir".\n\nSitio: {site}\nDirección: {address}\nPuesto: {position}\nInicio: {report_time}\nConfirma antes de: {deadline}\n\n{link}' },
+    },
+  },
+  checkin_last_call: {
+    key: 'checkin_last_call', name: 'Check-in last call', when: 'Final warning before the check-in deadline.',
+    sender: 'admin', required: '{link}', fields: ['first_name', 'site', 'city_state', 'address', 'position', 'report_time', 'deadline', 'link', 'text_number'],
+    cta: { en: 'Check in now', es: 'Confirmar ahora' },
+    defaults: {
+      en: { subject: 'Last call: check in by {deadline}', preheader: 'Without a check-in you will be unassigned from the project.',
+        body: '# Last call\n\nHi {first_name},\n\nWe have not heard from you. Check in by {deadline} or you will be unassigned from the project and your spot goes to someone else.\n\nSite: {site}\nStart: {report_time}\n\n{link}' },
+      es: { subject: 'Último aviso: confirma antes de {deadline}', preheader: 'Sin confirmar, quedarás sin asignar del proyecto.',
+        body: '# Último aviso\n\nHola {first_name},\n\nNo hemos sabido de ti. Confirma antes de {deadline} o quedarás sin asignar del proyecto y tu lugar será para otra persona.\n\nSitio: {site}\nInicio: {report_time}\n\n{link}' },
+    },
+  },
+  unassigned_notice: {
+    key: 'unassigned_notice', name: 'Unassigned from project', when: 'Sent when the check-in deadline passes with no check-in.',
+    sender: 'admin', required: '{link}', fields: ['first_name', 'site', 'city_state', 'address', 'position', 'report_time', 'deadline', 'link', 'text_number'],
+    cta: { en: 'Request to be put back', es: 'Pedir que me regresen' },
+    defaults: {
+      en: { subject: 'You were unassigned from {site}', preheader: 'We did not get your check-in. You can ask to be put back.',
+        body: '# You were unassigned from the project\n\nHi {first_name},\n\nWe did not get your check-in for {site} ({report_time}), so you were unassigned from the project.\n\nIf you still want to work this job, ask to be put back. A manager will review it.\n\n{link}' },
+      es: { subject: 'Quedaste sin asignar de {site}', preheader: 'No recibimos tu confirmación. Puedes pedir que te regresen.',
+        body: '# Quedaste sin asignar del proyecto\n\nHola {first_name},\n\nNo recibimos tu confirmación para {site} ({report_time}), así que quedaste sin asignar del proyecto.\n\nSi todavía quieres este trabajo, pide que te regresen. Un gerente lo revisará.\n\n{link}' },
     },
   },
 };
@@ -344,11 +389,13 @@ export function sampleVars(key: EmailKey, lang: Lang, textNumber?: string): Vars
   const paths: Record<EmailKey, string> = {
     onboarding_link: '/onboard/sample-link', onboarding_resend: '/onboard/sample-link', onboarding_complete: '', verification_code: '',
     application_edit: '/apply/edit/sample-link', workforce_invite: '/apply/sample-link', portal_invitation: '/portal/accept-invite/sample-link',
+    booked: '/confirm/sample-link', checkin_open: '/confirm/sample-link', checkin_last_call: '/confirm/sample-link', unassigned_notice: '/confirm/sample-link',
   };
   return {
     first_name: lang === 'es' ? 'María' : 'Alex', project: 'Sample Storm Response', site: 'Sample Site #1001', city_state: 'Tampa, FL',
     position: lang === 'es' ? 'Trabajador general' : 'General Laborer', report_date: formatReportDate('2027-01-11', lang), pay: '$20/hr',
     link: paths[key] ? `https://fairfieldrg.com${paths[key]}` : '', text_number: textNumber || formatPhone(COMPANY_TEXT_E164), code: '123456', expires_minutes: '10',
+    address: '100 Sample Rd', report_time: lang === 'es' ? 'sáb 12 dic, 0600 ET' : 'Sat Dec 12, 0600 ET', deadline: lang === 'es' ? 'vie 11 dic, 1800 ET' : 'Fri Dec 11, 1800 ET',
   };
 }
 export const sampleExtras = (key: EmailKey, lang: Lang): Extras => key === 'application_edit'
