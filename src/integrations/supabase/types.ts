@@ -6701,6 +6701,9 @@ export type Database = {
           mission_day: string | null
           mission_note: string | null
           personnel_id: string
+          quiet_text_override: boolean
+          quiet_text_override_at: string | null
+          quiet_text_override_by: string | null
           report_date: string | null
           role_label: string | null
           shift_choice: string | null
@@ -6721,6 +6724,9 @@ export type Database = {
           mission_day?: string | null
           mission_note?: string | null
           personnel_id: string
+          quiet_text_override?: boolean
+          quiet_text_override_at?: string | null
+          quiet_text_override_by?: string | null
           report_date?: string | null
           role_label?: string | null
           shift_choice?: string | null
@@ -6740,6 +6746,9 @@ export type Database = {
           mission_day?: string | null
           mission_note?: string | null
           personnel_id?: string
+          quiet_text_override?: boolean
+          quiet_text_override_at?: string | null
+          quiet_text_override_by?: string | null
           report_date?: string | null
           role_label?: string | null
           shift_choice?: string | null
@@ -10779,6 +10788,9 @@ export type Database = {
           housing_provided_by: string
           id: string
           lat: number | null
+          leave_by_quiet_text: boolean
+          leave_by_quiet_text_at: string | null
+          leave_by_quiet_text_by: string | null
           lng: number | null
           meals_notes: string | null
           meals_provided: boolean
@@ -10827,6 +10839,9 @@ export type Database = {
           housing_provided_by?: string
           id?: string
           lat?: number | null
+          leave_by_quiet_text?: boolean
+          leave_by_quiet_text_at?: string | null
+          leave_by_quiet_text_by?: string | null
           lng?: number | null
           meals_notes?: string | null
           meals_provided?: boolean
@@ -10874,6 +10889,9 @@ export type Database = {
           housing_provided_by?: string
           id?: string
           lat?: number | null
+          leave_by_quiet_text?: boolean
+          leave_by_quiet_text_at?: string | null
+          leave_by_quiet_text_by?: string | null
           lng?: number | null
           meals_notes?: string | null
           meals_provided?: boolean
@@ -12452,6 +12470,72 @@ export type Database = {
             columns: ["vendor_id"]
             isOneToOne: true
             referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      quiet_text_switch_log: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          changed_by_name: string | null
+          enabled: boolean
+          id: string
+          location_assignment_id: string | null
+          location_id: string
+          personnel_id: string | null
+          scope: string
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          enabled: boolean
+          id?: string
+          location_assignment_id?: string | null
+          location_id: string
+          personnel_id?: string | null
+          scope: string
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          enabled?: boolean
+          id?: string
+          location_assignment_id?: string | null
+          location_id?: string
+          personnel_id?: string | null
+          scope?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quiet_text_switch_log_location_assignment_id_fkey"
+            columns: ["location_assignment_id"]
+            isOneToOne: false
+            referencedRelation: "location_assignments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quiet_text_switch_log_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quiet_text_switch_log_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quiet_text_switch_log_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
             referencedColumns: ["id"]
           },
         ]

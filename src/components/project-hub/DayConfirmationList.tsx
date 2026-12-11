@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -24,6 +24,8 @@ export type DayRow = {
   /** "Auto — clocked in 0658 · geofence", "Manual — Jaime 0710", or what the link says ("Link opened", "Text sent 12/10"). */
   how: string; last: string; lastWarn?: boolean;
   link: LinkStatus | null; hasStay: boolean; onRoster: boolean; resolutionId?: string; declineReason?: string | null; needsRide?: boolean | null; signatureMissing?: boolean; demobilized?: boolean;
+  /** Staff switched on "Text even in quiet hours" for this person at this site. */
+  quietText?: boolean;
 };
 
 const PILL: Record<DayStatus, string> = {
@@ -35,7 +37,8 @@ const PILL: Record<DayStatus, string> = {
  * One list for the day, grouped by status. A row tap marks someone on site; everything else lives in the ⋯ menu.
  * Statuses are derived (src/lib/dayStatus.ts) from stays, site-sheet signatures, day marks and confirmation links.
  */
-export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, onMarkOnSite, onResolve, onClearMark, onDemob, onText, onSignature, onEditTimes }: {
+export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, onMarkOnSite, onResolve, onClearMark, onDemob, onText, onSignature, onEditTimes, rowMenuExtra }: {
+  rowMenuExtra?: (r: DayRow) => ReactNode;
   rows: DayRow[]; summary: DaySummary; canWrite: boolean; /** False for future days: nobody can be on site yet. */ canMark: boolean; busy: boolean;
   onMarkOnSite: (ids: string[]) => void; onResolve: (ids: string[], reason: Resolution) => void; onClearMark: (resolutionId: string) => void;
   onDemob: (id: string) => void; onText: (ids: string[]) => void; onSignature: (ids: string[]) => void; onEditTimes: (id: string) => void;
@@ -81,7 +84,7 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
             {canWrite && selectable(r) && <Checkbox aria-label={`Select ${r.name}`} checked={selected.includes(r.id)} onCheckedChange={v => setSel(s => v ? [...s, r.id] : s.filter(x => x !== r.id))} />}
             <div className="min-w-0 flex-1 basis-48">
               <p className="truncate text-sm font-medium">{r.name || 'Unnamed'}{r.role && <span className="font-normal text-muted-foreground"> · {r.role}</span>}{r.shift && <span className="font-normal text-muted-foreground"> · {r.shift}</span>}</p>
-              <p className={cn('truncate text-xs', r.lastWarn ? 'text-warning' : 'text-muted-foreground')}>{[r.how, r.last, r.needsRide ? 'Needs a ride' : '', r.declineReason ? `“${r.declineReason}”` : '', r.signatureMissing ? 'Signature missing' : ''].filter(Boolean).join(' · ')}</p>
+              <p className={cn('truncate text-xs', r.lastWarn ? 'text-warning' : 'text-muted-foreground')}>{[r.how, r.last, r.needsRide ? 'Needs a ride' : '', r.declineReason ? `“${r.declineReason}”` : '', r.signatureMissing ? 'Signature missing' : '', r.quietText ? 'Text even in quiet hours' : ''].filter(Boolean).join(' · ')}</p>
             </div>
             <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium', PILL[r.status])} data-testid="status-pill">{DAY_STATUS_LABEL[r.status]}</span>
             {canWrite && r.onRoster && r.status !== 'on_site' && canMark && <Button size="sm" className="min-h-10 shrink-0" disabled={busy} onClick={() => onMarkOnSite([r.id])} aria-label={`Mark ${r.name} on site`}><UserCheck className="mr-1 h-4 w-4" />Mark on site</Button>}
@@ -91,6 +94,7 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
               {canWrite && r.hasStay && <DropdownMenuItem className="min-h-10" onSelect={() => onEditTimes(r.id)}>Edit times…</DropdownMenuItem>}
               {canWrite && r.onRoster && !r.hasStay && (['day_off', 'other_site', 'no_show'] as const).filter(x => x !== r.status).map(x => <DropdownMenuItem key={x} className="min-h-10" onSelect={() => onResolve([r.id], x)}>{DAY_STATUS_LABEL[x]}</DropdownMenuItem>)}
               {canWrite && r.resolutionId && <DropdownMenuItem className="min-h-10" onSelect={() => onClearMark(r.resolutionId!)}>Clear “{DAY_STATUS_LABEL[r.status]}”</DropdownMenuItem>}
+              {r.onRoster && rowMenuExtra?.(r)}
               {canWrite && r.onRoster && !r.demobilized && <DropdownMenuItem className="min-h-10 text-destructive" onSelect={() => onDemob(r.id)}>Unassign from project…</DropdownMenuItem>}
               {canWrite && <DropdownMenuSeparator />}
               <DropdownMenuItem asChild className="min-h-10"><Link to={`/personnel/${r.id}`}>Open profile</Link></DropdownMenuItem>

@@ -69,3 +69,24 @@ Deno.test('owner wording with emoji or no link is refused', () => {
   assertEquals(shortTextProblems('booked', 'FRG: booked 🎉 {link}').length, 1);
   assertEquals(shortTextProblems('booked', 'FRG: booked').length >= 1, true);
 });
+
+Deno.test('leave-by text in quiet hours: off by default, site switch needs "I\'m coming", 3 hours, never before 4 AM', async () => {
+  const { quietTextChoice } = await import('./checkin.ts');
+  const z = 'America/New_York', t = (s: string) => Date.parse(s);
+  // Report 0600 ET (11:00Z); the reminder window here ends at 0530 ET.
+  const base = { siteOn: false, personOn: false, pressedComing: true, reportAt: t('2026-12-16T11:00:00Z'), windowEnd: t('2026-12-16T10:30:00Z'), zone: z, now: t('2026-12-16T09:45:00Z') };
+  assertEquals(quietTextChoice(base).choice, 'email');                                             // both switches off: held, email
+  assertEquals(quietTextChoice({ ...base, siteOn: true }).choice, 'text');                         // 0445 ET, 75 min before
+  assertEquals(quietTextChoice({ ...base, siteOn: true, pressedComing: false }).choice, 'email');  // site on, never pressed I'm coming
+  assertEquals(quietTextChoice({ ...base, personOn: true, pressedComing: false }).choice, 'text'); // staff switched this person on
+  // 0350 ET: before 4 AM, but 4 AM falls inside the window, so the one reminder waits.
+  assertEquals(quietTextChoice({ ...base, siteOn: true, now: t('2026-12-16T08:50:00Z') }).choice, 'wait');
+  assertEquals(quietTextChoice({ ...base, siteOn: true, now: t('2026-12-16T09:00:00Z') }).choice, 'text'); // 0400 exactly
+  // Report 0430 ET, long commute: the window closes at 0345, so no text can ever go: email.
+  assertEquals(quietTextChoice({ ...base, siteOn: true, reportAt: t('2026-12-16T09:30:00Z'), windowEnd: t('2026-12-16T08:45:00Z'), now: t('2026-12-16T08:20:00Z') }).choice, 'email');
+  // Long commute, 4 hours before a 0900 report (0500 ET): outside 3 hours and the window ends first: email.
+  assertEquals(quietTextChoice({ ...base, siteOn: true, reportAt: t('2026-12-16T14:00:00Z'), windowEnd: t('2026-12-16T10:30:00Z'), now: t('2026-12-16T10:00:00Z') }).choice, 'email');
+  // Exactly 3 hours before is allowed; evening quiet hours (2130 ET for a 2300 report) too.
+  assertEquals(quietTextChoice({ ...base, siteOn: true, reportAt: t('2026-12-16T14:00:00Z'), windowEnd: t('2026-12-16T11:30:00Z'), now: t('2026-12-16T11:00:00Z') }).choice, 'text');
+  assertEquals(quietTextChoice({ ...base, siteOn: true, reportAt: t('2026-12-17T04:00:00Z'), windowEnd: t('2026-12-17T03:00:00Z'), now: t('2026-12-17T02:30:00Z') }).choice, 'text');
+});

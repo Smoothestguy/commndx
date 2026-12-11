@@ -7,6 +7,8 @@ import type { AssetAssignmentWithDetails } from '@/integrations/supabase/hooks/u
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { BellRing } from 'lucide-react';
+import { QuietTextMenuItem, useCheckinOn } from './QuietTextMenuItem';
 import { supabase } from '@/integrations/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,6 +56,7 @@ export function LocationRoster({ locationId, projectId, timezone, mobeDate, canW
   onText: (ids: string[]) => void; onLog: (id: string) => void; onExpense: (id: string) => void; onUnassign: (a: LocationAssignment) => void;
 }) {
   const mobile=useIsMobile();
+  const checkinOn = useCheckinOn(locationId);
   const tz = timezone || 'America/Chicago';
   const today = localDay(new Date().toISOString(), tz);
   const { data: onSite = {} } = useOnSiteMap();
@@ -132,12 +135,14 @@ export function LocationRoster({ locationId, projectId, timezone, mobeDate, canW
     { key: 'texted', header: 'Last texted', getValue: a => texted[`${a.personnel_id}:${locationId}`] ?? '', render: a => <TextedCaption at={texted[`${a.personnel_id}:${locationId}`]} /> },
     { key: 'actions', header: 'Actions', noExport: true, sortable: false, filterable: false, render: item => { const a = item.assignment; const name = personName(a); return (
         <div className="flex items-center justify-end gap-0.5 order-5 sm:order-none">
+          {a.quiet_text_override && checkinOn.data && <span title="Text even in quiet hours is on" aria-label={`Text even in quiet hours is on for ${name}`} role="img" className="inline-flex h-8 w-6 items-center justify-center text-warning"><BellRing className="h-4 w-4" /></span>}
           <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Send site text to ${name}`} onClick={() => onText([a.personnel_id])}><MessageSquare className="h-4 w-4" /></Button>
           {canWrite && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${name}`}><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={() => setRoleDlg({ a, role: a.role_label, date: today, time: localTime(new Date().toISOString(), tz) })}>Change position…</DropdownMenuItem>
               <DropdownMenuItem onClick={() => onLog(a.personnel_id)}>Log time</DropdownMenuItem>
               <DropdownMenuItem onClick={() => onExpense(a.personnel_id)}>Add expense</DropdownMenuItem>
+              <QuietTextMenuItem locationId={locationId} assignmentId={a.id} on={a.quiet_text_override} name={name} />
               {a.mission_day === today
                 ? <DropdownMenuItem onClick={() => setMission.mutate({ id: a.id, location_id: locationId, day: null, note: null })}>Clear off-site mission</DropdownMenuItem>
                 : <DropdownMenuItem onClick={() => setMissionDlg({ a, note: '' })}>Off-site mission today…</DropdownMenuItem>}

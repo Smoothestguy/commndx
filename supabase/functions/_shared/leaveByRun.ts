@@ -2,20 +2,21 @@
 // a site with check-in on: leave-by = report time - commute - 15 minutes, where the commute is the one saved from
 // their last trip or, before any trip, an estimate from their home to the site (straight line x 1.3 at 45 mph).
 // From 15 minutes before leave-by, if they have not tapped "Start route": ONE short text (email when a text is not
-// allowed: quiet hours, STOP, no phone), at most once per shift. After leave-by + 15 minutes the roster shows
+// allowed: quiet hours, STOP, no phone), at most once per shift. Quiet hours hold the text unless the site switch
+// `leave_by_quiet_text` or the person's `quiet_text_override` is on (rules in `quietTextChoice`). After leave-by + 15 minutes the roster shows
 // "Not left yet" for staff to call; nothing more is sent. `dry` changes nothing. `sink` (test sites only) records
 // every step and message but never contacts anyone.
 import { shiftAt, workerShift, workerTextGate } from './rosterRules.ts';
 import { locationZone, dayLabel, zoneLabel } from './locationTime.ts';
 import { addDay, dayAt } from './reconciliation.ts';
-import { inQuietHours } from './checkin.ts';
+import { inQuietHours, quietTextChoice } from './checkin.ts';
 import { renderShortText, type TextLang } from './shortTexts.ts';
 import { sendText, toE164, siteUrl } from './twilioSend.ts';
 import { sendTemplateEmail, personLanguage } from './emailSend.ts';
 import { confirmationExpiry } from './assignmentConfirm.ts';
 import { sha256Hex } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
-import { estimateCommute, leaveByAt, leaveReminderDue, REMIND_BEFORE_MIN } from './arrival.ts';
+import { estimateCommute, leaveByAt, leaveReminderDue, REMIND_BEFORE_MIN, NOT_LEFT_AFTER_MIN } from './arrival.ts';
 import { confirmToken, TEST_SITE_PREFIX, type RunOptions } from './checkinRun.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -27,8 +28,8 @@ export async function runLeaveBy(db: Db, o: RunOptions) {
   const write = !o.dry, contact = !o.dry && !o.sink;
   const nowIso = new Date(o.now).toISOString();
   const actions: { location: string; person: string; step: string; channel?: string; text?: string; leave_by?: string; commute_min?: number; note?: string }[] = [];
-  const totals = { sites: 0, people: 0, reminders: 0, no_commute: 0, held: 0 };
-  let q = db.from('project_locations').select('id,project_id,name,city,state,timezone,status,mobe_date,demobe_date,day_shift_start,night_shift_start,lat,lng').eq('checkin_enabled', true).eq('status', 'active');
+  const totals = { sites: 0, people: 0, reminders: 0, no_commute: 0, held: 0, quiet_texts: 0, quiet_waiting: 0 };
+  let q = db.from('project_locations').select('id,project_id,name,city,state,timezone,status,mobe_date,demobe_date,day_shift_start,night_shift_start,lat,lng,leave_by_quiet_text').eq('checkin_enabled', true).eq('status', 'active');
   if (o.locationId) q = q.eq('id', o.locationId);
   for (const l of must(await q) as Row[]) {
     const test = String(l.name).startsWith(TEST_SITE_PREFIX);
@@ -39,12 +40,12 @@ export async function runLeaveBy(db: Db, o: RunOptions) {
     const zone = locationZone(l, project ?? {});
     const dayStart = l.day_shift_start || project?.day_shift_start || '06:00', nightStart = l.night_shift_start || project?.night_shift_start || '18:00';
     const today = dayAt(nowIso, zone), tomorrow = addDay(today);
-    const assignments = must(await db.from('location_assignments').select('id,personnel_id,assigned_at,shift_choice,report_date,status,commute_minutes,commute_updated_at').eq('location_id', l.id).eq('status', 'active').or(`unassigned_at.is.null,unassigned_at.gt.${nowIso}`)) as Row[];
+    const assignments = must(await db.from('location_assignments').select('id,personnel_id,assigned_at,shift_choice,report_date,status,commute_minutes,commute_updated_at,quiet_text_override').eq('location_id', l.id).eq('status', 'active').or(`unassigned_at.is.null,unassigned_at.gt.${nowIso}`)) as Row[];
     if (!assignments.length) continue;
     const ids = [...new Set(assignments.map((a) => a.personnel_id))];
     const people = must(await db.from('personnel').select('id,first_name,last_name,phone,email,worker_text_exempt,sms_opted_out,email_bounced_at,home_lat,home_lng').in('id', ids)) as Row[];
     const prefs = must(await db.from('personnel_notification_preferences').select('personnel_id,email_notifications,assignment_notifications').in('personnel_id', ids)) as Row[];
-    const checkins = must(await db.from('assignment_checkins').select('location_assignment_id,start_date,status').in('location_assignment_id', assignments.map((a) => a.id))) as Row[];
+    const checkins = must(await db.from('assignment_checkins').select('location_assignment_id,start_date,status,checked_in_via').in('location_assignment_id', assignments.map((a) => a.id))) as Row[];
     const trips = must(await db.from('assignment_arrivals').select('id,location_assignment_id,work_date,departed_at,arrived_at,leave_by_at,leave_reminder_sent_at').in('location_assignment_id', assignments.map((a) => a.id)).in('work_date', [today, tomorrow])) as Row[];
     // The saved commute may sit on an earlier roster entry of the same person at this site.
     const earlier = must(await db.from('location_assignments').select('personnel_id,commute_minutes,commute_updated_at').eq('location_id', l.id).in('personnel_id', ids).not('commute_minutes', 'is', null).order('commute_updated_at', { ascending: false })) as Row[];
@@ -79,6 +80,12 @@ export async function runLeaveBy(db: Db, o: RunOptions) {
       const base = { location: l.name, person: who, leave_by: leaveIso, commute_min: est.minutes };
       if (!gate.send) { totals.held++; actions.push({ ...base, step: 'not reminded', note: gate.reason }); continue; }
 
+      // Quiet hours: the text is held (email instead) unless the site or this person is switched on for it.
+      const pressedComing = checkins.some((c) => c.location_assignment_id === a.id && c.status === 'checked_in' && c.checked_in_via === 'link');
+      const quietRule = quiet ? quietTextChoice({ siteOn: l.leave_by_quiet_text === true, personOn: a.quiet_text_override === true, pressedComing, now: o.now, reportAt, windowEnd: Math.min(leaveBy + NOT_LEFT_AFTER_MIN * 60_000, reportAt), zone }) : null;
+      if (quietRule?.choice === 'wait') { totals.quiet_waiting++; actions.push({ ...base, step: 'waiting', note: quietRule.reason }); continue; }
+      const quietHold = quietRule != null && quietRule.choice !== 'text';
+
       const lang: TextLang = contact || o.sink ? await personLanguage(db, { personnelId: p.id }) : 'en';
       const token = await confirmToken(a.id);
       if (!token) { actions.push({ ...base, step: 'not reminded', note: 'link unavailable' }); continue; }
@@ -96,8 +103,8 @@ export async function runLeaveBy(db: Db, o: RunOptions) {
       const blocked = phone ? (o.dry ? !!p.sms_opted_out : must(await db.rpc('sms_blocked_for', { p_type: 'personnel', p_id: p.id, p_phone: p.phone })) === true) : true;
       const text = renderShortText('leave_by', lang, { site_short: l.name, link });
       // One message: a text when it is allowed, otherwise an email.
-      const channel = allOff ? null : phone && !blocked && !quiet && text.ok ? 'sms' : email ? 'email' : null;
-      const note = allOff ? 'assignment messages switched off' : channel === 'sms' ? undefined : !phone ? 'no phone' : blocked ? 'texts off (STOP)' : quiet ? 'quiet hours: no text' : undefined;
+      const channel = allOff ? null : phone && !blocked && !quietHold && text.ok ? 'sms' : email ? 'email' : null;
+      const note = allOff ? 'assignment messages switched off' : channel === 'sms' ? (quietRule ? quietRule.reason : undefined) : !phone ? 'no phone' : blocked ? 'texts off (STOP)' : quietHold ? quietRule!.reason : undefined;
       const record = async (m: Row) => { if (write) { const r = await db.from('worker_messages').insert({ personnel_id: p.id, location_id: l.id, kind: 'leave_by', ...m }); if (r.error) console.error('[leave-by] message log failed:', r.error.message); } };
       if (channel === 'sms') {
         if (contact) { const s = await sendText(phone!, text.text); await record({ channel: 'sms', to_hint: `•••-${phone!.slice(-4)}`, body: text.text, status: s.ok ? 'sent' : 'failed', provider_id: s.sid, error: s.error }); }
@@ -111,6 +118,7 @@ export async function runLeaveBy(db: Db, o: RunOptions) {
       // Sent or not reachable, this shift's one reminder is used up.
       if (write && trip?.id) must(await db.from('assignment_arrivals').update({ leave_reminder_sent_at: nowIso, updated_at: nowIso }).eq('id', trip.id));
       if (channel) totals.reminders++;
+      if (channel === 'sms' && quietRule) totals.quiet_texts++;
       actions.push({ ...base, step: channel ? 'leave-by reminder' : 'not reachable: no text or email allowed', channel: channel ?? undefined, text: channel === 'sms' ? text.text : undefined, note });
     }
   }

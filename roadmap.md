@@ -631,3 +631,6 @@
 - [ ] Owner: 3 open "Water Barrier installation personnel" postings (84 / 0 / 0 applications), "Operators forklift. Tele handlers" open with 0, "Weleka FL Tiger Dam" closed; nothing changed
 - [ ] Spanish tab name "Personal": office screens are English only today
 
+# Leave-by text in quiet hours — owner decision
+- [x] Per-site switch (check-in panel) and per-person roster option, both default off; 3-hour and 4 AM limits, one reminder per shift; who/when logged. Pretend-clock runs on a ZZ TEST site passed (off, person on, site on, wait until 4 AM, once per shift); nothing sent, fixtures removed.
+- Not exercised: a real text in quiet hours, a non-manager trying to change a switch, the desktop roster menu.

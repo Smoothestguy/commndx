@@ -50,6 +50,22 @@ export function localHour(at: number, zone: string): number {
 export const QUIET = { from: 21, to: 7 };
 export const inQuietHours = (at: number, zone: string) => { const h = localHour(at, zone); return h >= QUIET.from || h < QUIET.to; };
 
+/** Leave-by text inside quiet hours (owner rule, case by case): allowed only when the site switch is on and the person
+ *  pressed "I'm coming", or staff switched it on for that person; and then only within 3 hours before the report time
+ *  and never before 4 AM site time. `wait` = not allowed yet but will be before this shift's reminder window ends, so
+ *  the one reminder is kept for then; `email` = keep the old behavior (text held, reminder goes by email). */
+export const QUIET_TEXT = { withinMin: 180, notBeforeHour: 4, stepMin: 5 };
+export type QuietTextChoice = { choice: 'text' | 'wait' | 'email'; reason: string };
+export function quietTextChoice(o: { siteOn: boolean; personOn: boolean; pressedComing: boolean; now: number; reportAt: number; windowEnd: number; zone: string }): QuietTextChoice {
+  if (!o.personOn && !o.siteOn) return { choice: 'email', reason: 'quiet hours: no text' };
+  if (!o.personOn && !o.pressedComing) return { choice: 'email', reason: 'quiet hours: no text (did not press I\'m coming)' };
+  const ok = (t: number) => t < o.reportAt && o.reportAt - t <= QUIET_TEXT.withinMin * 60_000 && localHour(t, o.zone) >= QUIET_TEXT.notBeforeHour;
+  const why = o.personOn ? 'quiet hours: text allowed for this person' : 'quiet hours: text allowed for this site';
+  if (ok(o.now)) return { choice: 'text', reason: why };
+  for (let t = o.now + QUIET_TEXT.stepMin * 60_000; t < o.windowEnd; t += QUIET_TEXT.stepMin * 60_000) if (ok(t)) return { choice: 'wait', reason: 'quiet hours: waiting for 4 AM or 3 hours before report time' };
+  return { choice: 'email', reason: 'quiet hours: no text (before 4 AM or over 3 hours before report time)' };
+}
+
 export const canKeepAnyway = (unassignedAt: number | null, now: number) => unassignedAt != null && now - unassignedAt <= KEEP_ANYWAY_MS && now >= unassignedAt;
 
 export const CHECKIN_LABEL: Record<string, string> = {

@@ -45,6 +45,7 @@ import { ExpectedHeadcountEdit } from './ExpectedHeadcountEdit';
 import { useUserRole } from '@/hooks/useUserRole';
 import { CrewAddToDayDialog } from './CrewAddToDayDialog';
 import { DayConfirmationList, useDayResolutions, type DayRow } from './DayConfirmationList';
+import { QuietTextMenuItem, useCheckinOn } from './QuietTextMenuItem';
 import { needHint } from '@/lib/needAction';
 import { dayStatusOf, daySummary, declinedOnDay, howSetText, onSiteSource, type Resolution } from '@/lib/dayStatus';
 import { CONFIRM_LABEL, useAssignmentConfirmations } from '@/hooks/useAssignmentConfirmations';
@@ -88,6 +89,7 @@ const dayLabel = (iso: string, tz: string) => new Date(iso).toLocaleDateString('
 /** Day-first attendance for one location: every roster person with in/out, late, geo, totals and manager inline/bulk edits. */
 export function LocationDayAttendance({ projectId, locationId, timezone, canWrite, todayFirst=false, crew }: { projectId: string; locationId: string; timezone?: string | null; canWrite: boolean; todayFirst?:boolean; crew?: CrewOptions }) {
   const mobile=useIsMobile();
+  const checkinOn = useCheckinOn(locationId);
   const tz = timezone || 'America/Chicago';
   const [day, setDay] = useSessionState(`attendance:${locationId}:day`, localDay(new Date().toISOString(), tz));
   useEffect(()=>{if(todayFirst)setDay(localDay(new Date().toISOString(),tz));},[locationId,todayFirst]);
@@ -466,7 +468,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
         id: r.id, name: r.name, role: r.role, shift, status, link: c?.status ?? null, hasStay: r.stays.length > 0, onRoster, demobilized: r.demobilized, resolutionId: res?.id,
         how: status === 'on_site' ? howSetText(src, { time: first ? hhmm(first.in_at) : undefined, by: first?.set_by, at: first?.set_at ? hhmm(first.set_at) : undefined }) : linkText,
         last: status === 'on_site' ? (first ? `In ${hhmm(first.in_at)}${r.stays.at(-1)?.out_at ? ` · out ${displayClock(r.stays.at(-1)?.out_at, tz, r.stays.at(-1)?.in_at).replace(':', '')}` : ''}` : '') : hints.isLoading ? '' : hint?.text ?? '',
-        lastWarn: status !== 'on_site' && !!hint?.warn, needsRide: c?.needs_ride ?? null, signatureMissing: r.stays.length > 0 && sigFor(r.id) === false,
+        lastWarn: status !== 'on_site' && !!hint?.warn, quietText: checkinOn.data === true && onRoster && crew.assignments.some(a => a.personnel_id === r.id && a.quiet_text_override), needsRide: c?.needs_ride ?? null, signatureMissing: r.stays.length > 0 && sigFor(r.id) === false,
       };
     });
     for (const c of Object.values(confirmations.data ?? {})) {
@@ -500,6 +502,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
       </div>
       <details className="group text-xs text-muted-foreground"><summary className="cursor-pointer w-fit min-h-11 flex items-center gap-1"><ChevronRight className="h-3.5 w-3.5 group-open:rotate-90"/>Day details</summary><div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2"><span>{summaryText}</span>{(mobe.data?.length ?? 0) > 0 && <span>+{mobe.data?.length} MOBE</span>}{canWrite && <label className="flex min-h-10 items-center gap-2 text-foreground"><Checkbox checked={autoSig} onCheckedChange={v => saveAutoSig(v === true)} aria-label="Send signature links automatically" />Send signature links automatically<span className="text-muted-foreground">(when you mark someone on site)</span></label>}</div></details>
       <DayConfirmationList rows={dayRows} summary={summary} canWrite={canWrite} canMark={day <= today} busy={busy}
+        rowMenuExtra={r => { const a = crew.assignments.find(x => x.personnel_id === r.id); return <QuietTextMenuItem locationId={locationId} assignmentId={a?.id} on={a?.quiet_text_override} name={r.name} />; }}
         onMarkOnSite={ids => void markOnSite(ids)} onResolve={(ids, reason) => void setDayMark(ids, reason)} onClearMark={rid => void clearDayMark(rid)}
         onDemob={id => { const r = rows.find(x => x.id === id); if (r) void demob(r).then(() => resolutions.refetch()).catch(e => toast.error(e instanceof Error ? e.message : 'Could not unassign from project')); }}
         onText={ids => crew.onText(ids)} onSignature={ids => void sendSignatureLinks(ids.map(id => ({ id, name: rows.find(x => x.id === id)?.name || 'person' })))}

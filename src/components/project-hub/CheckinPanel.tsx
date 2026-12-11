@@ -20,7 +20,7 @@ type Row = {
   on_my_way_at: string | null; eta_minutes: number | null; call_list_at: string | null; unassigned_at: string | null; reinstate_requested_at: string | null; checked_in_via: string | null;
   personnel: { first_name: string | null; last_name: string | null } | null;
 };
-type Settings = { checkin_enabled: boolean; checkin_open_hours: number; checkin_remind_hours: number; checkin_final_hours: number; checkin_deadline_hours: number; standby_auto_offer: boolean; timezone: string | null; mobe_date: string | null };
+type Settings = { checkin_enabled: boolean; checkin_open_hours: number; checkin_remind_hours: number; checkin_final_hours: number; checkin_deadline_hours: number; standby_auto_offer: boolean; leave_by_quiet_text: boolean; timezone: string | null; mobe_date: string | null };
 const HOURS = [['checkin_open_hours', 'Opens'], ['checkin_remind_hours', 'Reminder'], ['checkin_final_hours', 'Final warning'], ['checkin_deadline_hours', 'Deadline']] as const;
 const tone: Record<string, string> = { booked: '', checked_in: 'text-success border-success/40', cant_make_it: 'text-destructive border-destructive/40', unassigned_no_checkin: 'text-destructive border-destructive/40', kept: 'text-success border-success/40' };
 
@@ -32,7 +32,7 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
   const settings = useQuery({
     queryKey: ['checkin-settings', locationId],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).from('project_locations').select('checkin_enabled,checkin_open_hours,checkin_remind_hours,checkin_final_hours,checkin_deadline_hours,standby_auto_offer,timezone,mobe_date').eq('id', locationId).single();
+      const { data, error } = await (supabase as any).from('project_locations').select('checkin_enabled,checkin_open_hours,checkin_remind_hours,checkin_final_hours,checkin_deadline_hours,standby_auto_offer,leave_by_quiet_text,timezone,mobe_date').eq('id', locationId).single();
       if (error) throw error;
       return data as Settings;
     },
@@ -47,7 +47,16 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
       return (data ?? []) as Row[];
     },
   });
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ['checkin-settings', locationId] }); void qc.invalidateQueries({ queryKey: ['checkin-rows', locationId] }); void qc.invalidateQueries({ queryKey: ['location-assignments'] }); void qc.invalidateQueries({ queryKey: ['location-staffing'] }); };
+  // Who switched quiet-hours texting on or off, for the site and for single people (admins and managers only).
+  const quietLog = useQuery({
+    queryKey: ['quiet-text-log', locationId], enabled: canManage && !!settings.data?.checkin_enabled && open,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from('quiet_text_switch_log').select('id,scope,enabled,changed_by_name,changed_at,personnel:personnel_id(first_name,last_name)').eq('location_id', locationId).order('changed_at', { ascending: false }).limit(8);
+      if (error) throw error;
+      return (data ?? []) as { id: string; scope: 'site' | 'person'; enabled: boolean; changed_by_name: string | null; changed_at: string; personnel: { first_name: string | null; last_name: string | null } | null }[];
+    },
+  });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['quiet-text-log', locationId] }); void qc.invalidateQueries({ queryKey: ['checkin-on', locationId] }); void qc.invalidateQueries({ queryKey: ['checkin-settings', locationId] }); void qc.invalidateQueries({ queryKey: ['checkin-rows', locationId] }); void qc.invalidateQueries({ queryKey: ['location-assignments'] }); void qc.invalidateQueries({ queryKey: ['location-staffing'] }); };
   const save = useMutation({
     mutationFn: async (patch: Partial<Settings>) => { const { error } = await (supabase as any).from('project_locations').update(patch).eq('id', locationId); if (error) throw error; },
     onSuccess: refresh, onError: (e: Error) => toast.error(e.message.includes('checkin_hours') ? 'Hours must go down in order: opens, reminder, final warning, deadline.' : 'Could not save the check-in settings'),
@@ -66,6 +75,7 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
   const s = settings.data, list = rows.data ?? [], zone = s.timezone || 'America/Chicago';
   const count = (st: string[]) => list.filter(r => st.includes(r.status)).length;
   const fmt = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).format(new Date(iso)).replace(/(\d\d):(\d\d)/, '$1$2');
+  const fmtLog = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(iso));
   const name = (r: Row) => [r.personnel?.first_name, r.personnel?.last_name].filter(Boolean).join(' ') || 'Unnamed';
   return <section aria-label="First-day check-in" className="rounded-lg border mb-4">
     <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)} className="w-full min-h-12 flex items-center gap-3 px-3 py-2 text-left">
@@ -86,6 +96,17 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
             <Input id={k} type="number" inputMode="numeric" min={1} max={168} className="h-10" defaultValue={s[k]} disabled={!canManage} key={`${k}-${s[k]}`}
               onBlur={e => { const n = Math.round(Number(e.target.value)); if (Number.isFinite(n) && n !== s[k]) save.mutate({ [k]: n } as Partial<Settings>); }} /></div>)}
         </div>
+        <div className="flex items-start gap-3">
+          <Switch id="quiet-text-on" checked={s.leave_by_quiet_text} disabled={!canManage || save.isPending} onCheckedChange={v => save.mutate({ leave_by_quiet_text: v })} />
+          <Label htmlFor="quiet-text-on" className="text-sm leading-snug">Allow leave-by text during quiet hours
+            <span className="block text-xs font-normal text-muted-foreground">{s.leave_by_quiet_text
+              ? "On: the leave-by text may go out between 9 PM and 7 AM, only to people who pressed \"I'm coming\", only within 3 hours before their report time and never before 4 AM site time. Still one reminder per shift."
+              : 'Off: between 9 PM and 7 AM the text is held and the reminder goes by email. One person can be allowed from their roster row.'}</span></Label>
+        </div>
+        {canManage && !!quietLog.data?.length && <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer min-h-8 flex items-center">Quiet-hours text changes ({quietLog.data.length === 8 ? 'last 8' : quietLog.data.length})</summary>
+          <ul className="mt-1 space-y-1">{quietLog.data.map(e => <li key={e.id}>{fmtLog(e.changed_at)} · {e.changed_by_name || 'System'} turned it {e.enabled ? 'on' : 'off'} for {e.scope === 'site' ? 'the site' : ([e.personnel?.first_name, e.personnel?.last_name].filter(Boolean).join(' ') || 'one person')}</li>)}</ul>
+        </details>}
         {rows.isLoading ? <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>
           : !list.length ? <p className="text-sm text-muted-foreground">No one is in a check-in window yet. Check-ins appear once people are booked and the site has a start date.</p>
           : <ul className="divide-y rounded-md border">
