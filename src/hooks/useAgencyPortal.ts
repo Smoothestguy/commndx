@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import type { AgencyPosition, AgencyTerms, CompanyDoc, ProposalStatus, Requirement, RosterState, Shift, WorkerReq } from '@/lib/agencyTaskOrder';
+import type { AgencyPosition, AgencyTerms, CompanyDoc, InvoiceStatus, ProposalStatus, Requirement, RosterState, Shift, WeekStatement, WorkerReq } from '@/lib/agencyTaskOrder';
 
 // ---- FF office side (admins and managers) ---------------------------------------------------------------------
 export type AgencyUserRow = { id: string; full_name: string; email: string; role: 'agency_admin' | 'agency_coordinator'; status: 'invited' | 'active' | 'revoked'; invited_at: string; last_sign_in_at: string | null };
@@ -201,4 +201,33 @@ export function useAgencyProposalDecision() {
       : v.kind === 'checks' ? rpc('agency_proposal_checks', { p_id: v.id, p_ff_checks: v.checks })
       : rpc('agency_unassign_decide', { p_id: v.id, p_confirm: v.confirm }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-proposals-staff'] }); qc.invalidateQueries({ queryKey: ['location-staffing-summary'] }); } });
+}
+
+// ---- Hours, weekly statements and invoices ---------------------------------------------------------------------
+export type PortalInvoice = { id: string; week_start?: string; status: InvoiceStatus; total: number; agency_number: string | null; submitted_at: string; decided_at: string | null; shared_note: string | null; paid: boolean | null };
+export type PortalWeek = WeekStatement & { week_over: boolean; can_invoice: boolean; invoice: PortalInvoice | null;
+  people: { personnel_id: string; name: string; position: string; roster: RosterState; checkin: string | null; arrived_today: boolean; hours_today: number }[] };
+export function useAgencyHoursPortal(taskOrderId: string, weekStart: string) {
+  return useQuery({ queryKey: ['agency-hours-portal', taskOrderId, weekStart], queryFn: () => rpc<PortalWeek>('agency_hours_portal', { p_task_order: taskOrderId, p_week_start: weekStart }) });
+}
+export function useAgencyInvoicesPortal(taskOrderId: string) {
+  return useQuery({ queryKey: ['agency-invoices-portal', taskOrderId], queryFn: () => rpc<PortalInvoice[]>('agency_invoices_portal', { p_task_order: taskOrderId }) });
+}
+export function useSubmitAgencyInvoice(taskOrderId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { weekStart: string; number: string; total: number }) => rpc('agency_invoice_submit', { p_task_order: taskOrderId, p_week_start: v.weekStart, p_number: v.number, p_total: v.total }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-hours-portal', taskOrderId] }); qc.invalidateQueries({ queryKey: ['agency-invoices-portal', taskOrderId] }); } });
+}
+export type StaffInvoice = { id: string; task_order_id: string; task_order_number: string; location_name: string; week_start: string; agency_number: string | null; status: InvoiceStatus; total: number;
+  statement: WeekStatement; submitted_at: string; decided_at: string | null; shared_note: string | null; vendor_bill_id: string | null; vendor_bill_number: string | null; current_total: number | null };
+export function useAgencyInvoicesStaff(vendorId?: string) {
+  return useQuery({ queryKey: ['agency-invoices-staff', vendorId], enabled: !!vendorId, queryFn: () => rpc<StaffInvoice[]>('agency_invoices_staff', { p_vendor: vendorId }) });
+}
+export function useAgencyWeekStaff(taskOrderId: string | undefined, weekStart: string) {
+  return useQuery({ queryKey: ['agency-week-staff', taskOrderId, weekStart], enabled: !!taskOrderId, queryFn: () => rpc<WeekStatement>('agency_week_staff', { p_task_order: taskOrderId, p_week_start: weekStart }) });
+}
+export function useDecideAgencyInvoice(vendorId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { id: string; approve: boolean; note: string }) => rpc<{ status: string; vendor_bill_number?: string }>('agency_invoice_decide', { p_id: v.id, p_approve: v.approve, p_note: v.note }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-invoices-staff', vendorId] }); qc.invalidateQueries({ queryKey: ['vendor-bills'] }); } });
 }

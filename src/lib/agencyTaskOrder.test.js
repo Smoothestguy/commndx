@@ -56,3 +56,22 @@ it('site counts: proposed, approved and active per task order',()=>{
   {task_order_id:'a',status:'proposed',roster:null},{task_order_id:'a',status:'approved',roster:'pending'},{task_order_id:'a',status:'approved',roster:'active'},
   {task_order_id:'a',status:'not_approved',roster:null},{task_order_id:'b',status:'unassigned',roster:null}])).toEqual({a:{proposed:1,approved:2,active:1},b:{proposed:0,approved:0,active:0}});
 });
+import {mondayOf,addDays,weekDays,invoiceBlock} from './agencyTaskOrder';
+it('agency weeks run Monday to Sunday',()=>{
+ expect(mondayOf('2026-12-11')).toBe('2026-12-07'); // Friday
+ expect(mondayOf('2026-12-07')).toBe('2026-12-07');
+ expect(mondayOf('2026-12-13')).toBe('2026-12-07'); // Sunday closes the week
+ expect(addDays('2026-12-28',7)).toBe('2027-01-04');
+ expect(weekDays('2026-12-07')).toEqual(['2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-12','2026-12-13']);
+});
+it('one invoice per week per task order, only from approved hours after the week ends, by the agency admin',()=>{
+ const w={week_over:true,pending_hours:0,total:1200,can_invoice:true,invoice:null};
+ expect(invoiceBlock(w)).toBe(null);
+ expect(invoiceBlock({...w,week_over:false})).toBe('The week is not over yet.');
+ expect(invoiceBlock({...w,pending_hours:8})).toBe('Fairfield Response Group is still approving 8 hours for this week.');
+ expect(invoiceBlock({...w,total:0})).toBe('There are no approved hours to invoice for this week.');
+ expect(invoiceBlock({...w,can_invoice:false})).toBe('Only your agency admin can submit the invoice.');
+ expect(invoiceBlock({...w,invoice:{status:'submitted'}})).toContain('reviewing');
+ expect(invoiceBlock({...w,invoice:{status:'approved'}})).toContain('approved');
+ expect(invoiceBlock({...w,invoice:{status:'declined'}})).toBe(null); // a declined invoice can be sent again
+});

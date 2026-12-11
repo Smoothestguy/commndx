@@ -11,6 +11,7 @@ import { SignatureCanvas, type SignatureCanvasHandle } from '@/components/docume
 import type { AgencyOutlet } from '@/components/agency-portal/AgencyShell';
 import { AgencyTermsView } from '@/components/agency-portal/AgencyTermsView';
 import { AgencyWorkersCard } from '@/components/agency-portal/AgencyWorkersCard';
+import { AgencyHoursCard } from '@/components/agency-portal/AgencyHoursCard';
 import { useAcceptAgencyTerms, useAgencyPortalTaskOrders } from '@/hooks/useAgencyPortal';
 
 /** One task order as issued, with the acceptance step for the agency admin. */
@@ -59,6 +60,7 @@ export default function AgencyTaskOrderPage() {
       )}
 
       <AgencyWorkersCard taskOrderId={o.id} />
+      <AgencyHoursCard taskOrderId={o.id} />
 
       {o.status !== 'closed' && o.needs_acceptance && (
         <Card data-testid="agency-accept">

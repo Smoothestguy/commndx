@@ -1,3 +1,8 @@
+# Staffing Agency Portal
+- [x] Phase 1 accounts, agency task orders, signing. Phase 2 team, agency-entered contacts only, worker extras (emergency contact, languages, certifications, ID). Phase 3 proposals, FF approval with requirement checks, roster pending/active, unassign requests, counts on vendor tab and site page. Phase 4 daily hours and check-in status, weekly statements at the agency rate, one invoice per week per task order, admin approval creates an open vendor bill.
+- Open, waits on the owner: master agreement (two owner messages disagree; the later "no master agreement" is in force); whether mob/demob should be added to statements automatically; whether hours should count as project cost before the invoice is approved.
+- Not built: agency uploading its own COI/W-9, PDF copy of a signed task order, switching off the old hours-only link, "text the profile link for me".
+
 # Phase 4 — apply friction, positions, sources, metrics, carry-overs
 - [x] 1 Form friction: auto-normalised phone/email/ZIP/names, error toast + scroll, editable empty locked fields, optional work-auth/start/transport, one-tap consent, phone-first confirmed live.
 - [x] 2 Position accuracy: position_id + trigger + backfill (520), single position auto-selected, matcher generic-term fix + rescore; public position list repaired for applicants and made read-only.

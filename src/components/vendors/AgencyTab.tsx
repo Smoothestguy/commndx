@@ -15,6 +15,7 @@ import { useAgencyProposalsStaff, useAgencyTaskOrdersStaff, useAgencyTeamRequest
 import { AgencyTaskOrderEditor } from './AgencyTaskOrderEditor';
 import { AgencyTaskOrderRow } from './AgencyTaskOrderRow';
 import { AgencyProposalsCard } from './AgencyProposalsCard';
+import { AgencyInvoicesCard } from './AgencyInvoicesCard';
 import { proposalCounts } from '@/lib/agencyTaskOrder';
 
 const ROLE = { agency_admin: 'Agency admin', agency_coordinator: 'Coordinator' } as const;
@@ -104,6 +105,7 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
           </CardContent>
         </Card>
         <AgencyProposalsCard rows={proposals.data} loading={proposals.isLoading} failed={proposals.isError} />
+        {orders.data && <AgencyInvoicesCard key={orders.data.map((o) => o.id).join()} vendorId={vendorId} orders={orders.data} canApprove={isAdmin} />}
         {!!reviews.data?.length && (
           <Card>
             <CardHeader><CardTitle className="text-lg">Team additions to review</CardTitle>

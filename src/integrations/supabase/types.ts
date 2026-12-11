@@ -260,6 +260,80 @@ export type Database = {
         }
         Relationships: []
       }
+      agency_invoices: {
+        Row: {
+          agency_number: string | null
+          decided_at: string | null
+          decided_by: string | null
+          id: string
+          shared_note: string | null
+          statement: NonNullable<Json>
+          status: string
+          submitted_at: string
+          submitted_by: string | null
+          task_order_id: string
+          total: number
+          vendor_bill_id: string | null
+          vendor_id: string
+          week_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          agency_number?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          shared_note?: string | null
+          statement: NonNullable<Json>
+          status?: string
+          submitted_at?: string
+          submitted_by?: string | null
+          task_order_id: string
+          total: number
+          vendor_bill_id?: string | null
+          vendor_id: string
+          week_start: string
+        }
+        Update: {
+          agency_number?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          shared_note?: string | null
+          statement?: NonNullable<Json>
+          status?: string
+          submitted_at?: string
+          submitted_by?: string | null
+          task_order_id?: string
+          total?: number
+          vendor_bill_id?: string | null
+          vendor_id?: string
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_invoices_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_invoices_vendor_bill_id_fkey"
+            columns: ["vendor_bill_id"]
+            isOneToOne: false
+            referencedRelation: "vendor_bills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_invoices_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agency_portal_tokens: {
         Row: {
           active: boolean
@@ -16937,6 +17011,10 @@ export type Database = {
         Returns: undefined
       }
       _agency_to_snapshot: { Args: { p_id: string }; Returns: Json }
+      _agency_week: {
+        Args: { p_task_order: string; p_week_start: string }
+        Returns: Json
+      }
       _agency_worker_reqs: {
         Args: {
           p_attested: Json
@@ -17240,6 +17318,25 @@ export type Database = {
         }
         Returns: Json
       }
+      agency_hours_portal: {
+        Args: { p_task_order: string; p_week_start: string }
+        Returns: Json
+      }
+      agency_invoice_decide: {
+        Args: { p_approve: boolean; p_id: string; p_note: string }
+        Returns: Json
+      }
+      agency_invoice_submit: {
+        Args: {
+          p_number: string
+          p_task_order: string
+          p_total: number
+          p_week_start: string
+        }
+        Returns: Json
+      }
+      agency_invoices_portal: { Args: { p_task_order: string }; Returns: Json }
+      agency_invoices_staff: { Args: { p_vendor: string }; Returns: Json }
       agency_portal_me: { Args: Record<PropertyKey, never>; Returns: Json }
       agency_portal_overview: {
         Args: { p_date?: string; p_token: string }
@@ -17321,6 +17418,10 @@ export type Database = {
         Returns: Json
       }
       agency_vendor_for: { Args: { _user: string }; Returns: string }
+      agency_week_staff: {
+        Args: { p_task_order: string; p_week_start: string }
+        Returns: Json
+      }
       agency_worker_extras: { Args: { p_personnel: string }; Returns: Json }
       agency_worker_extras_save: {
         Args: { p: Json; p_personnel: string }

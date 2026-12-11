@@ -53,7 +53,7 @@ export const TERMS_LABEL: Record<TermsState, string> = {
  */
 export const readyForProposals = (state: TermsState, docs: CompanyDoc[]) => state !== 'draft' && state !== 'closed' && docs.every((d) => d.on_file);
 
-export const money = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? '' : `$${Number(n).toFixed(2)}`);
+export const money = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? '' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 /** "07:00" -> "7:00 AM". Anything else is returned as typed. */
 export function clock12(hhmm: string): string {
   const m = /^(\d{1,2}):(\d{2})/.exec(hhmm ?? '');
@@ -114,3 +114,33 @@ export function proposalCounts(rows: { task_order_id: string; status: ProposalSt
   }
   return out;
 }
+
+// ---- Hours, weekly statements and invoices ------------------------------------------------------------------------
+export type WeekLine = { personnel_id: string; name: string; position: string; rate: number; ot_multiplier: number; days: Record<string, number>;
+  hours: number; pending_hours: number; regular_hours: number; ot_hours: number; days_worked: number; labor: number; per_diem: number; lodging: number; total: number };
+export type WeekStatement = { number: string; title: string; week_start: string; week_end: string; ot_basis: string; ot_after_hours: number; lines: WeekLine[]; hours: number; pending_hours: number; total: number };
+export type InvoiceStatus = 'submitted' | 'approved' | 'declined';
+/** Monday of the week a date falls in, as YYYY-MM-DD. Agency weeks run Monday to Sunday, like FF's weekly labor invoices. */
+export function mondayOf(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+  return dt.toISOString().slice(0, 10);
+}
+export function addDays(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+}
+export const weekDays = (weekStart: string) => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+/** Why the agency cannot invoice this week yet, or null. One invoice per week per task order. */
+export function invoiceBlock(w: { week_over: boolean; pending_hours: number; total: number; can_invoice: boolean; invoice: { status: InvoiceStatus } | null }): string | null {
+  if (w.invoice && w.invoice.status !== 'declined') return w.invoice.status === 'approved' ? 'This week was invoiced and approved.' : 'This week was invoiced. Fairfield Response Group is reviewing it.';
+  if (!w.week_over) return 'The week is not over yet.';
+  if (w.pending_hours > 0) return `Fairfield Response Group is still approving ${w.pending_hours} hours for this week.`;
+  if (w.total <= 0) return 'There are no approved hours to invoice for this week.';
+  if (!w.can_invoice) return 'Only your agency admin can submit the invoice.';
+  return null;
+}
+export const INVOICE_LABEL: Record<InvoiceStatus, string> = { submitted: 'Submitted, waiting for approval', approved: 'Approved', declined: 'Declined' };
+export const CHECKIN_LABEL: Record<string, string> = { booked: 'Not checked in yet', checked_in: 'Checked in', cant_make_it: "Can't make it", unassigned_no_checkin: 'Unassigned, no check-in', kept: 'Kept by staff', not_required: 'Check-in not required', cancelled: 'Check-in cancelled' };
