@@ -10,7 +10,16 @@ export function localStamp(at: string | number, zone: string) {
   const v=(k:string)=>parts.find(p=>p.type===k)?.value;
   return `${v('year')}-${v('month')}-${v('day')} ${v('hour')}${v('minute')} ${zoneLabel(zone,at)} (${zone})`;
 }
-export function preshiftMessage(time:string,zone:string,start:number,name:string,link:string,end?:string) {
-  const begins=time.slice(0,5).replace(':','');
-  return `FRG: Clock in for your ${begins}${end?'–'+end.slice(0,5).replace(':',''):''} ${zoneLabel(zone,start)} shift at ${name}. Early taps count from ${begins}; extra time requires approval: ${link}`;
+export function dayLabel(at: string | number, zone: string) {
+  return new Intl.DateTimeFormat('en-US',{timeZone:zone,weekday:'short',month:'short',day:'numeric'}).format(new Date(at)).replace(',','');
+}
+const hhmm=(t:string)=>t.slice(0,5).replace(':','');
+// Passing `city` (even empty) adds the date and city so the text can't be read as another day or place.
+export function preshiftMessage(time:string,zone:string,start:number,name:string,link:string,end?:string,city?:string|null) {
+  const begins=hhmm(time);
+  const dated=city!==undefined;
+  return `FRG: Clock in for your ${dated?dayLabel(start,zone)+' ':''}${begins}${end?'–'+hhmm(end):''} ${zoneLabel(zone,start)} shift at ${name}${dated&&city?', '+city:''}. Early taps count from ${begins}; extra time requires approval: ${link}`;
+}
+export function expectedMessage(start:number,zone:string,time:string,end:string,name:string,city:string|null|undefined,link:string) {
+  return `FRG: You're expected today, ${dayLabel(start,zone)}, ${hhmm(time)}–${hhmm(end)} ${zoneLabel(zone,start)} at ${name}${city?', '+city:''}. Extra time requires approval. Tap to sign in: ${link}`;
 }

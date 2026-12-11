@@ -506,3 +506,20 @@
 - [ ] 18 Opt-out storage prepared (01); link + send checks not built; waits on repair
 - [ ] Verify 390/1280, role matrix, tests, typecheck, security scan, publish, confirm live
 - BLOCKER: migration-history repair (lov_database--migration_history repair) needs the owner in the editor; then apply 01, 02, 03 in order.
+
+# Phase 15 part 2 — blocked
+- [ ] Migration history repair (refused: needs an interactive editor session in build mode; this run is not one)
+- [ ] Apply docs/proposals/phase15 01 → 02 → 03, then indexes
+- [ ] Closed-site review card; one-click unsubscribe
+- [ ] Verify, scan, publish
+
+# Phase 16 — first-day check-in, short texts, availability, location, preferences (after Phase 15 part 2 publishes)
+- [x] A (part) texting rules: start date, assignment day, own shift, dated wording — live in the reminder job. Open: per-person report date, exempt flag (need database change)
+- [ ] B first-day check-in timeline, "unassigned from project", Keep anyway, standby, reliability, statuses
+- [ ] C short one-segment texts EN/ES, quiet hours, Settings → Messages, in-app inbox copy
+- [ ] D emails for the same events, .ics, delivery fallback, SMS status callback
+- [ ] E communication preferences
+- [ ] F availability unified across applicant and person
+- [ ] G opt-in location snapshot with consent, 7-day expiry
+- [ ] H wiring (invite ranking, map, workforce, move prompt, activity log, demob)
+- [ ] Test with clock override and test sinks, 390/1280, scan, publish
