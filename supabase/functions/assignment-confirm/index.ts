@@ -9,6 +9,7 @@ import { locationZone, localStamp } from '../_shared/locationTime.ts';
 import { cleanGear, confirmStatus, shiftOptions } from '../_shared/assignmentConfirm.ts';
 import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
 import { arrivalActions, handleArrival, isArrivalAction } from './arrival.ts';
+import { onMyWayAllowed } from '../_shared/arrival.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const schema = z.discriminatedUnion('action', [
@@ -64,7 +65,14 @@ Deno.serve(async (req) => {
     if (ended && !c.declined_at && !missed) return json({ error: 'expired' }, 410);
     const zone = locationZone(loc.data, project.data ?? {});
     // Day-one arrival link: same token, its own page and record (never a clock-in).
-    if (isArrivalAction(v.action)) return await handleArrival(db, v, { c, asg: asg.data, loc: loc.data, person: person.data, checkin, zone, ended });
+    // What the worker's check-in buttons need; the same shape on /confirm and /arrive.
+    const checkinOut = checkin ? {
+      status: checkin.status, deadline: localStamp(checkin.deadline_at, zone), deadline_at: checkin.deadline_at, start_at: checkin.start_at,
+      needs_ride: checkin.needs_ride, needs_lodging: checkin.needs_lodging, on_my_way_at: checkin.on_my_way_at, eta_minutes: checkin.eta_minutes,
+      eta_at: checkin.on_my_way_at && checkin.eta_minutes != null ? new Date(Date.parse(checkin.on_my_way_at) + checkin.eta_minutes * 60_000).toISOString() : null,
+      back_requested: !!checkin.reinstate_requested_at, needs_onboarding: asg.data.status === 'pending',
+    } : null;
+    if (isArrivalAction(v.action)) return await handleArrival(db, v, { c, asg: asg.data, loc: loc.data, person: person.data, checkin, checkinOut, zone, ended });
 
     const report = c.report_at ? localStamp(c.report_at, zone) : null;
     const contacts = contactsOf(person.data.phone, person.data.email);
@@ -90,11 +98,7 @@ Deno.serve(async (req) => {
         shift_choice: c.shift_choice,
         needs_ride: c.needs_ride,
         info_saved: !!c.info_saved_at,
-        checkin: checkin ? {
-          status: checkin.status, deadline: localStamp(checkin.deadline_at, zone), deadline_at: checkin.deadline_at, start_at: checkin.start_at,
-          needs_ride: checkin.needs_ride, needs_lodging: checkin.needs_lodging, on_my_way_at: checkin.on_my_way_at, eta_minutes: checkin.eta_minutes,
-          back_requested: !!checkin.reinstate_requested_at, needs_onboarding: asg.data.status === 'pending',
-        } : null,
+        checkin: checkinOut,
         profile: {
           shirt_size: person.data.shirt_size, pants_waist: person.data.pants_waist, pants_length: person.data.pants_length, boot_size: person.data.boot_size,
           own_ppe: person.data.own_ppe ?? [], emergency_name: contact.data?.[0]?.contact_name ?? '', emergency_phone: contact.data?.[0]?.phone ?? '',
@@ -137,12 +141,16 @@ Deno.serve(async (req) => {
       return json({ ok: true, status: 'checked_in' });
     }
     if (v.action === 'on_my_way') {
-      if (!checkin || !['checked_in', 'kept', 'not_required'].includes(checkin.status)) return json({ error: 'not_available' }, 409);
-      const start = Date.parse(checkin.start_at);
-      if (Date.now() < start - 12 * 3600_000 || Date.now() > start + 6 * 3600_000) return json({ error: 'too_early' }, 409);
-      const u = await db.from('assignment_checkins').update({ on_my_way_at: now, eta_minutes: v.eta_minutes, updated_at: now }).eq('id', checkin.id);
-      if (u.error) throw u.error;
-      return json({ ok: true, on_my_way: true });
+      // The time is what the worker typed. Nothing is tracked or calculated. On a site without check-in it is kept
+      // on the arrival record, which exists once an arrival link was sent.
+      const arr = await db.from('assignment_arrivals').select('id,report_at,arrived_at').eq('location_assignment_id', c.location_assignment_id).maybeSingle();
+      if (arr.error) throw arr.error;
+      const ok = onMyWayAllowed({ checkinStatus: checkin?.status ?? null, startAt: checkin?.start_at ?? null, reportAt: arr.data?.report_at ?? null, hasArrival: !!arr.data, arrived: !!arr.data?.arrived_at }, Date.now());
+      if (ok !== 'ok') return json({ error: ok }, 409);
+      const etaAt = new Date(Date.now() + v.eta_minutes * 60_000).toISOString();
+      if (checkin) { const u = await db.from('assignment_checkins').update({ on_my_way_at: now, eta_minutes: v.eta_minutes, updated_at: now }).eq('id', checkin.id); if (u.error) throw u.error; }
+      if (arr.data) { const u = await db.from('assignment_arrivals').update({ eta_at: etaAt, updated_at: now }).eq('id', arr.data.id); if (u.error) throw u.error; }
+      return json({ ok: true, on_my_way: true, eta_at: etaAt });
     }
 
     if (v.action === 'receive') {

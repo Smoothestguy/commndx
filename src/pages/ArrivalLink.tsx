@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useRef, useState } from "react";
+import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, MapPin, Navigation, Phone } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { SEO } from "@/components/SEO";
 import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { Button } from "@/components/ui/button";
@@ -13,68 +12,46 @@ import { CompanyTextLink } from "@/components/contact/TextUs";
 import { LinkGate } from "@/components/link/LinkGate";
 import { SignatureCanvas, type SignatureCanvasHandle } from "@/components/documents/SignatureCanvas";
 import { usePublicLang } from "@/lib/publicLang";
-import { isLocked, readDevices, type LinkLock } from "@/lib/linkGate";
+import { isLocked, type LinkLock } from "@/lib/linkGate";
+import { callAssignmentLink as call, siteStamp } from "@/lib/assignmentLink";
+import { CHECKIN_TEXT, CantMakeIt, CheckinCards, type WorkerCheckin } from "@/components/checkin/WorkerCheckinCards";
 import { clockLabel } from "../../supabase/functions/_shared/arrival";
 
 // Day-one arrival page behind the personal link in the assignment message. The link alone shows the site, city and
 // report time. After the code on this phone: POC, a route button (the address is inside the map link, never printed),
-// opt-in location for an ETA, and "I've arrived" with GPS and a signature. An arrival is not a clock-in.
-type Arrival = { consent: "yes" | "no" | null; tracking_open: boolean; tracking_ends_at: string | null; can_arrive: "ok" | "too_early" | "too_late"; arrived_at: string | null; in_geofence: boolean | null; needs_review: boolean; eta_at: string | null; has_fence: boolean };
+// the same check-in buttons as the assignment page, and "I've arrived" with one GPS reading and a signature.
+// Nothing is tracked: location is read only when the person presses "I've arrived". An arrival is not a clock-in.
+type Arrival = { can_arrive: "ok" | "too_early" | "too_late"; arrived_at: string | null; in_geofence: boolean | null; needs_review: boolean; eta_at: string | null; has_fence: boolean; can_on_my_way: boolean };
 type Base = { ok: true; location: { name: string; city?: string }; report_at: string | null; zone: string };
-type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: { google: string; apple: string } | null; arrival: Arrival; checkin: { status: string; deadline_at: string } | null };
+type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: { google: string; apple: string } | null; arrival: Arrival; checkin: WorkerCheckin | null };
 type Locked = Base & LinkLock;
 
 const TEXT = {
   en: {
     title: "Day-one arrival", seo: "Your Fairfield Response Group day-one arrival link.", hi: (n: string) => `Hi ${n}, your first day is at`, report: "Report", role: "Role", poc: "Site contact",
     route: "Start route", noRoute: "Directions are not available yet. Text us for help.",
-    shareWhy: "Share your location today so the crew lead knows your ETA.", shareNote: "Only today, only while this page is open, and it stops when you arrive. If you say no, the route button still works.",
-    share: "Share my location", noThanks: "No thanks", sharing: "Sharing your location while this page stays open.", eta: "ETA", stop: "Stop sharing", notSharing: "You are not sharing your location.",
-    blocked: "Location is blocked on this phone. The route button still works.", notToday: "Location sharing is only for your first day, until 2 hours after your report time.",
-    arrive: "I've arrived", atSite: "You're at the site.", early: "You can confirm your arrival on your first day.", late: "This arrival link has closed. Tell your crew lead you are on site.",
+    arrive: "I've arrived", early: "You can confirm your arrival on your first day.", late: "This arrival link has closed. Tell your crew lead you are on site.",
     signTitle: "Confirm your arrival", sign: "Sign with your finger", clear: "Clear", confirm: "Confirm arrival", cancel: "Back",
     offSite: "You don't appear to be at the site. Tell us why, and the office will review it.", noGps: "We couldn't read your location. Tell us why, and the office will review it.", reason: "Reason", reading: "Reading your location…",
     arrived: (t: string) => `Arrived ${t} ✓`, arrivedNote: "This is not a clock-in. Clock in and out the usual way.", review: "The office will review this arrival.",
-    checkin: "Confirm you're coming", expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Text us at", retry: "Try again",
+    expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Text us at", retry: "Try again",
   },
   es: {
     title: "Llegada del primer día", seo: "Tu enlace de llegada del primer día con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, tu primer día es en`, report: "Preséntate", role: "Puesto", poc: "Contacto del sitio",
     route: "Iniciar ruta", noRoute: "Las indicaciones aún no están disponibles. Envíanos un mensaje.",
-    shareWhy: "Comparte tu ubicación hoy para que el jefe de cuadrilla sepa a qué hora llegas.", shareNote: "Solo hoy, solo mientras esta página esté abierta, y se detiene cuando llegas. Si dices que no, el botón de ruta sigue funcionando.",
-    share: "Compartir mi ubicación", noThanks: "No, gracias", sharing: "Compartiendo tu ubicación mientras esta página esté abierta.", eta: "Llegada estimada", stop: "Dejar de compartir", notSharing: "No estás compartiendo tu ubicación.",
-    blocked: "La ubicación está bloqueada en este teléfono. El botón de ruta sigue funcionando.", notToday: "La ubicación solo se comparte en tu primer día, hasta 2 horas después de tu hora de presentación.",
-    arrive: "Ya llegué", atSite: "Estás en el sitio.", early: "Podrás confirmar tu llegada en tu primer día.", late: "Este enlace de llegada ya cerró. Avisa a tu jefe de cuadrilla que estás en el sitio.",
+    arrive: "Ya llegué", early: "Podrás confirmar tu llegada en tu primer día.", late: "Este enlace de llegada ya cerró. Avisa a tu jefe de cuadrilla que estás en el sitio.",
     signTitle: "Confirma tu llegada", sign: "Firma con tu dedo", clear: "Borrar", confirm: "Confirmar llegada", cancel: "Atrás",
     offSite: "Parece que no estás en el sitio. Dinos por qué y la oficina lo revisará.", noGps: "No pudimos leer tu ubicación. Dinos por qué y la oficina lo revisará.", reason: "Motivo", reading: "Leyendo tu ubicación…",
     arrived: (t: string) => `Llegaste ${t} ✓`, arrivedNote: "Esto no es registrar tu entrada. Registra tu entrada y salida como siempre.", review: "La oficina revisará esta llegada.",
-    checkin: "Confirma que vas a ir", expired: "Este enlace ya no está activo.", notFound: "No encontramos este enlace.", problem: "Algo salió mal. Inténtalo de nuevo.", call: "¿Preguntas? Envíanos un mensaje al", retry: "Intentar de nuevo",
+    expired: "Este enlace ya no está activo.", notFound: "No encontramos este enlace.", problem: "Algo salió mal. Inténtalo de nuevo.", call: "¿Preguntas? Envíanos un mensaje al", retry: "Intentar de nuevo",
   },
 } as const;
 
-async function call(body: Record<string, unknown>) {
-  const { data, error } = await supabase.functions.invoke("assignment-confirm", { body: { ...body, devices: readDevices() } });
-  if (error) {
-    let payload: any = null;
-    try { payload = await (error as any).context?.json?.(); } catch { /* keep default */ }
-    throw Object.assign(new Error(payload?.error ?? "unavailable"), { payload });
-  }
-  return data;
-}
-function reportText(at: string | null, zone: string, lang: "en" | "es") {
-  if (!at) return null;
-  try {
-    const d = new Date(at);
-    const day = new Intl.DateTimeFormat(lang === "es" ? "es-US" : "en-US", { timeZone: zone, weekday: "short", month: "short", day: "numeric" }).format(d);
-    const p = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).formatToParts(d);
-    const v = (k: string) => p.find((x) => x.type === k)?.value ?? "";
-    return `${day} · ${v("hour")}${v("minute")} ${v("timeZoneName")}`;
-  } catch { return null; }
-}
+const reportText = (at: string | null, zone: string, lang: "en" | "es") => siteStamp(at, zone, lang);
 const readPosition = () => new Promise<GeolocationPosition | null>((resolve) => {
   if (!("geolocation" in navigator)) { resolve(null); return; }
   navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
 });
-const SEND_EVERY_MS = 30_000;
 
 export default function ArrivalLink() {
   const { token = "" } = useParams<{ token: string }>();
@@ -87,26 +64,8 @@ export default function ArrivalLink() {
   const info = q.data && !isLocked(q.data) ? (q.data as Info) : undefined;
   const setArrival = (a?: Arrival) => { if (a) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, arrival: a } : old)); };
 
-  const [inside, setInside] = useState<boolean | null>(null);
-  const [gpsBlocked, setGpsBlocked] = useState(false);
-  const consent = useMutation({ mutationFn: (allow: boolean) => call({ action: "arrival_consent", token, allow }), onSuccess: (d: any) => setArrival(d?.arrival) });
   const a = info?.arrival;
-  const tracking = !!a && a.consent === "yes" && a.tracking_open && !a.arrived_at;
-  const lastSent = useRef(0);
-  // Location is read only after the person said yes, only while this page is open, and the watch ends with the page.
-  useEffect(() => {
-    if (!tracking || !("geolocation" in navigator)) return;
-    let stopped = false;
-    const id = navigator.geolocation.watchPosition((p) => {
-      if (stopped || Date.now() - lastSent.current < SEND_EVERY_MS) return;
-      lastSent.current = Date.now();
-      call({ action: "arrival_position", token, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy })
-        .then((d: any) => { if (stopped) return; setInside(d?.in_geofence ?? null); setArrival(d?.arrival); })
-        .catch((e: any) => { if (!stopped && e?.payload?.arrival) setArrival(e.payload.arrival); });
-    }, (err) => { if (err.code === err.PERMISSION_DENIED) setGpsBlocked(true); }, { enableHighAccuracy: true, maximumAge: 15000 });
-    return () => { stopped = true; navigator.geolocation.clearWatch(id); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracking, token]);
+  const [declined, setDeclined] = useState(false);
 
   // "I've arrived": one GPS reading, the reason when off site, and a signature.
   const [step, setStep] = useState<"idle" | "reading" | "sign">("idle");
@@ -181,10 +140,14 @@ export default function ArrivalLink() {
         {info.route
           ? <Button asChild size="lg" className="h-12 w-full text-base font-semibold"><a href={apple ? info.route.apple : info.route.google} target="_blank" rel="noopener noreferrer" data-testid="start-route"><Navigation aria-hidden className="mr-2 h-5 w-5" />{t.route}</a></Button>
           : <p className="text-sm text-muted-foreground">{t.noRoute}</p>}
-        {info.checkin && <Link to={`/confirm/${token}`} className="block text-center text-sm font-medium text-primary underline">{t.checkin}</Link>}
       </CardContent></Card>
 
-      {a.arrived_at ? (
+      {declined ? (
+        <Card><CardContent className="space-y-2 p-5" data-testid="arrival-declined">
+          <p className="font-medium">{CHECKIN_TEXT[lang].declined}</p>
+          <p className="text-sm text-muted-foreground">{CHECKIN_TEXT[lang].declinedCall} <CompanyTextLink /></p>
+        </CardContent></Card>
+      ) : a.arrived_at ? (
         <Card className="border-emerald-500/60"><CardContent className="space-y-1 p-5" data-testid="arrival-done">
           <p className="flex items-center gap-2 text-lg font-semibold"><CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-500" />{t.arrived(time(a.arrived_at))}</p>
           {a.needs_review && <p className="text-sm text-muted-foreground">{t.review}</p>}
@@ -192,23 +155,9 @@ export default function ArrivalLink() {
         </CardContent></Card>
       ) : (
         <>
-          <Card><CardContent className="space-y-3 p-5" data-testid="share-card">
-            {!a.tracking_open ? <p className="text-sm text-muted-foreground">{t.notToday}</p>
-              : a.consent === "yes" ? <>
-                  <p role="status" className="text-sm font-medium">{gpsBlocked ? t.blocked : t.sharing}{!gpsBlocked && a.eta_at && <span className="block text-base" data-testid="share-eta">{t.eta} {time(a.eta_at)}</span>}</p>
-                  <Button variant="outline" className="h-11 w-full" disabled={consent.isPending} onClick={() => consent.mutate(false)}>{t.stop}</Button>
-                </>
-              : <>
-                  <p className="text-sm font-medium">{a.consent === "no" ? t.notSharing : t.shareWhy}</p>
-                  <p className="text-xs text-muted-foreground">{t.shareNote}</p>
-                  <div className="flex gap-2">
-                    <Button className="h-11 flex-1" disabled={consent.isPending} onClick={() => consent.mutate(true)}>{t.share}</Button>
-                    {a.consent !== "no" && <Button variant="outline" className="h-11 flex-1" disabled={consent.isPending} onClick={() => consent.mutate(false)}>{t.noThanks}</Button>}
-                  </div>
-                </>}
-          </CardContent></Card>
+          <CheckinCards token={token} lang={lang} zone={info.zone} checkin={info.checkin} canOnMyWay={a.can_on_my_way} etaAt={a.eta_at ?? info.checkin?.eta_at ?? null} onChange={() => { void q.refetch(); }} />
 
-          <Card className={inside ? "border-primary" : undefined}><CardContent className="space-y-3 p-5" data-testid="arrive-card">
+          <Card><CardContent className="space-y-3 p-5" data-testid="arrive-card">
             {a.can_arrive === "too_early" ? <p className="text-sm text-muted-foreground">{t.early}</p>
               : a.can_arrive === "too_late" ? <p className="text-sm text-muted-foreground">{t.late}</p>
               : step === "sign" ? <>
@@ -229,12 +178,12 @@ export default function ArrivalLink() {
                   </div>
                 </>
               : <>
-                  {inside && <p className="text-sm font-medium text-primary">{t.atSite}</p>}
-                  <Button size="lg" variant={inside ? "default" : "outline"} className="h-12 w-full text-base font-semibold" disabled={step === "reading"} onClick={() => void begin()} data-testid="arrived-button">
+                  <Button size="lg" className="h-12 w-full text-base font-semibold" disabled={step === "reading"} onClick={() => void begin()} data-testid="arrived-button">
                     {step === "reading" ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t.reading}</> : t.arrive}
                   </Button>
                 </>}
           </CardContent></Card>
+          <CantMakeIt token={token} lang={lang} onDone={() => setDeclined(true)} />
         </>
       )}
     </>,

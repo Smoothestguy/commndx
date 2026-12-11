@@ -572,3 +572,4 @@
 - [ ] Not exercised: a real text or email leaving; Spanish page on a saved record; iPhone Safari (Apple Maps hand-off, location prompt); a manager (non-admin) account
 - [ ] Owner decision pending: ad-hoc rate limit for the arrival page (the platform has no standard one)
 - [ ] Gaps: email only goes out for onboarding and for sites with first-day check-in; texts held by quiet hours are not queued; Roster → Text site details still sends the address and punch link (unchanged); worker_messages not yet on the worker profile
+- [x] Owner simplification: live GPS tracking, the automatic ETA and the routing lookup removed. Arrival page reuses the shared first-day buttons (typed arrival time); roster shows "On my way · ETA" and "Arrived ✓". Checked with made-up people at 390/1280, removed afterwards.

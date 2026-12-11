@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useUserRole } from '@/hooks/useUserRole';
 import { CHECKIN_LABEL, canKeepAnyway } from '@/lib/checkin';
+import { clockLabel } from '../../../supabase/functions/_shared/arrival';
 
 // Site roster: first-day check-in. Off until a manager switches it on for the site. Shows who is Booked, Checked in,
 // Can't make it or Unassigned (no check-in), with "Confirmed by phone" and a 2-hour "Keep anyway".
@@ -95,7 +96,7 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
                 {r.late_add && <Badge variant="outline">Last-minute add</Badge>}
                 {r.status === 'booked' && r.call_list_at && <Badge variant="outline" className="text-warning border-warning/40"><Phone className="h-3 w-3 mr-1" />Call list</Badge>}
                 {r.needs_ride && <Badge variant="outline">Needs ride</Badge>}{r.needs_lodging && <Badge variant="outline">Needs lodging</Badge>}
-                {r.on_my_way_at && <Badge variant="outline" className="text-success border-success/40">On my way{r.eta_minutes != null ? ` · ${r.eta_minutes} min` : ''}</Badge>}
+                {r.on_my_way_at && <Badge variant="outline" className="text-success border-success/40">On my way{r.eta_minutes != null ? ` · ETA ${clockLabel(Date.parse(r.on_my_way_at) + r.eta_minutes * 60_000, zone)}` : ''}</Badge>}
                 {r.reinstate_requested_at && r.status === 'unassigned_no_checkin' && <Badge variant="outline" className="text-warning border-warning/40">Wants back in</Badge>}
               </div>
               <p className="text-xs text-muted-foreground">Starts {fmt(r.start_at)}{r.status === 'booked' ? ` · check in by ${fmt(r.deadline_at)}` : ''}</p>

@@ -2,14 +2,13 @@ import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, Loader2, MapPin, Navigation } from "lucide-react";
+import { CheckCircle2, Loader2, MapPin } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { SEO } from "@/components/SEO";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
 import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
@@ -21,6 +20,8 @@ import { type ApplyLang } from "@/lib/applyPage";
 import { CompanyTextLink } from "@/components/contact/TextUs";
 import { PPE_ITEMS, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { cn } from "@/lib/utils";
+import { CantMakeIt, CheckinCards, type WorkerCheckin } from "@/components/checkin/WorkerCheckinCards";
+import { onMyWayAllowed } from "../../supabase/functions/_shared/arrival";
 
 // Public page behind the personal link in an assignment text. A link can be forwarded, so by itself it shows
 // only the site, role and report time with "Continue as •••-1234"; the name, address, sizes, emergency contact
@@ -33,8 +34,7 @@ type Info = {
   profile: { shirt_size: string | null; pants_waist: string | null; pants_length: string | null; boot_size: string | null; own_ppe: string[]; emergency_name: string; emergency_phone: string };
 };
 
-type Checkin = { status: "booked" | "checked_in" | "cant_make_it" | "unassigned_no_checkin" | "kept" | "not_required"; deadline: string; deadline_at: string; start_at: string;
-  needs_ride: boolean | null; needs_lodging: boolean | null; on_my_way_at: string | null; eta_minutes: number | null; back_requested: boolean; needs_onboarding: boolean };
+type Checkin = WorkerCheckin;
 
 type Locked = LinkLock & { ok: true; location: { name: string; city?: string }; role: string | null; report: string | null; report_at?: string | null; zone?: string };
 
@@ -102,8 +102,6 @@ export default function AssignmentConfirm() {
   const [shiftError, setShiftError] = useState(false);
   const [gear, setGear] = useState({ shirt_size: "", pants_waist: "", pants_length: "", boot_size: "", own_ppe: [] as string[], needs_ride: null as boolean | null, emergency_name: "", emergency_phone: "" });
   const [savedInfo, setSavedInfo] = useState(false);
-  const [declining, setDeclining] = useState(false);
-  const [reason, setReason] = useState("");
   const locked = isLocked(q.data) ? q.data : null;
   const info = q.data && !isLocked(q.data) ? q.data : undefined;
   useEffect(() => {
@@ -115,11 +113,7 @@ export default function AssignmentConfirm() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["assignment-confirm", token] });
   const receive = useMutation({ mutationFn: () => call({ action: "receive", token, shift: shift || undefined }), onSuccess: refresh });
   const save = useMutation({ mutationFn: () => call({ action: "save", token, ...gear }), onSuccess: () => { setSavedInfo(true); void refresh(); } });
-  const [needs, setNeeds] = useState({ ride: false, lodging: false });
-  const checkIn = useMutation({ mutationFn: () => call({ action: "checkin", token, needs_ride: needs.ride, needs_lodging: needs.lodging }), onSuccess: refresh });
-  const onMyWay = useMutation({ mutationFn: (eta: number) => call({ action: "on_my_way", token, eta_minutes: eta }), onSuccess: refresh });
   const askBack = useMutation({ mutationFn: () => call({ action: "request_back", token }), onSuccess: refresh });
-  const decline = useMutation({ mutationFn: () => call({ action: "decline", token, reason: reason.trim() || undefined }), onSuccess: () => { setDeclining(false); void refresh(); } });
 
   const toggle = <ApplyLanguageToggle lang={lang} onChange={setLang} />;
   const phoneLink = <CompanyTextLink />;
@@ -167,7 +161,6 @@ export default function AssignmentConfirm() {
   }
 
   const ci = info.checkin ?? null;
-  const deadlineText = ci ? reportText({ report_at: ci.deadline_at, zone: info.zone }, lang) ?? ci.deadline : "";
   // Someone unassigned for not checking in sees only the notice and the way back.
   if (ci?.status === "unassigned_no_checkin") {
     return shell(<Card><CardContent className="space-y-3 p-5" data-testid="checkin-unassigned">
@@ -180,8 +173,7 @@ export default function AssignmentConfirm() {
       {askBack.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
     </CardContent></Card>);
   }
-  const startMs = ci ? Date.parse(ci.start_at) : 0;
-  const canOnMyWay = !!ci && ["checked_in", "kept", "not_required"].includes(ci.status) && Date.now() >= startMs - 12 * 3600_000 && Date.now() <= startMs + 6 * 3600_000;
+  const canOnMyWay = onMyWayAllowed({ checkinStatus: ci?.status ?? null, startAt: ci?.start_at ?? null, reportAt: null, hasArrival: false, arrived: false }, Date.now()) === "ok";
   const confirmed = info.status === "confirmed";
   const shiftLabel = (s: Shift) => `${s.key === "day" ? t.day : t.night} ${mil(s.start)}–${mil(s.end)}`;
   const chosen = info.shifts.find((s) => s.key === (info.shift_choice ?? "day"));
@@ -206,40 +198,7 @@ export default function AssignmentConfirm() {
         </CardContent>
       </Card>
 
-      {ci?.status === "booked" && info.status !== "declined" && (
-        <Card className="border-primary"><CardContent className="space-y-4 p-5" data-testid="checkin-card">
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold">{t.ciTitle}</h2>
-            <p className="flex items-center gap-1.5 text-sm"><Clock aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="text-muted-foreground">{t.ciBy}</span> <span className="font-semibold" data-testid="checkin-deadline">{deadlineText}</span></p>
-          </div>
-          {ci.needs_onboarding ? <p role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm font-medium">{t.ciOnboarding}</p> : <>
-            <div className="flex flex-wrap gap-2">
-              {([["ride", t.ciRide], ["lodging", t.ciLodging]] as const).map(([k, label]) => (
-                <button key={k} type="button" aria-pressed={needs[k]} onClick={() => setNeeds({ ...needs, [k]: !needs[k] })}
-                  className={cn("min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", needs[k] ? "border-primary bg-primary text-black" : "border-input")}>{label}</button>
-              ))}
-            </div>
-            <Button size="lg" className="h-14 w-full text-lg font-semibold text-black" disabled={checkIn.isPending} onClick={() => checkIn.mutate()} data-testid="checkin-coming">
-              {checkIn.isPending && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}{t.ciComing}
-            </Button>
-          </>}
-          <p className="text-xs text-muted-foreground">{t.ciWarn}</p>
-          {checkIn.isError && <p role="alert" className="text-sm font-medium text-destructive">{(checkIn.error as Error)?.message === "onboarding_required" ? t.ciOnboarding : t.problem}</p>}
-        </CardContent></Card>
-      )}
-      {ci?.status === "checked_in" && (
-        <p className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 font-medium" data-testid="checkin-done"><CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-400" />{t.ciDone}</p>
-      )}
-      {canOnMyWay && info.status !== "declined" && (
-        <Card><CardContent className="space-y-3 p-5" data-testid="checkin-omw">
-          <h2 className="flex items-center gap-2 text-lg font-semibold"><Navigation aria-hidden className="h-5 w-5" />{t.omw}</h2>
-          {ci?.on_my_way_at && ci.eta_minutes != null
-            ? <p role="status" className="text-sm font-medium">{t.omwSent(ci.eta_minutes)}</p>
-            : <><p className="text-sm text-muted-foreground">{t.omwAsk}</p>
-              <div className="grid grid-cols-4 gap-2">{[15, 30, 45, 60].map((m) => <Button key={m} variant="outline" className="min-h-12" disabled={onMyWay.isPending} onClick={() => onMyWay.mutate(m)}>{m} {t.omwMin}</Button>)}</div></>}
-          {onMyWay.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
-        </CardContent></Card>
-      )}
+      {info.status !== "declined" && <CheckinCards token={token} lang={lang} zone={info.zone} checkin={ci} canOnMyWay={canOnMyWay} etaAt={ci?.eta_at ?? null} onChange={() => { void refresh(); }} />}
 
       {info.status === "declined" ? (
         <Card><CardContent className="space-y-2 p-5" data-testid="confirm-declined">
@@ -303,20 +262,7 @@ export default function AssignmentConfirm() {
         </>
       )}
 
-      {info.status !== "declined" && (declining ? (
-        <Card><CardContent className="space-y-3 p-5">
-          <h2 className="text-lg font-semibold">{t.cantTitle}</h2>
-          <p className="text-sm text-muted-foreground">{t.cantHelp}</p>
-          <div className="space-y-1"><Label htmlFor="cant-reason">{t.reason}</Label><Textarea id="cant-reason" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
-          <div className="flex flex-col gap-2">
-            <Button variant="destructive" className="min-h-11" disabled={decline.isPending} onClick={() => decline.mutate()} data-testid="confirm-decline-send">{decline.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t.cantSend}</Button>
-            <Button variant="ghost" className="min-h-11" disabled={decline.isPending} onClick={() => setDeclining(false)}>{t.cancel}</Button>
-          </div>
-          {decline.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
-        </CardContent></Card>
-      ) : (
-        <button type="button" className="mx-auto block min-h-11 text-sm text-muted-foreground underline underline-offset-2" onClick={() => setDeclining(true)} data-testid="confirm-cant">{t.cant}</button>
-      ))}
+      {info.status !== "declined" && <CantMakeIt token={token} lang={lang} onDone={() => { void refresh(); }} />}
     </>,
   );
 }

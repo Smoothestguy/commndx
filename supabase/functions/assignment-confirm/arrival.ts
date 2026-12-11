@@ -1,18 +1,16 @@
 // Day-one arrival link (/arrive/:token): same personal token as /confirm. The link alone shows only the site,
 // city and report time. After the code on this device: POC, a route link (the address is inside the link, never
-// printed), opt-in location for an ETA (latest position only, day one only) and "I've arrived" with GPS and a
-// signature. An arrival is a record only: it never clocks anyone in and never touches visits, hours or pay.
+// printed), the existing check-in buttons (shared with /confirm) and "I've arrived" with one GPS reading and a
+// signature. No tracking and no routing. An arrival is a record only: it never clocks anyone in or touches hours or pay.
 import { z } from 'npm:zod@3';
 import { json } from '../_shared/signinJobs.ts';
 import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
-import { ETA_REFRESH_MS, LOCATION_CONSENT_VERSION, POSITION_MIN_GAP_MS, arrivalAllowed, fence, routeUrls, trackingWindow } from '../_shared/arrival.ts';
+import { arrivalAllowed, fence, onMyWayAllowed, routeUrls } from '../_shared/arrival.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const gps = { lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100000).optional() };
 export const arrivalActions = [
   z.object({ action: z.literal('arrival_get'), token, devices: Devices }),
-  z.object({ action: z.literal('arrival_consent'), token, devices: Devices, allow: z.boolean() }),
-  z.object({ action: z.literal('arrival_position'), token, devices: Devices, ...gps }),
   z.object({ action: z.literal('arrival_check'), token, devices: Devices, ...gps }),
   z.object({ action: z.literal('arrived'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy,
     reason: z.string().trim().max(300).optional(), signature_png_base64: z.string().min(100).max(280000) }),
@@ -21,19 +19,7 @@ export const isArrivalAction = (a: string) => a.startsWith('arrival_') || a === 
 
 // deno-lint-ignore no-explicit-any
 type Db = any; type Row = Record<string, any>;
-type Ctx = { c: Row; asg: Row; loc: Row; person: Row; checkin: Row | null; zone: string; ended: boolean };
-
-/** Drive time from the project's existing maps provider (Mapbox), or null when it cannot be had. */
-async function driveSeconds(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<number | null> {
-  const key = Deno.env.get('MapBox');
-  if (!key) return null;
-  try {
-    const r = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${from.lng},${from.lat};${to.lng},${to.lat}?overview=false&access_token=${encodeURIComponent(key)}`);
-    if (!r.ok) { console.error('[arrival] route lookup failed', r.status); await r.text(); return null; }
-    const d = (await r.json())?.routes?.[0]?.duration;
-    return typeof d === 'number' && Number.isFinite(d) ? d : null;
-  } catch (e) { console.error('[arrival] route lookup failed', (e as Error).message); return null; }
-}
+type Ctx = { c: Row; asg: Row; loc: Row; person: Row; checkin: Row | null; checkinOut: Row | null; zone: string; ended: boolean };
 
 // deno-lint-ignore no-explicit-any
 export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
@@ -51,11 +37,9 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     return json({ ...base, ...lockedInfo(contacts) }); // job facts only: no route, no POC, no name
   }
   const site = { lat: x.loc.lat, lng: x.loc.lng, geofence_radius_m: x.loc.geofence_radius_m };
-  const win = trackingWindow(reportAt, x.zone, now);
-  const state = (r: Row | null) => ({
-    consent: r?.share_consent_at ? 'yes' : r?.share_declined_at ? 'no' : null, tracking_open: win.open && !r?.arrived_at, tracking_ends_at: win.endsAt ? new Date(win.endsAt).toISOString() : null,
-    can_arrive: arrivalAllowed(reportAt, x.zone, now), arrived_at: r?.arrived_at ?? null, in_geofence: r?.in_geofence ?? null, needs_review: !!r?.needs_review, eta_at: r?.eta_at ?? null, has_fence: site.lat != null && site.lng != null,
-  });
+  const state = (r: Row | null) => ({ can_arrive: arrivalAllowed(reportAt, x.zone, now), arrived_at: r?.arrived_at ?? null, in_geofence: r?.in_geofence ?? null, needs_review: !!r?.needs_review,
+    eta_at: r?.eta_at ?? null, has_fence: site.lat != null && site.lng != null,
+    can_on_my_way: onMyWayAllowed({ checkinStatus: x.checkin?.status ?? null, startAt: x.checkin?.start_at ?? null, reportAt, hasArrival: !!r, arrived: !!r?.arrived_at }, now) === 'ok' });
   const ensure = async () => {
     if (row) return row;
     const ins = await db.from('assignment_arrivals').upsert({ location_assignment_id: x.c.location_assignment_id, location_id: x.loc.id, personnel_id: x.person.id, report_at: reportAt }, { onConflict: 'location_assignment_id' }).select('*').single();
@@ -69,34 +53,13 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     return json({ ...base, first_name: x.person.first_name, role: x.asg.role_label,
       poc: x.loc.poc_name || x.loc.poc_phone ? { name: x.loc.poc_name ?? null, phone: x.loc.poc_phone ?? null } : null,
       route: routeUrls({ ...site, address }), arrival: state(row),
-      checkin: x.checkin && x.checkin.status === 'booked' ? { status: x.checkin.status, deadline_at: x.checkin.deadline_at } : null });
-  }
-
-  if (v.action === 'arrival_consent') {
-    await patch(v.allow ? { share_consent_at: nowIso, share_consent_version: LOCATION_CONSENT_VERSION, share_declined_at: null }
-      : { share_consent_at: null, share_declined_at: nowIso, last_lat: null, last_lng: null, last_accuracy_m: null, last_position_at: null, eta_at: null, eta_computed_at: null });
-    return json({ ok: true, arrival: state(row) });
+      checkin: x.checkinOut });
   }
 
   const pos = typeof v.lat === 'number' && typeof v.lng === 'number' ? { lat: v.lat, lng: v.lng } : null;
   const f = fence(site, pos);
 
   if (v.action === 'arrival_check') return json({ ok: true, in_geofence: f.inside, has_fence: f.has });
-
-  if (v.action === 'arrival_position') {
-    // Only with their yes, only on day one, only until they arrive or 2 hours after the report time.
-    if (!row?.share_consent_at || !win.open || row.arrived_at) return json({ error: 'not_tracking', arrival: state(row) }, 409);
-    if (row.last_position_at && now - Date.parse(row.last_position_at) < POSITION_MIN_GAP_MS) return json({ ok: true, in_geofence: f.inside, arrival: state(row) });
-    const p: Row = { last_lat: v.lat, last_lng: v.lng, last_accuracy_m: v.accuracy ?? null, last_position_at: nowIso }; // the latest only: no history
-    if (f.inside) { p.eta_at = nowIso; p.eta_computed_at = nowIso; }
-    else if (f.has && (!row.eta_computed_at || now - Date.parse(row.eta_computed_at) >= ETA_REFRESH_MS)) {
-      const secs = await driveSeconds(pos!, { lat: site.lat, lng: site.lng });
-      p.eta_computed_at = nowIso;
-      if (secs != null) p.eta_at = new Date(now + secs * 1000).toISOString();
-    }
-    await patch(p);
-    return json({ ok: true, in_geofence: f.inside, arrival: state(row) });
-  }
 
   // arrived
   if (row?.arrived_at) return json({ ok: true, arrival: state(row) });

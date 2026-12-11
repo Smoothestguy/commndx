@@ -1,15 +1,11 @@
 // Day-one arrival rules (no I/O), shared by the worker's arrival link, the server and the site roster.
+// No live tracking and no routing: the only location read is the one taken when the person presses "I've arrived".
 // An arrival is a record that the person reached the site. It is never a clock-in and never starts paid time.
 import { dayAt, midnightAt } from './reconciliation.ts';
 
-export const LOCATION_CONSENT_VERSION = 'loc-v1-2026-12';
-/** Location sharing stops 2 hours after the report time. */
-export const TRACK_AFTER_REPORT_MS = 2 * 3600_000;
-/** The drive time is asked from the maps provider at most this often per person. */
-export const ETA_REFRESH_MS = 120_000;
-export const POSITION_MIN_GAP_MS = 15_000;
-/** A position older than this no longer counts as "on the way". */
-export const POSITION_FRESH_MS = 10 * 60_000;
+/** "I've arrived" and "On my way" stay open this long around the report time. */
+export const AFTER_REPORT_MS = 24 * 3600_000;
+export const OMW_BEFORE_MS = 12 * 3600_000, OMW_AFTER_MS = 6 * 3600_000, OMW_MAX_MINUTES = 600;
 
 export type Point = { lat: number; lng: number };
 export function distanceM(a: Point, b: Point): number {
@@ -25,18 +21,32 @@ export function fence(site: { lat?: number | null; lng?: number | null; geofence
   return { has: true, inside: distance <= (site.geofence_radius_m ?? 150), distance };
 }
 
-/** Sharing runs only on the report day (site time), and ends 2 hours after the report time. */
-export function trackingWindow(reportAt: string | null | undefined, zone: string, now: number): { open: boolean; startsAt: number | null; endsAt: number | null } {
-  const report = reportAt ? Date.parse(reportAt) : NaN;
-  if (!Number.isFinite(report)) return { open: false, startsAt: null, endsAt: null };
-  const startsAt = midnightAt(dayAt(new Date(report).toISOString(), zone), zone), endsAt = report + TRACK_AFTER_REPORT_MS;
-  return { open: now >= startsAt && now <= endsAt, startsAt, endsAt };
-}
-/** "I've arrived" opens on the report day and stays for a day after the report time. Unknown report time: always. */
+/** "I've arrived" opens at midnight (site time) on the report day and stays for a day after the report time. Unknown report time: always. */
 export function arrivalAllowed(reportAt: string | null | undefined, zone: string, now: number): 'ok' | 'too_early' | 'too_late' {
-  const w = trackingWindow(reportAt, zone, now);
-  if (w.startsAt == null) return 'ok';
-  return now < w.startsAt ? 'too_early' : now > Date.parse(reportAt!) + 24 * 3600_000 ? 'too_late' : 'ok';
+  const report = reportAt ? Date.parse(reportAt) : NaN;
+  if (!Number.isFinite(report)) return 'ok';
+  const opens = midnightAt(dayAt(new Date(report).toISOString(), zone), zone);
+  return now < opens ? 'too_early' : now > report + AFTER_REPORT_MS ? 'too_late' : 'ok';
+}
+
+/** "On my way" (the worker types when they expect to arrive): after "I'm coming" on a check-in site, or once an
+ *  arrival link was sent on a site without check-in; from 12 hours before to 6 hours after the start. */
+export function onMyWayAllowed(o: { checkinStatus: string | null; startAt: string | null; reportAt: string | null; hasArrival: boolean; arrived: boolean }, now: number): 'ok' | 'not_available' | 'too_early' {
+  if (o.arrived) return 'not_available';
+  let at: number;
+  if (o.checkinStatus) { if (!['checked_in', 'kept', 'not_required'].includes(o.checkinStatus)) return 'not_available'; at = Date.parse(o.startAt ?? ''); }
+  else if (o.hasArrival) { if (!o.reportAt) return 'ok'; at = Date.parse(o.reportAt); }
+  else return 'not_available';
+  return Number.isFinite(at) && (now < at - OMW_BEFORE_MS || now > at + OMW_AFTER_MS) ? 'too_early' : 'ok';
+}
+/** Minutes from now until the clock time the worker typed ("06:50", site time). Null when unreadable or more than 10 hours away. */
+export function etaMinutesFromClock(hhmm: string, zone: string, now: number): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now));
+  const n = (k: string) => Number(p.find((x) => x.type === k)?.value ?? 0);
+  const diff = ((+m[1] * 60 + +m[2]) - (n('hour') * 60 + n('minute')) + 1440) % 1440;
+  return diff > OMW_MAX_MINUTES ? null : diff;
 }
 
 /** Turn-by-turn links with the destination inside the link, so the page never prints the address. */
@@ -49,24 +59,16 @@ export function routeUrls(dest: { lat?: number | null; lng?: number | null; addr
 
 export const clockLabel = (at: string | number, zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(new Date(at));
 
-export type ArrivalRow = {
-  report_at: string | null; share_consent_at: string | null; last_position_at: string | null; eta_at: string | null;
-  arrived_at: string | null; in_geofence: boolean | null; needs_review: boolean;
-};
+export type ArrivalRow = { report_at: string | null; eta_at: string | null; arrived_at: string | null; in_geofence: boolean | null; needs_review: boolean };
 export type ArrivalKey = 'arrived' | 'arrived_off_site' | 'on_way' | 'late' | 'not_started';
-/** The one line staff see on the roster. */
-export function arrivalStatus(r: ArrivalRow, now: number, zone: string): { key: ArrivalKey; label: string } {
+/** The one line staff see on the roster. The ETA is the time the worker typed; nothing is tracked or calculated. */
+export function arrivalStatus(r: ArrivalRow, zone: string): { key: ArrivalKey; label: string } {
   if (r.arrived_at) {
     const at = clockLabel(r.arrived_at, zone);
     if (r.in_geofence === false || (r.in_geofence == null && r.needs_review)) return { key: 'arrived_off_site', label: `Arrived ${at} (off site: review)` };
-    return { key: 'arrived', label: `Arrived ${at} ✓${r.in_geofence ? ' (in geofence)' : ''}` };
+    return { key: 'arrived', label: `Arrived ${at} ✓` };
   }
-  const fresh = !!r.share_consent_at && !!r.last_position_at && now - Date.parse(r.last_position_at) <= POSITION_FRESH_MS;
-  if (fresh && r.eta_at) {
-    const late = !!r.report_at && Date.parse(r.eta_at) > Date.parse(r.report_at);
-    return late ? { key: 'late', label: `Running late · ETA ${clockLabel(r.eta_at, zone)}` } : { key: 'on_way', label: `On the way · ETA ${clockLabel(r.eta_at, zone)}` };
-  }
-  if (fresh) return { key: 'on_way', label: 'On the way' };
+  if (r.eta_at) return { key: r.report_at && Date.parse(r.eta_at) > Date.parse(r.report_at) ? 'late' : 'on_way', label: `On my way · ETA ${clockLabel(r.eta_at, zone)}` };
   return { key: 'not_started', label: 'Not started' };
 }
 
