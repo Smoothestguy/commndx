@@ -1,4 +1,5 @@
 import { LocationRoster } from "./LocationRoster";
+import { LocationRosterBoard } from "./LocationRosterBoard";
 import { LocationDayAttendance, type CrewGear } from "./LocationDayAttendance";
 import { useLocationAuthorization } from '@/hooks/useLocationAuthorization';
 import { toast } from 'sonner';
@@ -194,8 +195,9 @@ export function AssignDialog({ locationId, open, onOpenChange, assignedIds, role
   );
 }
 
-export function LocationStaffing({ locationId, summary, canWrite, projectId, locationName, timezone, crewMode=false }: {
-  crewMode?: boolean; locationId: string; summary?: LocationStaffingSummary; canWrite: boolean; projectId?: string; locationName?: string; timezone?: string | null;
+export function LocationStaffing({ locationId, summary, canWrite, projectId, locationName, timezone, crewMode=false, board=false }: {
+  /** Show the positions board (filled/needed, pending onboarding, recruiting) above the day list. */
+  board?: boolean; crewMode?: boolean; locationId: string; summary?: LocationStaffingSummary; canWrite: boolean; projectId?: string; locationName?: string; timezone?: string | null;
 }) {
   const authorization = useLocationAuthorization([{id:locationId,timezone}]);
   const [params, setParams] = useSearchParams();
@@ -231,8 +233,10 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
   const tools = <>{projectId && <JoinRequests projectId={projectId} locationId={locationId} />}</>;
   return (
     <div className={crewMode ? "space-y-2" : "pt-2 border-t space-y-2"}>
+      {board && projectId && <LocationRosterBoard projectId={projectId} locationId={locationId} locationName={locationName ?? 'this site'} summary={summary} assignments={assignments} canWrite={canWrite} onAssign={(role) => { setReplacementRole(role); setAsgOpen(true); }} />}
+      {board && <h2 className="font-semibold pt-2">Day list</h2>}
       {crewMode ? <LocationDayAttendance projectId={projectId || ''} locationId={locationId} timezone={timezone} canWrite={canWrite} crew={{ agencies, phones, gear, assignments, onText: setTextIds, header: tools, onAssign: () => setAsgOpen(true), onRequirements: () => setReqOpen(true) }} /> : <><div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium whitespace-nowrap">Staffed {assigned}/{needed}{assignments.some(a=>a.demobilized)&&<span className="ml-1 text-xs font-normal text-muted-foreground">· {assignments.filter(a=>a.demobilized).length} demobilized not counted</span>}</span>
+        <span className="text-sm font-medium whitespace-nowrap">Staffed {assigned}/{needed}{(summary?.pending ?? 0) > 0 && <span className="ml-1 text-xs font-normal text-warning">· {summary?.pending} pending onboarding</span>}{assignments.some(a=>a.demobilized)&&<span className="ml-1 text-xs font-normal text-muted-foreground">· {assignments.filter(a=>a.demobilized).length} demobilized not counted</span>}</span>
         {projectId && <JoinRequests projectId={projectId} locationId={locationId} />}
         {canWrite && (
           <div className="flex gap-1">

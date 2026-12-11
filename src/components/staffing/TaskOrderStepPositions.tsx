@@ -282,7 +282,7 @@ export function TaskOrderStepPositions({
 
       {positions.length > 0 && (
         <Badge variant="secondary" className="text-xs">
-          Task order headcount will be set to {totalHeadcount}
+          Staffing request headcount will be set to {totalHeadcount}
         </Badge>
       )}
     </div>

@@ -59,7 +59,7 @@ export function LocationsCommandCenter({ projectId, locations, staffing, canWrit
     const openReqs = (reqs.data ?? []).filter(r => r.location_id === l.id && (r.status === 'open' || r.status === 'accepted'));
     const severity = attention({ staffSeverity: worst.severity, assetUnder: a?.assetUnder ?? 0, assetOver: a?.assetOver ?? 0, late: o?.late ?? 0,
       joinPending: o?.joinPending ?? 0, openPunches: o?.openPunches ?? 0, pendingTOs: o?.pendingTOs ?? 0, extPending: o?.extPending ?? 0, openRequests: openReqs.filter(r => r.status === 'open').length });
-    return { l, name: l.name, severity, gaps, worst, authorized, actual, a, o, openReqs, notChecked: Math.max(0, (s?.assigned ?? 0) - (o?.checkedToday ?? 0)) };
+    return { l, name: l.name, severity, gaps, worst, authorized, actual, a, o, openReqs, notChecked: Math.max(0, (s?.assigned ?? 0) - (o?.checkedToday ?? 0)), pending: s?.pending ?? 0 };
   })), [locations, staffing, auth.data, ops.data, reqs.data]);
 
   const live = useMemo(() => rows.filter(r => r.l.status !== 'closed'), [rows]);
@@ -115,7 +115,7 @@ export function LocationsCommandCenter({ projectId, locations, staffing, canWrit
   const StaffCell = ({ r }: { r: (typeof rows)[number] }) => (
     <Tooltip><TooltipTrigger asChild>
       <span className="inline-flex items-center gap-1.5 cursor-default">
-        <span className="tabular-nums font-semibold">{r.actual}/{r.authorized}</span>
+        <span className="tabular-nums font-semibold">{r.actual}/{r.authorized}</span>{r.pending > 0 && <span className="text-xs text-warning" title="Approved, onboarding not finished">+{r.pending} pending</span>}
         {r.worst.label && <Badge variant="outline" className={cn('px-1.5 py-0 text-[10px] font-semibold', tone[r.worst.severity])}>{r.worst.label}</Badge>}
       </span>
     </TooltipTrigger><TooltipContent>

@@ -6,4 +6,7 @@ test('legacy operational tabs redirect to Locations',()=>{
 test('financial and document links retain their destinations',()=>{
   expect(eventTabDestination('financials')).toBe('financials');
   expect(eventTabDestination('docs')).toBe('docs');
+});test('the old Recruiting tab lands on People',()=>{
+  expect(eventTabDestination('recruiting')).toBe('people');
+  expect(eventTabDestination('people')).toBe('people');
 });

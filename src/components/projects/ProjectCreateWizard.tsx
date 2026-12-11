@@ -315,7 +315,7 @@ export function ProjectCreateWizard({ open, onOpenChange, onProjectCreated }: Pr
         setCreatedTaskOrderId(taskOrderId);
       } catch (e: any) {
         setFailedStage("task_order");
-        setFailedError(e?.message || "Failed to create task order");
+        setFailedError(e?.message || "Failed to create staffing request");
         return;
       }
     }
@@ -566,7 +566,7 @@ export function ProjectCreateWizard({ open, onOpenChange, onProjectCreated }: Pr
                   <div>
                     <p className="font-semibold">Hire workers for this project</p>
                     <p className="text-sm text-muted-foreground">
-                      Creates a task order + public application link. Recommended.
+                      Creates a staffing request + public application link. Recommended.
                     </p>
                   </div>
                   <Switch checked={hiring} onCheckedChange={setHiring} />

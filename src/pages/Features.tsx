@@ -220,7 +220,7 @@ const featureCategories: FeatureCategory[] = [
     title: "Staffing & Recruiting",
     description: "End-to-end applicant tracking from job posting to hire",
     features: [
-      { text: "Create task orders for projects" },
+      { text: "Create staffing requests for project sites" },
       { text: "Generate public job posting links" },
       { text: "Track headcount needed with location and start date" },
       { text: "Drag-and-drop form builder with custom themes" },

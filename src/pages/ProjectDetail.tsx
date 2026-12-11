@@ -40,7 +40,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { generateProjectReportPDF } from "@/utils/pdfExport";
 import { ProjectHeaderKpis } from "@/components/project-hub/ProjectHeaderKpis";
 import { ProjectOverviewTab } from "@/components/project-hub/ProjectOverviewTab";
-import { ProjectRecruitingSection } from "@/components/project-hub/ProjectRecruitingSection";
+import { OpenPostingsStrip } from "@/components/project-hub/OpenPostingsStrip";
 import { ProjectCrewTab } from "@/components/project-hub/ProjectCrewTab";
 import { ProjectFinancialsTab } from "@/components/project-hub/ProjectFinancialsTab";
 import { ProjectTimeEntriesList } from "@/components/project-hub/ProjectTimeEntriesList";
@@ -301,19 +301,19 @@ const ProjectDetail = () => {
           <TabsList className="w-max">
             <TabsTrigger value="event">Event overview</TabsTrigger>
             <TabsTrigger value="locations">Locations</TabsTrigger>
-            <TabsTrigger value="recruiting">Recruiting</TabsTrigger>
+            <TabsTrigger value="people">People</TabsTrigger>
             <TabsTrigger value="financials">Financials</TabsTrigger>
             <TabsTrigger value="docs">Docs &amp; Activity</TabsTrigger>
           </TabsList>
         </div>
 
-        <TabsContent value="event"><EventOverview project={project} locations={locations}/></TabsContent>
+        <TabsContent value="event" className="space-y-4">{canArchive && <OpenPostingsStrip projectId={id} locations={locations}/>}<EventOverview project={project} locations={locations}/></TabsContent>
         <TabsContent value="locations">
-          <div className="mb-2 space-y-2"><LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
+          <div className="mb-2 space-y-2">{canArchive && <OpenPostingsStrip projectId={id} locations={locations}/>}<LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
           <ProjectLocationsTab projectId={id} projectName={project.name} deploymentMode={deploymentMode} />
         </TabsContent>
-        <TabsContent value="recruiting" className="space-y-6">
-          <ProjectRecruitingSection projectId={id} />
+        <TabsContent value="people" className="space-y-6">
+          {canArchive && <OpenPostingsStrip projectId={id} locations={locations} showEmpty/>}
           <ProjectPersonnelRosterSection projectId={id}/>
           <CrewsSection projectId={id} crews={crews} canEdit={canArchive}/>
         </TabsContent>

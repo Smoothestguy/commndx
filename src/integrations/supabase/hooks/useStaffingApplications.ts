@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { createPersonnelOverride, findContactMatches, logCreateAnyway, parseDuplicateError } from "@/lib/contactMatches";
 import { askHireMatch, HireCancelledError, hireMatchesFrom } from "@/lib/hireMatch";
 import { askMoveOnApprove, fetchOtherJobs, hasOtherJob, runMoves, type Move, type OtherJobsPreset } from "@/lib/moveOnApprove";
+import { placeApproved, placementMessage, resolveSiteChoices, type SiteChoice } from "@/lib/approvalPlacement";
 // The public apply page's reads/writes live in usePublicApply so applicants never download staff code.
 export { jobPostingByTokenQuery, useJobPostingByToken, useSubmitApplication, VerificationRequiredError, InviteUsedError } from './usePublicApply';
 export type { GeoSubmissionData } from './usePublicApply';
@@ -17,6 +18,8 @@ import { personnelDeleteBlocked, personnelHistorySummary } from '@/lib/personnel
 export interface TaskOrder {
   id: string;
   project_id: string;
+  /** The site this staffing request recruits for; approved people land on its roster. */
+  location_id?: string | null;
   title: string;
   job_description: string | null;
   work_summary?: string | null;
@@ -478,11 +481,14 @@ export const useApproveApplicationWithType = () => {
       recordType,
       notes,
       otherJobs,
+      site,
     }: { 
       applicationId: string; 
       recordType: ApprovalRecordType;
       notes?: string;
       otherJobs?: OtherJobsPreset;
+      /** Decided up front by bulk approve; otherwise staff are asked only when the posting has no site and the project has several. */
+      site?: SiteChoice;
     }) => {
       // Get the application with applicant data
       const { data: application, error: fetchError } = await supabase
@@ -506,6 +512,7 @@ export const useApproveApplicationWithType = () => {
       const hireDecision = recordType === "personnel" || recordType === "personnel_vendor" ? await resolveHireDecision(applicant) : null;
       // Still before any write: Cancel on the "on another job" prompt leaves everything untouched.
       const moves = hireDecision ? await resolveOtherJobs(applicationId, hireDecision, otherJobs) : [];
+      const siteChoice = hireDecision ? await resolveSite(applicationId, site) : undefined;
 
       // Update application status
       const { error: appUpdateError } = await supabase
@@ -535,6 +542,7 @@ export const useApproveApplicationWithType = () => {
       if (recordType === "personnel" || recordType === "personnel_vendor") {
         const hired = await hirePersonnel(applicant, hireDecision!);
         createdPersonnel = hired.personnel;
+        await placeOnRoster(queryClient, applicationId, hired.personnel.id, siteChoice);
         if (!hired.linked) {
           // Send onboarding email
           try {
@@ -704,7 +712,7 @@ export const useApproveApplication = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ applicationId, notes, otherJobs }: { applicationId: string; notes?: string; otherJobs?: OtherJobsPreset }) => {
+    mutationFn: async ({ applicationId, notes, otherJobs, site }: { applicationId: string; notes?: string; otherJobs?: OtherJobsPreset; site?: SiteChoice }) => {
       // Get the application with applicant data
       const { data: application, error: fetchError } = await supabase
         .from("applications")
@@ -726,6 +734,7 @@ export const useApproveApplication = () => {
 
       const hireDecision = await resolveHireDecision(applicant);
       const moves = await resolveOtherJobs(applicationId, hireDecision, otherJobs);
+      const siteChoice = await resolveSite(applicationId, site);
 
       // Update application status
       const { error: appUpdateError } = await supabase
@@ -748,6 +757,7 @@ export const useApproveApplication = () => {
       await unassignOtherJobs(queryClient, applicationId, moves);
 
       const hired = await hirePersonnel(applicant, hireDecision);
+      await placeOnRoster(queryClient, applicationId, hired.personnel.id, siteChoice);
       if (hired.linked) return hired.personnel;
       const personnel = hired.personnel;
 
@@ -1173,7 +1183,10 @@ export const useCreateWorkerForApproved = () => {
       if (existing.error) throw existing.error;
       if (existing.data?.length) return { linked: true, alreadyThere: true };
       const applicant = application.applicants as unknown as Applicant;
-      const hired = await hirePersonnel(applicant, await resolveHireDecision(applicant));
+      const hireDecision = await resolveHireDecision(applicant);
+      const siteChoice = await resolveSite(applicationId);
+      const hired = await hirePersonnel(applicant, hireDecision);
+      await placeOnRoster(queryClient, applicationId, hired.personnel.id, siteChoice);
       let emailed = false;
       if (!hired.linked && applicant.email) {
         try {
@@ -1233,6 +1246,24 @@ async function resolveOtherJobs(applicationId: string, decision: HireDecisionRes
   const answer = await askMoveOnApprove(people, false);
   if (!answer) throw new HireCancelledError();
   return answer[applicationId] ?? [];
+}
+
+/** Before any write: which site the approved person lands on. Cancel on "Which site?" leaves everything untouched. */
+async function resolveSite(applicationId: string, preset?: SiteChoice): Promise<SiteChoice | undefined> {
+  if (preset) return preset;
+  const choices = await resolveSiteChoices([applicationId]);
+  if (!choices) throw new HireCancelledError();
+  return choices[applicationId];
+}
+
+/** The approval and the worker are already saved: a failed roster step is reported, never rolled into an approval failure. Nothing is sent to the worker. */
+async function placeOnRoster(queryClient: ReturnType<typeof useQueryClient>, applicationId: string, personnelId: string, choice?: SiteChoice) {
+  try {
+    const msg = placementMessage(await placeApproved(queryClient, applicationId, personnelId, choice));
+    if (msg) (msg.warn ? toast.warning : toast.success)(msg.text);
+  } catch (e: any) {
+    toast.error(`Approved, but they were not added to the roster: ${e?.message ?? "please add them from the site's Roster tab"}`);
+  }
 }
 
 /** The approval is already saved: a failed unassign is reported, never rolled into an approval failure. Nothing is sent to the worker. */

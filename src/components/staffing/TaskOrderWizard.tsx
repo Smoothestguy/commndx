@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { useProjects } from "@/integrations/supabase/hooks/useProjects";
+import { useProjectLocations } from "@/integrations/supabase/hooks/useProjectLocations";
+import { supabase } from "@/integrations/supabase/client";
 import { useApplicationFormTemplates } from "@/integrations/supabase/hooks/useApplicationFormTemplates";
 import {
   useProjectRateBrackets,
@@ -56,6 +58,10 @@ interface Props {
   mode: "create" | "edit";
   taskOrder?: TaskOrder | null;
   defaultProjectId?: string;
+  /** Opened from a site: the Site picker is prefilled and locked. */
+  defaultLocationId?: string;
+  /** Open slots to start the Positions step with (role and headcount only; pay is never copied). */
+  defaultPositions?: { label: string; headcount: number }[];
   onCreated?: (taskOrder: TaskOrder, applicationUrl?: string) => void;
 }
 
@@ -65,12 +71,15 @@ export function TaskOrderWizard({
   mode,
   taskOrder,
   defaultProjectId,
+  defaultLocationId,
+  defaultPositions,
   onCreated,
 }: Props) {
   const [step, setStep] = useState(1);
   const isEdit = mode === "edit";
 
   const [projectId, setProjectId] = useState<string>("");
+  const [locationId, setLocationId] = useState<string>("");
   const [title, setTitle] = useState("");
   const [jobDescription, setJobDescription] = useState("");
   const [locationAddress, setLocationAddress] = useState("");
@@ -81,6 +90,11 @@ export function TaskOrderWizard({
   const [positions, setPositions] = useState<PositionDraft[]>([]);
 
   const { data: projects } = useProjects();
+  const { data: projectSites = [] } = useProjectLocations(projectId || undefined);
+  // Active sites, plus the one already linked so an older request still shows its site.
+  const siteOptions = projectSites.filter((l) => l.status === "active" || l.id === locationId);
+  const siteRequired = projectSites.some((l) => l.status === "active");
+  const siteLocked = !isEdit && !!defaultLocationId;
   const { data: formTemplates } = useApplicationFormTemplates();
   const { data: companySettings } = useCompanySettings();
   const { data: rateBrackets } = useProjectRateBrackets(projectId || undefined);
@@ -118,12 +132,13 @@ export function TaskOrderWizard({
   }, [companySettings, sortedTemplates]);
 
   const selectedTemplate = sortedTemplates.find((t) => t.id === formTemplateId);
-  const requestLeave = useUnsavedFormGuard({projectId,title,jobDescription,locationAddress,startAt,approxDuration,formTemplateId,schedule,positions},open,!!projects && !!formTemplates && (!isEdit || !!existingPositions));
+  const requestLeave = useUnsavedFormGuard({projectId,locationId,title,jobDescription,locationAddress,startAt,approxDuration,formTemplateId,schedule,positions},open,!!projects && !!formTemplates && (!isEdit || !!existingPositions));
 
   useEffect(() => {
     if (!open) return;
     if (isEdit && taskOrder) {
       setProjectId(taskOrder.project_id);
+      setLocationId(taskOrder.location_id || "");
       setTitle(taskOrder.title || "");
       setJobDescription(taskOrder.job_description || "");
       setLocationAddress(taskOrder.location_address || "");
@@ -165,16 +180,52 @@ export function TaskOrderWizard({
       });
     } else {
       setProjectId(defaultProjectId || "");
+      setLocationId(defaultLocationId || "");
       setTitle("");
       setJobDescription("");
       setLocationAddress("");
       setStartAt("");
       setApproxDuration("");
       setSchedule(emptySchedule);
-      setPositions([]);
+      setPositions((defaultPositions ?? []).filter((d) => d.headcount > 0).map((d, i) => ({
+        _key: `open-${i}`, rate_bracket_id: null, position_label: d.label, headcount: d.headcount,
+        advertised_pay_rate: null, show_pay_publicly: false, notes: null,
+      })) as PositionDraft[]);
     }
     setStep(1);
-  }, [open, isEdit, taskOrder, defaultProjectId]);
+  }, [open, isEdit, taskOrder, defaultProjectId, defaultLocationId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A project with one active site needs no choice; a new request also borrows the site's address when none is typed.
+  useEffect(() => {
+    if (!open || isEdit || locationId) return;
+    const active = projectSites.filter((l) => l.status === "active");
+    if (active.length === 1) setLocationId(active[0].id);
+  }, [open, isEdit, locationId, projectSites]);
+  const pickSite = (id: string) => {
+    setLocationId(id);
+    const site = projectSites.find((l) => l.id === id);
+    const address = [site?.address, site?.city, site?.state, site?.zip].filter(Boolean).join(", ");
+    if (!locationAddress.trim() && address) setLocationAddress(address);
+  };
+
+  // A request that just got a site: offer to place its already-approved people there (preview first, nothing is sent).
+  const offerRosterCatchUp = async (requestId: string) => {
+    try {
+      const { data: preview } = await (supabase as any).rpc("request_roster_backfill", { p_request_id: requestId, p_dry_run: true });
+      const active = (preview?.added_active ?? []) as string[], pending = (preview?.added_pending ?? []) as string[];
+      const n = active.length + pending.length;
+      if (!preview?.ok || n === 0) return;
+      const names = [...active, ...pending];
+      const ok = window.confirm(`${n} already-approved ${n === 1 ? "person is" : "people are"} not on the ${preview.location_name} roster yet:\n\n${names.slice(0, 25).join(", ")}${names.length > 25 ? ` and ${names.length - 25} more` : ""}\n\nAdd them now? ${active.length} go on the roster right away, ${pending.length} wait as Pending onboarding. Nobody is texted or emailed.`);
+      if (!ok) return;
+      const { data: done, error } = await (supabase as any).rpc("request_roster_backfill", { p_request_id: requestId, p_dry_run: false });
+      if (error) throw error;
+      toast.success(`Added ${(done?.added_active?.length ?? 0) + (done?.added_pending?.length ?? 0)} to the ${preview.location_name} roster`);
+      if (done?.skipped_full?.length) toast.warning(`${done.skipped_full.length} not added: that position is full at this site`);
+    } catch (e: any) {
+      toast.error(e?.message || "Could not add the approved people to the site roster");
+    }
+  };
 
   // Default template selection on new creates
   useEffect(() => {
@@ -323,6 +374,11 @@ export function TaskOrderWizard({
       setStep(1);
       return;
     }
+    if (siteRequired && !locationId) {
+      toast.error("Choose the site this staffing request is for.");
+      setStep(1);
+      return;
+    }
     if (workSummaryMissing) {
       setShowWorkSummaryError(true);
       setStep(2);
@@ -354,6 +410,7 @@ export function TaskOrderWizard({
         await updateTaskOrder.mutateAsync({
           id: taskOrder.id,
           ...payload,
+          location_id: locationId || null,
           ...(resolvedPositions.length > 0
             ? { headcount_needed: headcountSum }
             : {}),
@@ -364,8 +421,9 @@ export function TaskOrderWizard({
             positions: resolvedPositions,
           });
         }
-        toast.success("Task order updated");
+        toast.success("Staffing request updated");
         onOpenChange(false);
+        if (locationId && locationId !== (taskOrder.location_id || "")) void offerRosterCatchUp(taskOrder.id);
       } else {
         const created = await createTaskOrder.mutateAsync({
           project_id: projectId,
@@ -373,6 +431,7 @@ export function TaskOrderWizard({
           headcount_needed: resolvedPositions.length > 0 ? headcountSum : 1,
           location_lat: null,
           location_lng: null,
+          location_id: locationId || null,
           ...payload,
         } as any);
 
@@ -393,13 +452,13 @@ export function TaskOrderWizard({
         } catch {
           /* ignore */
         }
-        toast.success("Task order created — application link copied.");
+        toast.success("Staffing request created — application link copied.");
         onCreated?.(created as unknown as TaskOrder, publicUrl);
         onOpenChange(false);
       }
     } catch (err: any) {
       console.error("[TaskOrderWizard] save error:", err);
-      toast.error(err?.message || "Failed to save task order");
+      toast.error(err?.message || "Failed to save staffing request");
     }
   };
 
@@ -417,7 +476,7 @@ export function TaskOrderWizard({
       <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? "Edit Task Order" : "New Task Order"}
+            {isEdit ? "Edit staffing request" : "New staffing request"}
           </DialogTitle>
           <DialogDescription>
             {isEdit
@@ -463,7 +522,7 @@ export function TaskOrderWizard({
                 <Label>Project *</Label>
                 <Select
                   value={projectId}
-                  onValueChange={setProjectId}
+                  onValueChange={(v) => { setProjectId(v); setLocationId(""); }}
                   disabled={projectLocked}
                 >
                   <SelectTrigger>
@@ -479,7 +538,27 @@ export function TaskOrderWizard({
                 </Select>
               </div>
               <div>
-                <Label>Task Order Title *</Label>
+                <Label htmlFor="request-site">Site {siteRequired ? "*" : ""}</Label>
+                <Select value={locationId} onValueChange={pickSite} disabled={siteLocked || !projectId || siteOptions.length === 0}>
+                  <SelectTrigger id="request-site" aria-label="Site">
+                    <SelectValue placeholder={!projectId ? "Choose a project first" : siteOptions.length ? "Select the site this request is for" : "This project has no active site yet"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {siteOptions.map((l) => (
+                      <SelectItem key={l.id} value={l.id}>
+                        {l.name}{l.project_number ? ` #${l.project_number}` : ""}{l.status !== "active" ? ` (${l.status})` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {siteLocked ? "Opened from this site, so approved people land on its roster."
+                    : projectId && siteOptions.length === 0 ? "Approved people go on the project roster until a site is active."
+                    : "People approved on this posting land on this site's roster (pending until onboarding is finished)."}
+                </p>
+              </div>
+              <div>
+                <Label>Staffing request title *</Label>
                 <Input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}

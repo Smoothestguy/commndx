@@ -3,6 +3,7 @@ import { saveManualRequirements } from '@/lib/manualRequirementSave';
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { onboardingStage, type OnboardingStage } from "@/lib/applicationTabs";
 
 export interface LocationRequirement {
   id: string;
@@ -32,7 +33,9 @@ export interface LocationAssignment {
 export interface LocationStaffingSummary {
   needed: number;
   assigned: number;
-  byRole: Record<string, { needed: number; assigned: number; rate: number | null }>;
+  /** Approved for this site, onboarding not finished: shown next to staffed, never counted in it. */
+  pending: number;
+  byRole: Record<string, { needed: number; assigned: number; pending: number; rate: number | null }>;
 }
 
 const db = supabase as any;
@@ -148,6 +151,58 @@ export function useLocationAssignments(locationId?: string) {
       const isDemob = await demobilizedFilter(rows);
       return rows.map((r) => ({ ...r, demobilized: isDemob(r), personnel: names[r.personnel_id] ?? null })) as LocationAssignment[];
     },
+  });
+}
+
+export interface PendingAssignment {
+  id: string; location_id: string; personnel_id: string; role_label: string | null; source_application_id: string | null; created_at: string | null;
+  name: string; stage: OnboardingStage;
+}
+
+/** People approved for this site whose onboarding is not finished. They are on no list, count or text until it is. */
+export function useLocationPending(locationId?: string) {
+  return useQuery({
+    queryKey: [...asgKey(locationId), "pending"],
+    enabled: !!locationId,
+    queryFn: async () => {
+      const { data, error } = await db.from("location_assignments")
+        .select("id, location_id, personnel_id, role_label, source_application_id, created_at")
+        .eq("location_id", locationId).eq("status", "pending").order("created_at", { ascending: true });
+      if (error) throw error;
+      const rows = (data ?? []) as Omit<PendingAssignment, "name" | "stage">[];
+      const ids = [...new Set(rows.map((r) => r.personnel_id))];
+      if (!ids.length) return [] as PendingAssignment[];
+      const [dir, links] = await Promise.all([
+        db.from("personnel_directory").select("id, first_name, last_name").in("id", ids),
+        db.from("personnel_onboarding_tokens").select("personnel_id, first_opened_at, used_at, revoked_at").in("personnel_id", ids),
+      ]);
+      if (dir.error) throw dir.error;
+      // Onboarding progress needs the worker record, which only managers can read; others see the plain "not sent" label.
+      const workers = await db.from("personnel").select("id, onboarding_status, onboarding_completed_at").in("id", ids);
+      const names: Record<string, string> = Object.fromEntries((dir.data ?? []).map((p: any) => [p.id, [p.first_name, p.last_name].filter(Boolean).join(" ")]));
+      const byPerson = new Map<string, any[]>();
+      for (const t of links.data ?? []) byPerson.set(t.personnel_id, [...(byPerson.get(t.personnel_id) ?? []), t]);
+      const worker = new Map<string, any>((workers.data ?? []).map((w: any) => [w.id, w]));
+      return rows.map((r) => ({ ...r, name: names[r.personnel_id] || "Unknown", stage: onboardingStage(worker.get(r.personnel_id) ?? {}, byPerson.get(r.personnel_id) ?? []) })) as PendingAssignment[];
+    },
+  });
+}
+
+/** Staff decision on a pending person: put them on the roster now (onboarding still open) or take them off this site. */
+export function useResolvePending() {
+  const inv = useInvalidate();
+  return useMutation({
+    mutationFn: async ({ id, location_id, action }: { id: string; location_id: string; action: "activate" | "remove" }) => {
+      const { data: { user } } = await supabase.auth.getUser();
+      const values = action === "activate"
+        ? { status: "active", unassigned_at: null, assigned_at: new Date().toISOString(), assigned_by: user?.id ?? null }
+        : { status: "unassigned" };
+      const { error } = await db.from("location_assignments").update(values).eq("id", id).eq("status", "pending");
+      if (error) throw error;
+      return { location_id, action };
+    },
+    onSuccess: ({ location_id, action }) => { inv(location_id); toast.success(action === "activate" ? "On the roster now" : "Removed from this site"); },
+    onError: (e: any) => toast.error(/Demobilization required/.test(e?.message ?? "") ? "This position is full at this site. Free a slot or raise the task order first." : e?.message ?? "Could not update"),
   });
 }
 
@@ -294,28 +349,29 @@ export function useLocationStaffingSummary(locationIds: string[]) {
     queryFn: async () => {
       const [r, a] = await Promise.all([
         db.from("location_requirements").select("location_id, role_label, headcount_needed, bill_rate").in("location_id", ids),
-        db.from("location_assignments").select("location_id, role_label, personnel_id").eq("status", "active").in("location_id", ids),
+        db.from("location_assignments").select("location_id, role_label, personnel_id, status").in("status", ["active", "pending"]).in("location_id", ids),
       ]);
       if (r.error) throw r.error;
       if (a.error) throw a.error;
       const isDemob = await demobilizedFilter(a.data ?? []);
       const out: Record<string, LocationStaffingSummary> = {};
-      const get = (id: string) => (out[id] ??= { needed: 0, assigned: 0, byRole: {} });
+      const get = (id: string) => (out[id] ??= { needed: 0, assigned: 0, pending: 0, byRole: {} });
       for (const row of r.data ?? []) {
         const s = get(row.location_id);
         const n = Number(row.headcount_needed) || 0;
         s.needed += n;
-        const b = (s.byRole[row.role_label] ??= { needed: 0, assigned: 0, rate: null });
+        const b = (s.byRole[row.role_label] ??= { needed: 0, assigned: 0, pending: 0, rate: null });
         b.needed += n;
         if (row.bill_rate != null && b.rate == null) b.rate = Number(row.bill_rate);
       }
       for (const row of a.data ?? []) {
         if (isDemob(row)) continue;
         const s = get(row.location_id);
-        s.assigned += 1;
+        const pending = row.status === "pending";
+        if (pending) s.pending += 1; else s.assigned += 1;
         if (row.role_label) {
-          const b = (s.byRole[row.role_label] ??= { needed: 0, assigned: 0, rate: null });
-          b.assigned += 1;
+          const b = (s.byRole[row.role_label] ??= { needed: 0, assigned: 0, pending: 0, rate: null });
+          if (pending) b.pending += 1; else b.assigned += 1;
         }
       }
       return out;

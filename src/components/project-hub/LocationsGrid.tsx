@@ -295,7 +295,7 @@ export function LocationsGrid({ projectId, projectName, locations, staffing, las
               <EntityContextMenu href={locationHref(projectId,l.id)} actions={locationActions(l)}><div className="bg-muted/40 px-2 py-1.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={()=>toggle(l.id)} aria-label={`Toggle ${l.name}`} aria-expanded={isOpen}>{isOpen ? <ChevronDown className="h-3.5 w-3.5"/> : <ChevronRight className="h-3.5 w-3.5"/>}</Button><Link to={locationHref(projectId,l.id)} className="font-semibold truncate flex-1 hover:underline hover:text-primary">{l.name}</Link>
-                  <span className={cn("font-medium shrink-0 tabular-nums", full ? "text-success" : "text-warning")}>{s?.assigned ?? 0}/{s?.needed ?? 0}</span>
+                  <span className={cn("font-medium shrink-0 tabular-nums", full ? "text-success" : "text-warning")}>{s?.assigned ?? 0}/{s?.needed ?? 0}</span>{(s?.pending ?? 0) > 0 && <span className="shrink-0 text-xs text-warning" title="Approved, onboarding not finished">+{s?.pending} pending</span>}
                   <span className="flex items-center shrink-0">
                     {canWrite && <LocationTaskOrders projectId={projectId} locationId={l.id} locationName={l.name} timezone={l.timezone} iconOnly />}
                     {canWrite && <ProjectJoinLinks projectId={projectId} locationId={l.id} iconOnly />}
@@ -392,7 +392,7 @@ export function LocationsGrid({ projectId, projectName, locations, staffing, las
                         <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={()=>toggle(l.id)} aria-label={`Toggle ${l.name}`} aria-expanded={isOpen}>{isOpen ? <ChevronDown className="h-3.5 w-3.5"/> : <ChevronRight className="h-3.5 w-3.5"/>}</Button><Link to={locationHref(projectId,l.id)} className="font-semibold truncate hover:underline hover:text-primary">{l.name}</Link>{l.lat != null && l.lng != null && <Badge variant="outline">📍 geofenced</Badge>}
                         {l.project_number && <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">#{l.project_number}</Badge>}
                         <JoinRequests projectId={projectId} locationId={l.id} />
-                        <span className={cn("font-medium shrink-0", full ? "text-success" : "text-warning")}>{s?.assigned ?? 0}/{s?.needed ?? 0}</span>
+                        <span className={cn("font-medium shrink-0", full ? "text-success" : "text-warning")}>{s?.assigned ?? 0}/{s?.needed ?? 0}</span>{(s?.pending ?? 0) > 0 && <span className="shrink-0 text-xs text-warning" title="Approved, onboarding not finished">+{s?.pending} pending</span>}
                         <AuthorizationBadge value={authorization.data?.[l.id]} />
                         {locAssets.length > 0 && <span className="text-muted-foreground shrink-0">· {locAssets.length} asset{locAssets.length === 1 ? "" : "s"}</span>}
                         {l.housing_provided_by === "customer" && <Badge variant="outline" className="hidden md:inline-flex text-[10px] px-1.5 py-0 shrink-0">Housing: Cust</Badge>}

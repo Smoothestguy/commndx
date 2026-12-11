@@ -403,7 +403,7 @@ export default function StaffingApplications() {
           </Button>
           <Button className="flex-1 sm:flex-none h-10" onClick={() => setShowCreateDialog(true)}>
             <Plus className="h-4 w-4 mr-2" />
-            <span className="hidden sm:inline">New Task Order</span>
+            <span className="hidden sm:inline">New staffing request</span>
             <span className="sm:hidden">New</span>
           </Button>
         </div>
@@ -495,7 +495,7 @@ export default function StaffingApplications() {
                         size="sm"
                         className="h-9 w-9 p-0"
                         onClick={() => handleEditTaskOrder(posting)}
-                        title="Edit task order details"
+                        title="Edit staffing request"
                       >
                         <Settings className="h-4 w-4" />
                       </Button>
@@ -577,7 +577,7 @@ export default function StaffingApplications() {
                             className="h-9 px-2 text-xs sm:px-3 sm:text-sm"
                             onClick={() =>
                               navigate(
-                                `/projects/${posting.project_task_orders!.project_id}#recruiting`
+                                `/projects/${posting.project_task_orders!.project_id}?tab=people`
                               )
                             }
                             title="Open project"

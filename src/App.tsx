@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { HireMatchPrompt } from "@/components/staffing/HireMatchPrompt";
 import { MoveOnApprovePrompt } from "@/components/staffing/MoveOnApprovePrompt";
+import { SitePickPrompt } from "@/components/staffing/SitePickPrompt";
 import { RateCrewHost } from "@/components/workforce/RateCrewDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -235,6 +236,7 @@ const App = () => {
           <Sonner />
           <HireMatchPrompt />
           <MoveOnApprovePrompt />
+          <SitePickPrompt />
           <SheetReopenDialog />
           <Router>
             <AuthProvider>
