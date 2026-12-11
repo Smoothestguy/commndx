@@ -15660,6 +15660,7 @@ export type Database = {
         Args: { _location: string }
         Returns: boolean
       }
+      is_office_staff: { Args: { _user_id: string }; Returns: boolean }
       is_personnel: { Args: { _user_id: string }; Returns: boolean }
       is_recent_public_application: {
         Args: { _applicant_id: string; _application_id: string }

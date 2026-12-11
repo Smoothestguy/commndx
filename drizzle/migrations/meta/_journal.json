@@ -883,6 +883,20 @@
       "when": 1796946142493,
       "tag": "0125_phase9_personal_invite_links",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1796948695239,
+      "tag": "0126_security_staff_only_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1796948800855,
+      "tag": "0127_security_watchdog_trigger_secret",
+      "breakpoints": true
     }
   ]
 }

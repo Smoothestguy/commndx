@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getCaller, STAFF_ROLES } from "../_shared/requireCaller.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -69,6 +70,22 @@ serve(async (req: Request) => {
 
     const body: CreateNotificationRequest = await req.json();
     console.log("Creating admin notification:", body);
+
+    // Office staff and other server functions may send any notification. Everyone else (the public worker
+    // registration and onboarding pages) may only announce a record that really exists, with text written
+    // here from that record, to all admins and managers, once.
+    const caller = await getCaller(req);
+    const trusted = !!caller && (caller.service || caller.roles.some((r) => (STAFF_ROLES as readonly string[]).includes(r)));
+    if (!trusted) {
+      const safe = await publicNotification(supabase, body);
+      if (!safe) {
+        return new Response(JSON.stringify({ error: "Not allowed" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      if (safe === "duplicate") {
+        return new Response(JSON.stringify({ success: true, message: "Already notified", count: 0 }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      Object.assign(body, safe, { target_user_ids: undefined, priority: undefined, group_key: undefined });
+    }
 
     const { notification_type, title, message, link_url, related_id, metadata, target_user_ids, priority, group_key } = body;
 
@@ -207,3 +224,38 @@ serve(async (req: Request) => {
     );
   }
 });
+
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const clean = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+
+/** What a signed-out page may announce: only its own real, recent record, described from the database. */
+// deno-lint-ignore no-explicit-any
+async function publicNotification(db: any, body: CreateNotificationRequest): Promise<Partial<CreateNotificationRequest> | "duplicate" | null> {
+  const type = body?.notification_type;
+  const id = body?.related_id;
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  if (type !== "new_application" && type !== "onboarding_started" && type !== "onboarding_complete") return null;
+  let out: Partial<CreateNotificationRequest>;
+  if (type === "new_application") {
+    const { data: r } = await db.from("personnel_registrations").select("first_name, last_name, created_at").eq("id", id).maybeSingle();
+    if (!r || Date.now() - new Date(r.created_at).getTime() > 30 * 60_000) return null;
+    const name = `${clean(r.first_name)} ${clean(r.last_name)}`.trim();
+    out = { title: `New Application: ${name}`, message: `A new personnel application has been submitted by ${name}.`, link_url: "/staffing/applications", metadata: { applicant_name: name } };
+  } else {
+    const { data: tok } = await db.from("personnel_onboarding_tokens").select("personnel_id").eq("personnel_id", id).limit(1);
+    if (!tok?.length) return null;
+    const { data: p } = await db.from("personnel").select("first_name, last_name").eq("id", id).maybeSingle();
+    if (!p) return null;
+    const name = `${clean(p.first_name)} ${clean(p.last_name)}`.trim();
+    out = type === "onboarding_started"
+      ? { title: `Onboarding Started: ${name}`, message: `${name} has opened their onboarding link and started the process.` }
+      : { title: `Onboarding Complete: ${name}`, message: `${name} has completed all onboarding documentation.` };
+    out.link_url = `/personnel/${id}`;
+    out.metadata = { personnel_name: name };
+  }
+  const since = new Date(Date.now() - 12 * 3600_000).toISOString();
+  const { data: seen } = await db.from("admin_notifications").select("id").eq("notification_type", type).eq("related_id", id).gte("created_at", since).limit(1);
+  if (seen?.length) return "duplicate";
+  return out;
+}

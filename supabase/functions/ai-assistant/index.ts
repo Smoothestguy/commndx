@@ -321,7 +321,8 @@ async function searchRecords(supabase: any, args: any): Promise<any> {
 
   // Apply search filter based on record type
   if (search_query) {
-    const searchLower = search_query.toLowerCase();
+    // The text goes into a filter expression: keep words only, so it can never add or change conditions.
+    const searchLower = String(search_query).toLowerCase().replace(/[,()"'\\%*:;{}\[\]\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
     switch (record_type) {
       case "customer":
         query = query.or(`name.ilike.%${searchLower}%,company.ilike.%${searchLower}%,email.ilike.%${searchLower}%`);

@@ -34,6 +34,27 @@ Deno.serve(async (req: Request) => {
 
     // Parse Twilio webhook payload (form-encoded)
     const formData = await req.formData();
+    // Only Twilio may deliver incoming texts. A request without Twilio's signature is refused and nothing is
+    // stored, so nobody can plant a fake message in a conversation. Staff get one alert (at most every 6 hours)
+    // so a signing problem with real texts is noticed right away.
+    if (!(await isSignedTwilioRequest(req, formData))) {
+      console.warn("Incoming text refused: missing or invalid Twilio signature");
+      try {
+        const since = new Date(Date.now() - 6 * 3600_000).toISOString();
+        const { data: seen } = await supabase.from("admin_notifications").select("id").eq("group_key", "unsigned_inbound_sms").gte("created_at", since).limit(1);
+        if (!seen?.length) {
+          const { data: admins } = await supabase.from("user_roles").select("user_id").eq("role", "admin");
+          const rows = [...new Set((admins ?? []).map((a: { user_id: string }) => a.user_id))].map((user_id) => ({
+            user_id, notification_type: "general", priority: "high", group_key: "unsigned_inbound_sms",
+            title: "An incoming text was refused",
+            message: "A text message arrived without Twilio's security signature and was not saved. If real replies are missing, the texting setup needs a check.",
+            link_url: "/messages",
+          }));
+          if (rows.length) await supabase.from("admin_notifications").insert(rows);
+        }
+      } catch (e) { console.error("Unsigned text alert failed", (e as Error).message); }
+      return new Response(twiml(null), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/xml" } });
+    }
     const from = formData.get("From") as string;
     const body = ((formData.get("Body") as string) || "").trim();
     const messageSid = (formData.get("MessageSid") as string) || (formData.get("SmsMessageSid") as string) || "";

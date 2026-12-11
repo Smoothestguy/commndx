@@ -10,6 +10,7 @@
 // driven, coalesced), by an hourly safety-net cron sweep for stalled attempts,
 // or manually from Settings -> Application Watchdog.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
+import { authorize } from "../_shared/signinJobs.ts";
 import { reportEmailRejection, recordEmailFailure } from "../_shared/emailDelivery.ts";
 
 const corsHeaders = {
@@ -765,20 +766,11 @@ Deno.serve(async (req) => {
     const trigger: string = body?.trigger ?? "manual";
     const force: boolean = body?.force === true;
 
-    // force (re-diagnose everything) requires an admin/manager JWT
-    if (force) {
-      const authHeader = req.headers.get("Authorization");
-      if (!authHeader) return json({ error: "Unauthorized" }, 401);
-      const { data: { user } } = await service.auth.getUser(
-        authHeader.replace("Bearer ", ""),
-      );
-      if (!user) return json({ error: "Unauthorized" }, 401);
-      const { data: roles } = await service
-        .from("user_roles").select("role").eq("user_id", user.id);
-      if (!roles?.some((r: AnyRec) => ["admin", "manager"].includes(r.role))) {
-        return json({ error: "Forbidden" }, 403);
-      }
-    }
+    // Every run needs a caller we know: the schedule, the database's own event trigger (job secret),
+    // another server function, or a signed-in admin or manager. Nobody else can start the watchdog.
+    // deno-lint-ignore no-explicit-any
+    const who = await authorize(req, service as any);
+    if (!who) return json({ error: "Unauthorized" }, 401);
 
     const settings = await loadSettings();
     if (!settings) return json({ error: "Watchdog settings missing" }, 500);

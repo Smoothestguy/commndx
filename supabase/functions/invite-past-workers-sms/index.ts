@@ -60,6 +60,13 @@ Deno.serve(async (req) => {
     const raw = await req.json().catch(() => null);
     // deno-lint-ignore no-explicit-any
     if ((raw as any)?.mode === "recall") return await sendRecall(client, user, raw);
+    // Free-form recipients and text are no longer accepted: every invite goes through "Invite candidates",
+    // where the server picks the people and writes each text.
+    if ((raw as { mode?: string } | null)?.mode !== "recall") {
+      return new Response(JSON.stringify({ error: "This way of sending invites was retired. Use Invite candidates." }), {
+        status: 410, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     const body = raw as Req;
     if (!body?.recipients?.length || !body?.message || !body?.link) {
       return new Response(JSON.stringify({ error: "Missing fields" }), {
