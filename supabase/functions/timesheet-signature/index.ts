@@ -4,7 +4,7 @@ import { z } from 'npm:zod@3';
 import { validSignaturePng } from '../_shared/signatureRules.ts';
 import { Devices, deviceOk, lockedInfo, resolveLink } from '../_shared/linkGate.ts';
 import { LOOKBACK_DAYS, localDay, requestMessage, resendWaitMs, unsignedDates } from '../_shared/signatureBundle.ts';
-import { noticeBlocked, NOTICE_SKIP } from '../_shared/noticeGate.ts';
+import { noticeBlocked, NOTICE_SKIP, signatureGrace } from '../_shared/noticeGate.ts';
 
 // Missing-signature requests for daily timesheets. One link per person + location covers every
 // unsigned worked date (multi-day). Staff actions are role-checked; public reads/writes are scoped
@@ -121,12 +121,14 @@ Deno.serve(async req => {
 
       const ids = v.action === 'resend' ? [v.personnel_id] : v.personnel_ids;
       const { data: people } = await db.from('personnel').select('id,first_name,last_name,phone').in('id', ids);
-      // Agency and customer personnel: only while on this site's roster.
+      // Agency and customer personnel: only while on this site's roster, or for 7 days after leaving the project
+      // and then only for days they worked here (every date below must have a recorded stay).
       const offRoster = await noticeBlocked(db, ids, { locationId: v.location_id });
+      const grace = await signatureGrace(db, offRoster, v.location_id);
       const results: any[] = [];
       for (const pid of ids) {
         const p = people?.find((x: any) => x.id === pid); if (!p) { results.push({ personnel_id: pid, status: 'skipped', reason: 'Not found' }); continue; }
-        if (offRoster.has(pid)) { results.push({ personnel_id: pid, status: 'skipped', reason: NOTICE_SKIP }); continue; }
+        if (offRoster.has(pid) && !grace.has(pid)) { results.push({ personnel_id: pid, status: 'skipped', reason: NOTICE_SKIP }); continue; }
         const presenceMode = v.action === 'request' && !!v.presence_dates;
         if (presenceMode && showTimes) { results.push({ personnel_id: pid, status: 'skipped', reason: 'Presence dates require show_times=false' }); continue; }
         let covered: string[] = [];
@@ -140,7 +142,7 @@ Deno.serve(async req => {
           const onLink = new Set(livePend.flatMap(datesOf));
           for (const d of want) {
             const stays = await staysFor(db, pid, v.location_id, d, zone);
-            if (presSigned.has(d) || stays.some(s => s.signature_url) || onLink.has(d)) covered.push(d); else dates.push(d);
+            if (presSigned.has(d) || stays.some(s => s.signature_url) || onLink.has(d)) covered.push(d); else if (!grace.has(pid) || stays.length) dates.push(d);
           }
         }
         if (v.action === 'request' && !presenceMode && v.sheet_date && !dates.includes(v.sheet_date)) {

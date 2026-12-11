@@ -18090,6 +18090,13 @@ export type Database = {
       }
       sync_trailer_rooms: { Args: { p_placement: string }; Returns: undefined }
       sync_visit_time_entry: { Args: { p_vp: string }; Returns: undefined }
+      timesheet_signature_left_at: {
+        Args: { p_location_id: string; p_personnel_ids: string[] }
+        Returns: {
+          left_at: string
+          personnel_id: string
+        }[]
+      }
       update_applicant_geo: {
         Args: {
           _applicant_id: string
