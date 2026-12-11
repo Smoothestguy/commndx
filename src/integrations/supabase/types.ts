@@ -299,6 +299,358 @@ export type Database = {
           },
         ]
       }
+      agency_portal_users: {
+        Row: {
+          activated_at: string | null
+          email: string
+          full_name: string
+          id: string
+          invited_at: string
+          invited_by: string | null
+          last_sign_in_at: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+          role: string
+          status: string
+          user_id: string | null
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          activated_at?: string | null
+          email: string
+          full_name: string
+          id?: string
+          invited_at?: string
+          invited_by?: string | null
+          last_sign_in_at?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          role: string
+          status?: string
+          user_id?: string | null
+          vendor_id: string
+        }
+        Update: {
+          activated_at?: string | null
+          email?: string
+          full_name?: string
+          id?: string
+          invited_at?: string
+          invited_by?: string | null
+          last_sign_in_at?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          role?: string
+          status?: string
+          user_id?: string | null
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_portal_users_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_requirements: {
+        Row: {
+          id: string
+          key: string
+          label: string
+          scope: string
+          sort: number
+          task_order_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          key: string
+          label: string
+          scope: string
+          sort?: number
+          task_order_id: string
+        }
+        Update: {
+          id?: string
+          key?: string
+          label?: string
+          scope?: string
+          sort?: number
+          task_order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_requirements_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_task_order_positions: {
+        Row: {
+          agency_rate: number
+          headcount: number
+          id: string
+          label: string
+          ot_multiplier: number
+          rate_bracket_id: string | null
+          sort: number
+          task_order_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          agency_rate: number
+          headcount: number
+          id?: string
+          label: string
+          ot_multiplier?: number
+          rate_bracket_id?: string | null
+          sort?: number
+          task_order_id: string
+        }
+        Update: {
+          agency_rate?: number
+          headcount?: number
+          id?: string
+          label?: string
+          ot_multiplier?: number
+          rate_bracket_id?: string | null
+          sort?: number
+          task_order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_task_order_positions_rate_bracket_id_fkey"
+            columns: ["rate_bracket_id"]
+            isOneToOne: false
+            referencedRelation: "project_rate_brackets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_task_order_positions_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_task_order_versions: {
+        Row: {
+          id: string
+          issued_at: string
+          issued_by: string | null
+          sha256: string
+          snapshot: NonNullable<Json>
+          task_order_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          sha256: string
+          snapshot: NonNullable<Json>
+          task_order_id: string
+          version: number
+        }
+        Update: {
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          sha256?: string
+          snapshot?: NonNullable<Json>
+          task_order_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_task_order_versions_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_task_orders: {
+        Row: {
+          accepted_at: string | null
+          accepted_version: number | null
+          created_at: string
+          created_by: string | null
+          current_version: number
+          end_date: string | null
+          id: string
+          issued_at: string | null
+          location_id: string
+          lodging: string
+          lodging_note: string | null
+          lodging_rate: number | null
+          mob_demob: string
+          mob_demob_amount: number | null
+          mob_demob_note: string | null
+          number: string
+          payment_terms: string | null
+          per_diem_rate: number | null
+          shifts: NonNullable<Json>
+          start_date: string | null
+          status: string
+          terms_text: string | null
+          timesheet_cadence: string
+          title: string
+          updated_at: string
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          accepted_version?: number | null
+          created_at?: string
+          created_by?: string | null
+          current_version?: number
+          end_date?: string | null
+          id?: string
+          issued_at?: string | null
+          location_id: string
+          lodging?: string
+          lodging_note?: string | null
+          lodging_rate?: number | null
+          mob_demob?: string
+          mob_demob_amount?: number | null
+          mob_demob_note?: string | null
+          number?: string
+          payment_terms?: string | null
+          per_diem_rate?: number | null
+          shifts?: NonNullable<Json>
+          start_date?: string | null
+          status?: string
+          terms_text?: string | null
+          timesheet_cadence?: string
+          title: string
+          updated_at?: string
+          vendor_id: string
+        }
+        Update: {
+          accepted_at?: string | null
+          accepted_version?: number | null
+          created_at?: string
+          created_by?: string | null
+          current_version?: number
+          end_date?: string | null
+          id?: string
+          issued_at?: string | null
+          location_id?: string
+          lodging?: string
+          lodging_note?: string | null
+          lodging_rate?: number | null
+          mob_demob?: string
+          mob_demob_amount?: number | null
+          mob_demob_note?: string | null
+          number?: string
+          payment_terms?: string | null
+          per_diem_rate?: number | null
+          shifts?: NonNullable<Json>
+          start_date?: string | null
+          status?: string
+          terms_text?: string | null
+          timesheet_cadence?: string
+          title?: string
+          updated_at?: string
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_task_orders_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_task_orders_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_terms_acceptances: {
+        Row: {
+          accepted_at: string
+          id: string
+          ip: string | null
+          signature_png: string
+          signer_name: string
+          signer_title: string
+          snapshot_sha256: string
+          task_order_id: string
+          user_agent: string | null
+          user_id: string
+          vendor_id: string
+          version_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string
+          id?: string
+          ip?: string | null
+          signature_png: string
+          signer_name: string
+          signer_title: string
+          snapshot_sha256: string
+          task_order_id: string
+          user_agent?: string | null
+          user_id: string
+          vendor_id: string
+          version_id: string
+        }
+        Update: {
+          accepted_at?: string
+          id?: string
+          ip?: string | null
+          signature_png?: string
+          signer_name?: string
+          signer_title?: string
+          snapshot_sha256?: string
+          task_order_id?: string
+          user_agent?: string | null
+          user_id?: string
+          vendor_id?: string
+          version_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_terms_acceptances_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_terms_acceptances_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_terms_acceptances_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: true
+            referencedRelation: "agency_task_order_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_assistant_settings: {
         Row: {
           applicant_daily_limit: number
@@ -15296,6 +15648,7 @@ export type Database = {
           immigration_status: string | null
           insurance_expiry: string | null
           is_active: boolean | null
+          is_staffing_agency: boolean
           itin: string | null
           license_number: string | null
           logo_url: string | null
@@ -15353,6 +15706,7 @@ export type Database = {
           immigration_status?: string | null
           insurance_expiry?: string | null
           is_active?: boolean | null
+          is_staffing_agency?: boolean
           itin?: string | null
           license_number?: string | null
           logo_url?: string | null
@@ -15409,6 +15763,7 @@ export type Database = {
           immigration_status?: string | null
           insurance_expiry?: string | null
           is_active?: boolean | null
+          is_staffing_agency?: boolean
           itin?: string | null
           license_number?: string | null
           logo_url?: string | null
@@ -16329,6 +16684,9 @@ export type Database = {
       }
     }
     Functions: {
+      _agency_company_docs: { Args: { p_task_order: string }; Returns: Json }
+      _agency_sha: { Args: { p: Json }; Returns: string }
+      _agency_to_snapshot: { Args: { p_id: string }; Returns: Json }
       _archived_purge_snapshot: { Args: { p_ids: string[] }; Returns: Json }
       _attempt_lock: {
         Args: {
@@ -16612,14 +16970,50 @@ export type Database = {
           banking_info_updated_at: string
         }[]
       }
+      agency_accept_terms: {
+        Args: {
+          p_name: string
+          p_sha256: string
+          p_signature: string
+          p_task_order: string
+          p_title: string
+          p_version: number
+        }
+        Returns: Json
+      }
+      agency_portal_me: { Args: Record<PropertyKey, never>; Returns: Json }
       agency_portal_overview: {
         Args: { p_date?: string; p_token: string }
+        Returns: Json
+      }
+      agency_portal_task_orders: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      agency_portal_users_list: {
+        Args: Record<PropertyKey, never>
         Returns: Json
       }
       agency_portal_week: {
         Args: { p_token: string; p_week_start: string }
         Returns: Json
       }
+      agency_role_for: { Args: { _user: string }; Returns: string }
+      agency_task_order_issue: { Args: { p_id: string }; Returns: Json }
+      agency_task_order_save: {
+        Args: {
+          p_id: string
+          p_order: Json
+          p_positions: Json
+          p_requirements: Json
+        }
+        Returns: string
+      }
+      agency_task_orders_staff: {
+        Args: { p_location?: string; p_vendor?: string }
+        Returns: Json
+      }
+      agency_vendor_for: { Args: { _user: string }; Returns: string }
       ai_usage_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       ai_watch_scan: {
         Args: { p_test?: boolean }
@@ -17471,6 +17865,7 @@ export type Database = {
         }[]
       }
       invite_posting_meta: { Args: { p_posting_id: string }; Returns: Json }
+      is_agency_portal_user: { Args: { _uid: string }; Returns: boolean }
       is_assigned_to_project: {
         Args: { _project_id: string; _user_id: string }
         Returns: boolean

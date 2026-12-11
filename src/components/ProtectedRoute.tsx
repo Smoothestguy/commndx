@@ -48,6 +48,11 @@ export const ProtectedRoute = ({ children }: { children: ReactNode }) => {
   // Allow admins and managers to access main dashboard even if linked to personnel/vendor
   const hasAdminAccess = isAdmin || isManager;
 
+  // Staffing agency portal accounts (vendor role without a vendor record of their own) live only in the agency portal.
+  if (role === "vendor" && !isVendor && !isPersonnel) {
+    return <Navigate to="/vendor/agency" replace />;
+  }
+
   // Redirect personnel users to the portal (unless they have admin/manager role)
   if (isPersonnel && !hasAdminAccess && !fieldPhoneHomeAllowed(role,mobile,location.pathname)) {
     return <Navigate to="/portal" replace />;

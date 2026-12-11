@@ -138,6 +138,10 @@ const StaffingMapView = lazy(() => import("./pages/StaffingMapView"));
 // Vendor Portal
 import { VendorProtectedRoute } from "./components/vendor-portal/VendorProtectedRoute";
 const VendorLogin = lazy(() => import("./pages/vendor-portal/VendorLogin"));
+const AgencyLogin = lazy(() => import("./pages/agency-portal/AgencyLogin"));
+const AgencyHome = lazy(() => import("./pages/agency-portal/AgencyHome"));
+const AgencyTaskOrderPage = lazy(() => import("./pages/agency-portal/AgencyTaskOrderPage"));
+const AgencyShell = lazy(() => import("./components/agency-portal/AgencyShell").then((m) => ({ default: m.AgencyShell })));
 const AcceptVendorInvitation = lazy(() => import("./pages/vendor-portal/AcceptVendorInvitation"));
 const VendorDashboard = lazy(() => import("./pages/vendor-portal/VendorDashboard"));
 const VendorPOsList = lazy(() => import("./pages/vendor-portal/VendorPOsList"));
@@ -705,6 +709,12 @@ const App = () => {
 
                     {/* Vendor Portal Routes */}
                     <Route path="/vendor/login" element={<VendorLogin />} />
+                    {/* Staffing agency portal: its own code sign-in and agency-scoped pages */}
+                    <Route path="/vendor/agency/login" element={<AgencyLogin />} />
+                    <Route path="/vendor/agency" element={<AgencyShell />}>
+                      <Route index element={<AgencyHome />} />
+                      <Route path="task-orders/:id" element={<AgencyTaskOrderPage />} />
+                    </Route>
                     <Route
                       path="/vendor/accept-invite/:token"
                       element={<AcceptVendorInvitation />}

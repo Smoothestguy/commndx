@@ -639,3 +639,11 @@
 - [x] 1 Sign-in page link preview: generic Fairfield Response Group card (same picture as apply links); verify + publish.
 - [x] 2 Onboarding progress saved on the server: draft table + device-checked save/get/clear, encrypted sensitive fields, signatures kept once a step is done, Saved timestamp, Start over, 30-day purge, watcher names the step; test with ZZ TEST records at 390px; publish.
 - [x] 3 Agency/customer personnel: project notices only while active or pending on that project's/site's roster, enforced in every sender (texts, emails, in-app); tests with made-up records; publish.
+
+# Staffing Agency Portal (plan approved Dec 11)
+- [x] Phase 1: agency accounts (email code, FF-admin invites), agency task orders with agency rates, versioned terms + e-signature, Vendor → Agency tab, site page list. Tested with ZZ TEST agencies only.
+- [ ] Phase 2: agency team and worker profiles (invite by link/text, profile behind phone code, link the existing 14 DOM people, requirement checklist)
+- [ ] Phase 3: proposals up to headcount, FF review queue with bell notice, approve → site roster, unassign requests
+- [ ] Phase 4: hours per day/week, weekly statements at the agency rate, invoice → FF approval → vendor bill
+- [ ] Owner answers still open: sign-in code (email only in use), terms wording source (typed per task order in use), plus plan questions 2 and 4–10
+- Not built in phase 1: agency uploading its own COI/W-9 (FF adds them under vendor Documents), a PDF copy of signed terms, switching off the old hours-only link

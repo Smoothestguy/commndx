@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCurrentVendor } from "@/integrations/supabase/hooks/useVendorPortal";
 import { Loader2 } from "lucide-react";
+import { useAgencyMe } from "@/hooks/useAgencyPortal";
 
 interface VendorProtectedRouteProps {
   children: ReactNode;
@@ -11,8 +12,10 @@ interface VendorProtectedRouteProps {
 export function VendorProtectedRoute({ children }: VendorProtectedRouteProps) {
   const { user, loading: authLoading } = useAuth();
   const { data: vendor, isLoading: vendorLoading } = useCurrentVendor();
+  // A staffing agency login has no vendor record of its own: it belongs in the agency portal.
+  const agency = useAgencyMe(user && !vendorLoading && !vendor ? user.id : null);
 
-  if (authLoading || vendorLoading) {
+  if (authLoading || vendorLoading || agency.isLoading) {
     return (
       <div className="flex h-screen items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -22,6 +25,10 @@ export function VendorProtectedRoute({ children }: VendorProtectedRouteProps) {
 
   if (!user) {
     return <Navigate to="/vendor/login" replace />;
+  }
+
+  if (!vendor && agency.data) {
+    return <Navigate to="/vendor/agency" replace />;
   }
 
   if (!vendor) {

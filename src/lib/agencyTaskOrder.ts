@@ -1,0 +1,81 @@
+// Agency task orders (what FF pays a staffing agency for a site) and what the agency portal may show.
+// The agency rate is its own number: it never comes from, and is never shown beside, the customer rate.
+export type Requirement = { key: string; label: string };
+export type Shift = { name: string; start: string; end: string };
+export type AgencyPosition = { label: string; headcount: number; agency_rate: number; ot_multiplier: number; rate_bracket_id?: string | null };
+export type AgencyTerms = {
+  number: string; title: string; agency: string;
+  site: { name: string | null; address: string | null; city: string | null; state: string | null };
+  start_date: string | null; end_date: string | null; shifts: Shift[];
+  positions: Omit<AgencyPosition, 'rate_bracket_id'>[];
+  per_diem_rate: number | null;
+  lodging: 'not_included' | 'provided_by_ff' | 'allowance'; lodging_rate: number | null; lodging_note: string | null;
+  mob_demob: 'not_paid' | 'paid'; mob_demob_amount: number | null; mob_demob_note: string | null;
+  payment_terms: string | null; timesheet_cadence: 'weekly' | 'biweekly'; terms_text: string | null;
+  company_requirements: Requirement[]; worker_requirements: Requirement[];
+};
+export type CompanyDoc = Requirement & { on_file: boolean };
+
+export const COMPANY_REQUIREMENTS: Requirement[] = [
+  { key: 'coi', label: 'Certificate of insurance (COI)' },
+  { key: 'w9', label: 'Agency W-9' },
+  { key: 'msa', label: 'Signed MSA or terms' },
+];
+export const WORKER_REQUIREMENTS: Requirement[] = [
+  { key: 'gov_id', label: 'Government ID' },
+  { key: 'certifications', label: 'Certifications' },
+  { key: 'background_attestation', label: 'Background-check attestation by the agency' },
+  { key: 'ppe', label: 'PPE' },
+];
+export const LODGING_LABEL = { not_included: 'Not included', provided_by_ff: 'Provided by Fairfield Response Group', allowance: 'Allowance per person per night' } as const;
+export const CADENCE_LABEL = { weekly: 'Weekly', biweekly: 'Every two weeks' } as const;
+
+export type TermsState = 'draft' | 'changed' | 'awaiting' | 'accepted' | 'closed';
+/** Where a task order stands. "changed" = edited after it was issued, so the agency still sees the older version. */
+export function termsState(o: { status: string; current_version: number; accepted_version: number | null; changed_since_issue?: boolean }): TermsState {
+  if (o.status === 'closed' || o.status === 'cancelled') return 'closed';
+  if (o.current_version === 0) return 'draft';
+  if (o.changed_since_issue) return 'changed';
+  return o.accepted_version === o.current_version ? 'accepted' : 'awaiting';
+}
+export const TERMS_LABEL: Record<TermsState, string> = {
+  draft: 'Draft, not sent', changed: 'Edited, issue a new version', awaiting: 'Waiting for the agency to accept', accepted: 'Terms accepted', closed: 'Closed',
+};
+/** Workers can be proposed only on accepted, unchanged terms with every required company document on file. */
+export const readyForProposals = (state: TermsState, docs: CompanyDoc[]) => state === 'accepted' && docs.every((d) => d.on_file);
+
+export const money = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? '' : `$${Number(n).toFixed(2)}`);
+/** "07:00" -> "7:00 AM". Anything else is returned as typed. */
+export function clock12(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm ?? '');
+  if (!m) return hhmm ?? '';
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+export const shiftLine = (s: Shift) => `${s.name}: ${clock12(s.start)} to ${clock12(s.end)}`;
+
+/** Why the positions cannot be saved, or null. */
+export function positionProblem(rows: AgencyPosition[]): string | null {
+  if (!rows.length) return 'Add at least one position.';
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const label = r.label.trim();
+    if (label.length < 2) return 'Every position needs a name.';
+    if (seen.has(label.toLowerCase())) return `"${label}" is listed twice.`;
+    seen.add(label.toLowerCase());
+    if (!Number.isInteger(r.headcount) || r.headcount < 1) return `${label}: headcount must be 1 or more.`;
+    if (!Number.isFinite(r.agency_rate) || r.agency_rate < 0) return `${label}: enter the rate paid to the agency.`;
+    if (!Number.isFinite(r.ot_multiplier) || r.ot_multiplier < 1 || r.ot_multiplier > 3) return `${label}: the OT multiplier must be between 1 and 3.`;
+  }
+  return null;
+}
+/** A stable key for a requirement FF typed in. */
+export const requirementKey = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'item';
+
+// Nothing the agency portal receives may carry one of these, at any depth.
+export const AGENCY_FORBIDDEN_KEYS = ['bill_rate', 'pay_rate', 'default_pay_rate', 'hourly_rate', 'rate_bracket_id', 'margin', 'customer_ref', 'ssn', 'itin', 'tax_id', 'bank_account_number', 'bank_routing_number', 'date_of_birth'];
+export function forbiddenKeysIn(value: unknown, found: string[] = []): string[] {
+  if (Array.isArray(value)) value.forEach((v) => forbiddenKeysIn(v, found));
+  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) { if (AGENCY_FORBIDDEN_KEYS.includes(k.toLowerCase())) found.push(k); forbiddenKeysIn(v, found); }
+  return found;
+}

@@ -25,6 +25,7 @@ import { useLocationStaffingSummary } from '@/integrations/supabase/hooks/useLoc
 import { useUserRole } from '@/hooks/useUserRole';
 import { useNavigationValue } from '@/hooks/useNavigationValue';
 import { LocationTaskOrders } from '@/components/project-hub/LocationTaskOrders';
+import { LocationAgencyTaskOrders } from '@/components/project-hub/LocationAgencyTaskOrders';
 import { LocationStaffing } from '@/components/project-hub/LocationStaffing';
 import { CheckinPanel } from '@/components/project-hub/CheckinPanel';
 import { ArrivalPanel } from '@/components/project-hub/ArrivalPanel';
@@ -126,6 +127,7 @@ export default function LocationDetail() {
       {tab==='roster' && <><CheckinPanel locationId={location.id}/><ArrivalPanel locationId={location.id} timezone={location.timezone}/><TravelPanel locationId={location.id} timezone={location.timezone}/>{crew}</>}
       {tab==='positions' && <div className="space-y-6">
         <LocationTaskOrders inline projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>
+        <LocationAgencyTaskOrders locationId={location.id}/>
         <section aria-label="Authorization and demobilization" className="space-y-2"><h2 className="font-semibold">Authorization &amp; demobe</h2><LocationAuthorizationPanel projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>{location.demobe_date&&<p className="text-sm">Demobe {formatLocalDate(location.demobe_date)}</p>}</section>
         {mobile&&canWrite&&location.status!=='closed'&&<Button variant="outline" onClick={()=>setCloseOpen(true)}><Lock className="h-4 w-4 mr-1"/>Close out location</Button>}
       </div>}

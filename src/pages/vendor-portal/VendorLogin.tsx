@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -228,6 +228,10 @@ export default function VendorLogin() {
           <p className="text-sm text-center text-muted-foreground mt-6">
             Don't have an account? Contact your administrator to receive an
             invitation.
+          </p>
+
+          <p className="text-sm text-center mt-3">
+            <Link to="/vendor/agency/login" className="text-primary underline underline-offset-4">Staffing agency? Sign in with an email code</Link>
           </p>
 
           {/* Portal Switcher */}

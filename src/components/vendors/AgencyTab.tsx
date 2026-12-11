@@ -1,0 +1,112 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Copy, Plus, ShieldCheck, UserPlus } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { useUserRole } from '@/hooks/useUserRole';
+import { useAgencyTaskOrdersStaff, useAgencyUsers, useInviteAgencyUser, useRevokeAgencyUser, useSetStaffingAgency, type AgencyUserRow } from '@/hooks/useAgencyPortal';
+import { AgencyTaskOrderEditor } from './AgencyTaskOrderEditor';
+import { AgencyTaskOrderRow } from './AgencyTaskOrderRow';
+
+const ROLE = { agency_admin: 'Agency admin', agency_coordinator: 'Coordinator' } as const;
+const STATUS = { invited: 'Invited, not signed in yet', active: 'Active', revoked: 'Access removed' } as const;
+const loginUrl = () => `${window.location.origin}/vendor/agency/login`;
+
+/** Vendor → Agency: staffing-agency switch, who may sign in to the agency portal, and the agency's task orders. */
+export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string; vendorName: string; isAgency: boolean }) {
+  const { isAdmin, isManager } = useUserRole();
+  const canManage = isAdmin || isManager;
+  const setAgency = useSetStaffingAgency(vendorId);
+  const users = useAgencyUsers(isAgency && canManage ? vendorId : undefined);
+  const orders = useAgencyTaskOrdersStaff({ vendorId }, isAgency && canManage);
+  const invite = useInviteAgencyUser(vendorId), revoke = useRevokeAgencyUser(vendorId);
+  const [form, setForm] = useState({ full_name: '', email: '', role: 'agency_admin' });
+  const [removing, setRemoving] = useState<AgencyUserRow | null>(null);
+  const [editing, setEditing] = useState<string | 'new' | null>(null);
+
+  if (!canManage) return <p className="text-sm text-muted-foreground">Agency portal settings are available to admins and managers.</p>;
+  const copyLink = async () => { try { await navigator.clipboard.writeText(loginUrl()); toast.success('Sign-in link copied'); } catch { toast.error('Could not copy. The link is ' + loginUrl()); } };
+  const send = () => invite.mutate({ ...form, email: form.email.trim(), full_name: form.full_name.trim() }, {
+    onSuccess: () => { setForm({ full_name: '', email: '', role: form.role }); toast.success('Access added. Send them the sign-in link.'); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0">
+            <Label htmlFor="is-agency" className="text-base font-medium">Staffing agency</Label>
+            <p className="text-sm text-muted-foreground">People linked to a staffing agency count as agency personnel, and the agency can be given portal access and task orders.</p>
+          </div>
+          <Switch id="is-agency" checked={isAgency} disabled={setAgency.isPending} onCheckedChange={(on) => setAgency.mutate(on, { onError: (e) => toast.error((e as Error).message) })} />
+        </CardContent>
+      </Card>
+
+      {isAgency && <>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg"><ShieldCheck className="h-5 w-5" aria-hidden />Portal users</CardTitle>
+            <CardDescription>People at {vendorName} who may sign in. They sign in with a code sent to their email; there is no password.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {users.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : users.isError ? <p role="alert" className="text-sm text-destructive">Could not load portal users.</p>
+              : !users.data?.length ? <p className="text-sm text-muted-foreground">Nobody has portal access yet.</p>
+              : <ul className="divide-y rounded-md border" data-testid="agency-users">
+                {users.data.map((u) => (
+                  <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                    <div className="min-w-0">
+                      <div className="font-medium break-words">{u.full_name} <Badge variant="outline" className="ml-1">{ROLE[u.role]}</Badge></div>
+                      <p className="text-sm text-muted-foreground break-all">{u.email}</p>
+                      <p className="text-xs text-muted-foreground">{STATUS[u.status]}{u.last_sign_in_at ? ` · last sign-in ${new Date(u.last_sign_in_at).toLocaleDateString()}` : ''}</p>
+                    </div>
+                    {isAdmin && u.status !== 'revoked' && <Button variant="outline" size="sm" className="min-h-10" onClick={() => setRemoving(u)}>Remove access</Button>}
+                  </li>
+                ))}
+              </ul>}
+            {isAdmin ? (
+              <form className="grid gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_12rem_auto] lg:items-end" onSubmit={(e) => { e.preventDefault(); send(); }}>
+                <div className="space-y-1"><Label htmlFor="agency-user-name">Name</Label><Input id="agency-user-name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} required minLength={2} maxLength={120} /></div>
+                <div className="space-y-1"><Label htmlFor="agency-user-email">Email</Label><Input id="agency-user-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></div>
+                <div className="space-y-1"><Label htmlFor="agency-user-role">Role</Label>
+                  <Select value={form.role} onValueChange={(role) => setForm({ ...form, role })}><SelectTrigger id="agency-user-role"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="agency_admin">Agency admin</SelectItem><SelectItem value="agency_coordinator">Coordinator</SelectItem></SelectContent></Select></div>
+                <Button type="submit" className="min-h-10" disabled={invite.isPending}><UserPlus className="mr-2 h-4 w-4" aria-hidden />Add access</Button>
+                <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">Agency admins accept terms and manage the agency's side. Coordinators will manage the team and proposals. No invitation email is sent: give them the sign-in link.</p>
+              </form>
+            ) : <p className="text-sm text-muted-foreground">Only admins can add or remove portal users.</p>}
+            <Button type="button" variant="outline" className="min-h-10" onClick={copyLink}><Copy className="mr-2 h-4 w-4" aria-hidden />Copy sign-in link</Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+            <div><CardTitle className="text-lg">Agency task orders</CardTitle><CardDescription>What FF pays {vendorName} per site, with the terms the agency must accept before proposing anyone.</CardDescription></div>
+            <Button className="min-h-10" onClick={() => setEditing('new')}><Plus className="mr-2 h-4 w-4" aria-hidden />New task order</Button>
+          </CardHeader>
+          <CardContent>
+            {orders.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : orders.isError ? <p role="alert" className="text-sm text-destructive">Could not load task orders.</p>
+              : !orders.data?.length ? <p className="text-sm text-muted-foreground">No agency task orders yet.</p>
+              : <ul className="divide-y rounded-md border" data-testid="agency-task-orders">{orders.data.map((o) => <AgencyTaskOrderRow key={o.id} order={o} showSite onOpen={() => setEditing(o.id)} />)}</ul>}
+          </CardContent>
+        </Card>
+      </>}
+
+      {editing && <AgencyTaskOrderEditor key={editing} vendorId={vendorId} vendorName={vendorName} orderId={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Remove portal access?</AlertDialogTitle>
+            <AlertDialogDescription>{removing?.full_name} ({removing?.email}) will no longer be able to open the agency portal. Signed terms and history stay.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => removing && revoke.mutate(removing.id, { onSuccess: () => toast.success('Access removed'), onError: (e) => toast.error((e as Error).message) })}>Remove access</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

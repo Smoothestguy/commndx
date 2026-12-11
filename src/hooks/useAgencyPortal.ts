@@ -1,0 +1,126 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import type { AgencyPosition, AgencyTerms, CompanyDoc, Requirement, Shift } from '@/lib/agencyTaskOrder';
+
+// ---- FF office side (admins and managers) ---------------------------------------------------------------------
+export type AgencyUserRow = { id: string; full_name: string; email: string; role: 'agency_admin' | 'agency_coordinator'; status: 'invited' | 'active' | 'revoked'; invited_at: string; last_sign_in_at: string | null };
+export function useAgencyUsers(vendorId?: string) {
+  return useQuery({ queryKey: ['agency-users', vendorId], enabled: !!vendorId, queryFn: async () => {
+    const { data, error } = await supabase.from('agency_portal_users').select('id, full_name, email, role, status, invited_at, last_sign_in_at').eq('vendor_id', vendorId!).order('invited_at');
+    if (error) throw error; return (data ?? []) as AgencyUserRow[];
+  } });
+}
+async function access<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('agency-portal-access', { body });
+  if (error) {
+    // The function answers refusals with a sentence the screen can show.
+    const ctx = (error as { context?: Response }).context;
+    const said = ctx ? await ctx.json().catch(() => null) : null;
+    throw new Error(said?.error || 'Something went wrong. Try again.');
+  }
+  return data as T;
+}
+export function useInviteAgencyUser(vendorId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { email: string; full_name: string; role: string }) => access<{ ok: true }>({ action: 'invite', vendor_id: vendorId, ...v }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-users', vendorId] }) });
+}
+export function useRevokeAgencyUser(vendorId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => access<{ ok: true }>({ action: 'revoke', id }), onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-users', vendorId] }) });
+}
+export function useSetStaffingAgency(vendorId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (on: boolean) => { const { error } = await supabase.from('vendors').update({ is_staffing_agency: on }).eq('id', vendorId); if (error) throw error; },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['vendors'] }); qc.invalidateQueries({ queryKey: ['vendor'] }); } });
+}
+
+export type StaffTaskOrder = {
+  id: string; number: string; title: string; status: string; vendor_id: string; vendor_name: string; location_id: string; location_name: string; project_name: string | null;
+  start_date: string | null; end_date: string | null; current_version: number; issued_at: string | null; accepted_version: number | null; accepted_at: string | null;
+  changed_since_issue: boolean; positions: number; headcount: number; accepted_by: { name: string; title: string; at: string; version: number } | null; company_documents: CompanyDoc[];
+};
+export function useAgencyTaskOrdersStaff(by: { vendorId?: string; locationId?: string }, enabled = true) {
+  return useQuery({ queryKey: ['agency-task-orders', by.vendorId ?? null, by.locationId ?? null], enabled: enabled && !!(by.vendorId || by.locationId), queryFn: async () => {
+    const { data, error } = await supabase.rpc('agency_task_orders_staff', { p_vendor: by.vendorId ?? null, p_location: by.locationId ?? null } as never);
+    if (error) throw error; return ((data as unknown) ?? []) as StaffTaskOrder[];
+  } });
+}
+export type TaskOrderDraft = {
+  id?: string; vendor_id: string; location_id: string; title: string; start_date: string; end_date: string; shifts: Shift[];
+  per_diem_rate: string; lodging: string; lodging_rate: string; lodging_note: string; mob_demob: string; mob_demob_amount: string; mob_demob_note: string;
+  payment_terms: string; timesheet_cadence: string; terms_text: string;
+  positions: AgencyPosition[]; company: Requirement[]; worker: Requirement[];
+};
+export type TaskOrderVersion = { id: string; version: number; sha256: string; issued_at: string; snapshot: AgencyTerms; acceptance: { signer_name: string; signer_title: string; accepted_at: string; signature_png: string } | null };
+export function useAgencyTaskOrder(id?: string) {
+  return useQuery({ queryKey: ['agency-task-order', id], enabled: !!id, queryFn: async () => {
+    const [order, positions, reqs, versions, accepts] = await Promise.all([
+      supabase.from('agency_task_orders').select('*').eq('id', id!).single(),
+      supabase.from('agency_task_order_positions').select('label, headcount, agency_rate, ot_multiplier, rate_bracket_id, sort').eq('task_order_id', id!).order('sort'),
+      supabase.from('agency_requirements').select('scope, key, label, sort').eq('task_order_id', id!).order('sort'),
+      supabase.from('agency_task_order_versions').select('id, version, sha256, issued_at, snapshot').eq('task_order_id', id!).order('version', { ascending: false }),
+      supabase.from('agency_terms_acceptances').select('version_id, signer_name, signer_title, accepted_at, signature_png').eq('task_order_id', id!),
+    ]);
+    const failed = order.error ?? positions.error ?? reqs.error ?? versions.error ?? accepts.error;
+    if (failed) throw failed;
+    return {
+      order: order.data, positions: (positions.data ?? []).map((p) => ({ ...p, agency_rate: Number(p.agency_rate), ot_multiplier: Number(p.ot_multiplier) })) as AgencyPosition[],
+      company: (reqs.data ?? []).filter((r) => r.scope === 'company').map(({ key, label }) => ({ key, label })) as Requirement[],
+      worker: (reqs.data ?? []).filter((r) => r.scope === 'worker').map(({ key, label }) => ({ key, label })) as Requirement[],
+      versions: (versions.data ?? []).map((v) => ({ ...v, snapshot: v.snapshot as unknown as AgencyTerms, acceptance: (accepts.data ?? []).find((a) => a.version_id === v.id) ?? null })) as TaskOrderVersion[],
+    };
+  } });
+}
+const refreshOrders = (qc: ReturnType<typeof useQueryClient>) => { qc.invalidateQueries({ queryKey: ['agency-task-orders'] }); qc.invalidateQueries({ queryKey: ['agency-task-order'] }); };
+export function useSaveAgencyTaskOrder() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (d: TaskOrderDraft) => {
+    const { positions, company, worker, id, ...order } = d;
+    const { data, error } = await supabase.rpc('agency_task_order_save', { p_id: id ?? null, p_order: order, p_positions: positions,
+      p_requirements: [...company.map((r) => ({ ...r, scope: 'company' })), ...worker.map((r) => ({ ...r, scope: 'worker' }))] } as never);
+    if (error) throw error; return data as unknown as string;
+  }, onSuccess: () => refreshOrders(qc) });
+}
+export function useIssueAgencyTaskOrder() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (id: string) => { const { data, error } = await supabase.rpc('agency_task_order_issue', { p_id: id }); if (error) throw error; return data as unknown as { version: number }; },
+    onSuccess: () => refreshOrders(qc) });
+}
+export function useSetAgencyTaskOrderStatus() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (v: { id: string; status: 'closed' | 'cancelled' | 'draft' }) => { const { error } = await supabase.from('agency_task_orders').update({ status: v.status }).eq('id', v.id); if (error) throw error; },
+    onSuccess: () => refreshOrders(qc) });
+}
+
+// ---- Agency side: only the agency-scoped lookups, never a table ------------------------------------------------
+export type AgencyMe = { agency_name: string; logo_url: string | null; role: 'agency_admin' | 'agency_coordinator'; full_name: string; email: string };
+export function useAgencyMe(userId?: string | null) {
+  return useQuery({ queryKey: ['agency-me', userId], enabled: !!userId, staleTime: 60_000, queryFn: async () => {
+    const { data, error } = await supabase.rpc('agency_portal_me'); if (error) throw error; return (data as unknown as AgencyMe | null) ?? null;
+  } });
+}
+export type PortalTaskOrder = { id: string; status: string; version: number; issued_at: string; sha256: string; terms: AgencyTerms; needs_acceptance: boolean;
+  accepted: { version: number; name: string; title: string; at: string } | null; company_documents: CompanyDoc[] };
+export function useAgencyPortalTaskOrders(enabled = true) {
+  return useQuery({ queryKey: ['agency-portal-task-orders'], enabled, queryFn: async () => {
+    const { data, error } = await supabase.rpc('agency_portal_task_orders'); if (error) throw error; return ((data as unknown) ?? []) as PortalTaskOrder[];
+  } });
+}
+export type PortalUser = { full_name: string; email: string; role: string; status: string; last_sign_in_at: string | null };
+export function useAgencyPortalUsers(enabled: boolean) {
+  return useQuery({ queryKey: ['agency-portal-users'], enabled, queryFn: async () => {
+    const { data, error } = await supabase.rpc('agency_portal_users_list'); if (error) throw error; return ((data as unknown) ?? []) as PortalUser[];
+  } });
+}
+export function useAcceptAgencyTerms() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (v: { id: string; version: number; sha256: string; name: string; title: string; signature: string }) => {
+    const { error } = await supabase.rpc('agency_accept_terms', { p_task_order: v.id, p_version: v.version, p_sha256: v.sha256, p_name: v.name, p_title: v.title, p_signature: v.signature });
+    if (error) throw error;
+  }, onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-portal-task-orders'] }) });
+}
+export type CodeStart = { sent: boolean; verification_id?: string; reason?: string; minutes?: number };
+export type CodeCheck = { verified: boolean; reason?: string; minutes?: number; left?: number; access_token?: string; refresh_token?: string };
+export const startAgencySignIn = (email: string) => access<CodeStart>({ action: 'start', email });
+export const checkAgencyCode = (verification_id: string, code: string) => access<CodeCheck>({ action: 'verify', verification_id, code });

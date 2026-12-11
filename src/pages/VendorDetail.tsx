@@ -2,6 +2,7 @@ import { useState } from "react";
 import { VendorHiringLink } from '@/components/vendors/VendorHiringLink';
 import { VendorLogoUpload } from '@/components/vendors/VendorLogoUpload';
 import { AgencyPortalLinks } from '@/components/vendors/AgencyPortalLinks';
+import { AgencyTab } from '@/components/vendors/AgencyTab';
 import { useParams, useNavigate } from "react-router-dom";
 import { SendVendorOnboardingDialog } from "@/components/vendors/SendVendorOnboardingDialog";
 import { DirectDepositView } from "@/components/personnel/DirectDepositView";
@@ -463,8 +464,8 @@ export default function VendorDetail() {
           </CardContent>
         </Card>
 
-        <Tabs defaultValue="all" className="w-full">
-          <TabsList className="grid w-full grid-cols-6">
+        <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "agency" ? "agency" : "all"} className="w-full">
+          <div className="overflow-x-auto"><TabsList className="grid w-full min-w-[44rem] grid-cols-7">
             <TabsTrigger value="all">
               <LayoutDashboard className="mr-2 h-4 w-4" />
               All
@@ -489,7 +490,11 @@ export default function VendorDetail() {
               <FileText className="mr-2 h-4 w-4" />
               Documents
             </TabsTrigger>
-          </TabsList>
+            <TabsTrigger value="agency">
+              <Users className="mr-2 h-4 w-4" />
+              Agency
+            </TabsTrigger>
+          </TabsList></div>
           
           {/* All Overview Tab */}
           <TabsContent value="all" className="mt-6 space-y-6">
@@ -638,6 +643,9 @@ export default function VendorDetail() {
 
             {/* Documents Section */}
             <VendorDocumentsList vendorId={vendor.id} />
+          </TabsContent>
+          <TabsContent value="agency" className="mt-6">
+            <AgencyTab vendorId={vendor.id} vendorName={vendor.name} isAgency={!!(vendor as { is_staffing_agency?: boolean }).is_staffing_agency} />
           </TabsContent>
           <TabsContent value="personnel" className="mt-6">
             <VendorPersonnelSection vendorId={vendor.id} vendorName={vendor.name} />

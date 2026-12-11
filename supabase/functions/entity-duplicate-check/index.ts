@@ -40,6 +40,12 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Office staff only: the results include tax IDs and the last digits of SSNs.
+    const { data: staffRoles } = await supabase.from("user_roles").select("role").eq("user_id", userData.user.id).in("role", ["admin", "manager", "accounting", "user"]);
+    if (!staffRoles?.length) {
+      return new Response(JSON.stringify({ error: "Office staff only" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     const request: DuplicateCheckRequest = await req.json();
     const { entityType, entityId } = request;
 
