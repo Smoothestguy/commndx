@@ -2,7 +2,6 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { decodeImage, encodeImage } from './codec.ts';
 import { service, authorize, json } from '../_shared/signinJobs.ts';
-import { authenticateCronRequest } from '../_shared/cron-auth.ts';
 import { imageEligible, imageDimensions, JPEG_QUALITY, THUMBNAIL_SIZE } from '../_shared/imagePolicy.ts';
 
 const schema = z.object({ limit: z.number().int().min(1).max(25).default(10), dry_run: z.boolean().default(false) }).strict();
@@ -14,7 +13,8 @@ Deno.serve(async req => {
   try {
     const db = service();
     const auth = await authorize(req, db);
-    if (!auth && !authenticateCronRequest(req)) return json({ error: 'Unauthorized' }, 403);
+    // `authorize` already accepts the schedule's credential, the service key and signed-in managers; anyone else is refused.
+    if (!auth) return json({ error: 'Unauthorized' }, 403);
     const input = schema.safeParse(await req.json());
     if (!input.success) return json({ error: input.error.flatten() }, 400);
     const candidates = await db.rpc('image_compression_candidates', { p_limit: input.data.limit });
