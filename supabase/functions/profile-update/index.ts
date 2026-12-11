@@ -4,6 +4,7 @@
 //   - their assignment confirmation link (assignment_confirmations token),
 //   - their signed-in worker portal session.
 // Staff actions (request_preview / request_send) text that personal link on an explicit click only.
+import { agencyBrandFor } from '../_shared/agencyBrand.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
@@ -157,7 +158,7 @@ Deno.serve(async (req) => {
       if (!(await deviceOk(db, contacts, v.devices))) {
         if (v.action !== 'get') return json({ error: 'verification_required' }, 401);
         if (who.requestId) await db.from('profile_update_requests').update({ opened_at: new Date().toISOString() }).eq('id', who.requestId).is('opened_at', null);
-        return json({ ok: true, ...lockedInfo(contacts), gaps: [] });
+        return json({ ok: true, ...lockedInfo(contacts), gaps: [], brand: who.type === 'personnel' ? await agencyBrandFor(db, who.id) : null });
       }
     }
 
@@ -166,7 +167,7 @@ Deno.serve(async (req) => {
       const first = who.type === 'personnel'
         ? (await db.from('personnel').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name
         : (await db.from('applicants').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name;
-      return json({ ok: true, first_name: first ?? '', gaps: await gapsOf(db, who), extras: await extrasOf(db, who) });
+      return json({ ok: true, first_name: first ?? '', gaps: await gapsOf(db, who), extras: await extrasOf(db, who), brand: who.type === 'personnel' ? await agencyBrandFor(db, who.id) : null });
     }
 
     if (v.action === 'extras_save' || v.action === 'id_upload') {

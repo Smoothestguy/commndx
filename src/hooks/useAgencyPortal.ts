@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import type { AccountStatus, AgencyRole } from '@/lib/agencyAccounts';
 import type { ReviewedWeek, TrackerInvoice, TrackerWeek } from '@/lib/agencyInvoices';
 import type { AgencyPosition, AgencyTerms, CompanyDoc, InvoiceStatus, ProposalStatus, Requirement, RosterState, Shift, WeekStatement, WorkerReq } from '@/lib/agencyTaskOrder';
 
 // ---- FF office side (admins and managers) ---------------------------------------------------------------------
-export type AgencyUserRow = { id: string; full_name: string; email: string; role: 'agency_admin' | 'agency_coordinator'; status: 'invited' | 'active' | 'revoked'; invited_at: string; last_sign_in_at: string | null };
+export type AgencyUserRow = { id: string; full_name: string; email: string; role: AgencyRole; status: AccountStatus; invited_at: string; last_sign_in_at: string | null };
 export function useAgencyUsers(vendorId?: string) {
   return useQuery({ queryKey: ['agency-users', vendorId], enabled: !!vendorId, queryFn: async () => {
     const { data, error } = await supabase.from('agency_portal_users').select('id, full_name, email, role, status, invited_at, last_sign_in_at').eq('vendor_id', vendorId!).order('invited_at');
@@ -50,7 +51,7 @@ export function useAgencyTaskOrdersStaff(by: { vendorId?: string; locationId?: s
 export type TaskOrderDraft = {
   id?: string; vendor_id: string; location_id: string; title: string; start_date: string; end_date: string; shifts: Shift[];
   per_diem_rate: string; lodging: string; lodging_rate: string; lodging_note: string; mob_demob: string; mob_demob_amount: string; mob_demob_note: string;
-  payment_terms: string; timesheet_cadence: string; terms_text: string; ot_basis: string; ot_after_hours: string;
+  payment_terms: string; net_days: string; timesheet_cadence: string; terms_text: string; ot_basis: string; ot_after_hours: string;
   positions: AgencyPosition[]; company: Requirement[]; worker: Requirement[];
 };
 export type TaskOrderVersion = { id: string; version: number; sha256: string; issued_at: string; snapshot: AgencyTerms; acceptance: { signer_name: string; signer_title: string; accepted_at: string; signature_png: string } | null };
@@ -95,7 +96,7 @@ export function useSetAgencyTaskOrderStatus() {
 }
 
 // ---- Agency side: only the agency-scoped lookups, never a table ------------------------------------------------
-export type AgencyMe = { agency_name: string; logo_url: string | null; role: 'agency_admin' | 'agency_coordinator'; full_name: string; email: string };
+export type AgencyMe = { agency_name: string; logo_url: string | null; role: AgencyRole; full_name: string; email: string };
 export function useAgencyMe(userId?: string | null) {
   return useQuery({ queryKey: ['agency-me', userId], enabled: !!userId, staleTime: 60_000, queryFn: async () => {
     const { data, error } = await supabase.rpc('agency_portal_me'); if (error) throw error; return (data as unknown as AgencyMe | null) ?? null;
@@ -130,7 +131,7 @@ export const resendAgencyPhoneCode = (email: string) => access<CodeCheck>({ acti
 
 // ---- Agency team ---------------------------------------------------------------------------------------------
 export type TeamExtras = { emergency: { name: string; relationship: string | null; phone: string } | null; languages: string[]; certifications: { id: string; name: string; expiry_date: string | null }[]; id_on_file: boolean };
-export type TeamPerson = { id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
+export type TeamPerson = { sites?: { name: string; state: 'active' | 'pending' }[]; id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
   link: { created_at: string; opened_at: string | null; completed_at: string | null; expires_at: string } | null };
 export function useAgencyTeam() {
   return useQuery({ queryKey: ['agency-team'], queryFn: async () => {
@@ -205,7 +206,7 @@ export function useAgencyProposalDecision() {
 }
 
 // ---- Hours, weekly statements and invoices ---------------------------------------------------------------------
-export type PortalInvoice = { id: string; number?: string | null; week_start?: string; status: InvoiceStatus; total: number; agency_number: string | null; submitted_at: string; decided_at: string | null; shared_note: string | null; paid: boolean | null };
+export type PortalInvoice = { id: string; number?: string | null; due_date?: string | null; week_start?: string; status: InvoiceStatus; total: number; agency_number: string | null; submitted_at: string; decided_at: string | null; shared_note: string | null; paid: boolean | null };
 export type PortalWeek = ReviewedWeek & { week_over: boolean; can_invoice: boolean; invoice: PortalInvoice | null;
   people: { personnel_id: string; name: string; position: string; roster: RosterState; checkin: string | null; arrived_today: boolean; hours_today: number }[] };
 export function useAgencyHoursPortal(taskOrderId: string, weekStart: string) {
@@ -270,4 +271,53 @@ export async function sendAgencyApprovalEmail(invoiceId: string): Promise<{ sent
   const { data, error } = await supabase.functions.invoke('agency-invoice-email', { body: { invoice_id: invoiceId } });
   if (error) { const ctx = (error as { context?: Response }).context; const said = ctx ? await ctx.json().catch(() => null) : null; throw new Error(said?.error || 'The email could not be sent'); }
   return data;
+}
+
+// ---- Sub-accounts: the agency admin asks, an FF admin approves; suspend / reactivate / cancel ----------------------
+export type AccountRequest = { id: string; full_name: string; email: string; role: AgencyRole; status: 'pending' | 'approved' | 'denied' | 'cancelled'; requested_at: string; decided_at: string | null; decision_note: string | null };
+export type AgencyAccounts = { accounts: AgencyUserRow[]; requests: AccountRequest[] };
+export function useAgencyAccounts(enabled: boolean) {
+  return useQuery({ queryKey: ['agency-accounts'], enabled, queryFn: () => access<AgencyAccounts>({ action: 'accounts' }) });
+}
+export function useAgencyAccountRequest() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { kind: 'ask'; full_name: string; email: string; role: AgencyRole } | { kind: 'cancel'; id: string }) =>
+    v.kind === 'ask' ? access<{ ok: true }>({ action: 'request_account', full_name: v.full_name, email: v.email, role: v.role }) : access<{ ok: true }>({ action: 'request_cancel', id: v.id }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-accounts'] }) });
+}
+/** Suspend, reactivate or cancel a login. `vendorId` is given on the FF side so its lists refresh. */
+export function useSetAgencyAccount(vendorId?: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { id: string; to: 'suspended' | 'active' | 'revoked' }) => access<{ ok: true }>({ action: 'account_set', ...v }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-accounts'] }); if (vendorId) qc.invalidateQueries({ queryKey: ['agency-users', vendorId] }); } });
+}
+export function useAgencyAccountRequestsStaff(vendorId?: string) {
+  return useQuery({ queryKey: ['agency-account-requests', vendorId], enabled: !!vendorId, queryFn: async () => {
+    const { data, error } = await supabase.from('agency_account_requests').select('id, full_name, email, role, status, requested_at, decided_at, decision_note').eq('vendor_id', vendorId!).eq('status', 'pending').order('requested_at');
+    if (error) throw error; return (data ?? []) as AccountRequest[];
+  } });
+}
+export function useDecideAgencyAccountRequest(vendorId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { id: string; approve: boolean; note?: string }) => access<{ ok: true; status: string; invited?: boolean; test?: boolean }>({ action: 'request_decide', ...v }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-account-requests', vendorId] }); qc.invalidateQueries({ queryKey: ['agency-users', vendorId] }); } });
+}
+
+// ---- Agency settings: name shown, contact and logo (private file, short-lived link) --------------------------------
+export type AgencySettings = { vendor_name: string; display_name: string; contact_name: string; contact_phone: string; logo_url: string | null; updated_at: string | null };
+async function settings(body: Record<string, unknown>): Promise<AgencySettings> {
+  const { data, error } = await supabase.functions.invoke('agency-settings', { body });
+  if (error) { const ctx = (error as { context?: Response }).context; const said = ctx ? await ctx.json().catch(() => null) : null; throw new Error(said?.error || 'Something went wrong. Try again.'); }
+  return data as AgencySettings;
+}
+/** For the portal (no vendor id: the caller's own agency) or the FF side (a vendor id). The logo link lasts an hour, so it is refetched before that. */
+export function useAgencySettings(vendorId?: string, enabled = true) {
+  return useQuery({ queryKey: ['agency-settings', vendorId ?? 'mine'], enabled, staleTime: 30 * 60_000, refetchInterval: 45 * 60_000, queryFn: () => settings({ action: 'get', ...(vendorId ? { vendor_id: vendorId } : {}) }) });
+}
+export function useSaveAgencySettings() {
+  const qc = useQueryClient();
+  const done = (d: AgencySettings) => { qc.setQueryData(['agency-settings', 'mine'], d); qc.invalidateQueries({ queryKey: ['agency-me'] }); };
+  return useMutation({ mutationFn: (v: { kind: 'info'; display_name: string; contact_name: string; contact_phone: string } | { kind: 'logo'; data: string } | { kind: 'logo_remove' }) =>
+    v.kind === 'info' ? settings({ action: 'save', display_name: v.display_name, contact_name: v.contact_name, contact_phone: v.contact_phone }) : v.kind === 'logo' ? settings({ action: 'logo', data: v.data }) : settings({ action: 'logo_remove' }),
+    onSuccess: done });
 }

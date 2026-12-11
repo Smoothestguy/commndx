@@ -18,7 +18,7 @@ import { OT_BASIS_LABEL, CADENCE_LABEL, COMPANY_REQUIREMENTS, LODGING_LABEL, WOR
 const blank = (vendorId: string): TaskOrderDraft => ({
   vendor_id: vendorId, location_id: '', title: '', start_date: '', end_date: '', shifts: [{ name: 'Day', start: '07:00', end: '19:00' }],
   per_diem_rate: '', lodging: 'not_included', lodging_rate: '', lodging_note: '', mob_demob: 'not_paid', mob_demob_amount: '', mob_demob_note: '',
-  payment_terms: '', timesheet_cadence: 'weekly', terms_text: '', ot_basis: 'weekly', ot_after_hours: '40',
+  payment_terms: '', net_days: '30', timesheet_cadence: 'weekly', terms_text: '', ot_basis: 'weekly', ot_after_hours: '40',
   positions: [{ label: '', headcount: 1, agency_rate: 0, ot_multiplier: 1.5, rate_bracket_id: null }],
   company: COMPANY_REQUIREMENTS.map((r) => ({ ...r })), worker: WORKER_REQUIREMENTS.slice(0, 1).map((r) => ({ ...r })),
 });
@@ -72,7 +72,7 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
     const o = loaded.data.order;
     setD({ id: o.id, vendor_id: o.vendor_id, location_id: o.location_id, title: o.title, start_date: str(o.start_date), end_date: str(o.end_date),
       shifts: Array.isArray(o.shifts) ? (o.shifts as never) : [], per_diem_rate: str(o.per_diem_rate), lodging: o.lodging, lodging_rate: str(o.lodging_rate), lodging_note: str(o.lodging_note),
-      mob_demob: o.mob_demob, mob_demob_amount: str(o.mob_demob_amount), mob_demob_note: str(o.mob_demob_note), payment_terms: str(o.payment_terms), timesheet_cadence: o.timesheet_cadence, terms_text: str(o.terms_text), ot_basis: o.ot_basis, ot_after_hours: str(o.ot_after_hours),
+      mob_demob: o.mob_demob, mob_demob_amount: str(o.mob_demob_amount), mob_demob_note: str(o.mob_demob_note), payment_terms: str(o.payment_terms), net_days: String((o as { net_days?: number | null }).net_days ?? 30), timesheet_cadence: o.timesheet_cadence, terms_text: str(o.terms_text), ot_basis: o.ot_basis, ot_after_hours: str(o.ot_after_hours),
       positions: loaded.data.positions, company: loaded.data.company, worker: loaded.data.worker });
   }, [loaded.data, dirty]);
 
@@ -195,7 +195,9 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
             </section>
 
             <section className="grid gap-3 sm:grid-cols-2" aria-label="Terms">
-              <div className="space-y-1"><Label htmlFor="ato-pay">Payment terms</Label><Input id="ato-pay" value={d.payment_terms} maxLength={200} placeholder="e.g. Net 30 from approved invoice" onChange={(e) => set({ payment_terms: e.target.value })} /></div>
+              <div className="space-y-1"><Label htmlFor="ato-pay">Payment terms: net days from the invoice date</Label>
+                <Input id="ato-pay" type="number" inputMode="numeric" min={0} max={180} step={1} value={d.net_days} onChange={(e) => set({ net_days: e.target.value })} />
+                <p className="text-xs text-muted-foreground">Net {d.net_days || 30}: each invoice is due {d.net_days || 30} days after its invoice date.</p></div>
               <div className="space-y-1"><Label htmlFor="ato-cad">Timesheet approval</Label>
                 <Select value={d.timesheet_cadence} onValueChange={(timesheet_cadence) => set({ timesheet_cadence })}><SelectTrigger id="ato-cad"><SelectValue /></SelectTrigger>
                   <SelectContent>{Object.entries(CADENCE_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select></div>

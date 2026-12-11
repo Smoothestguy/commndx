@@ -49,7 +49,7 @@ export default function AgencyTeam() {
       <h1 className="text-2xl font-semibold">Team</h1>
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><UserPlus className="h-5 w-5" aria-hidden />Add a worker</CardTitle>
-          <CardDescription>Add each person once, with their own mobile number. Then send them their profile link so they can add a photo, sizes and the rest themselves.</CardDescription></CardHeader>
+          <CardDescription>Add each person once, with their own mobile number. Then send them their onboarding link. It opens our onboarding with your agency's name and logo, in English or Spanish.</CardDescription></CardHeader>
         <CardContent>
           <form className="grid gap-3 sm:grid-cols-[1fr_1fr_12rem_auto] sm:items-end" onSubmit={submit}>
             <div className="space-y-1"><Label htmlFor="team-first">First name</Label><Input id="team-first" value={form.first} maxLength={60} required autoComplete="off" onChange={(e) => setForm({ ...form, first: e.target.value })} /></div>
@@ -76,7 +76,7 @@ export default function AgencyTeam() {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setEditing({ id: p.id, phone: p.phone ?? '', email: p.email ?? '' })}>{p.phone || p.email ? 'Edit contact' : 'Add contact'}</Button>
-                      <Button variant="outline" size="sm" className="min-h-10" disabled={link.isPending || !p.can_link} onClick={() => copy(p)}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy profile link</Button>
+                      <Button variant="outline" size="sm" className="min-h-10" disabled={link.isPending || !p.can_link} onClick={() => copy(p)}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy onboarding link</Button>
                     </div>
                   </div>
                   {editing?.id === p.id && (
@@ -90,7 +90,8 @@ export default function AgencyTeam() {
                     </form>
                   )}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {missing.length === 0 ? <Badge><CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />Profile complete</Badge> : <Badge variant="outline" className="whitespace-normal text-left">Missing: {missing.join(', ')}</Badge>}
+                    {missing.length === 0 ? <Badge><CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />Onboarding complete</Badge> : <Badge variant="outline" className="whitespace-normal text-left">Onboarding: missing {missing.join(', ')}</Badge>}
+                    {(p.sites ?? []).map((s) => <Badge key={s.name} variant="secondary" className="whitespace-normal text-left" data-testid="team-site">{s.name}: {s.state === 'active' ? 'active on the roster' : 'pending'}</Badge>)}
                     {p.link && <span className="text-xs text-muted-foreground">{p.link.completed_at ? 'Link used, profile finished' : p.link.opened_at ? 'Link opened' : `Link created ${new Date(p.link.created_at).toLocaleDateString()}, not opened yet`}</span>}
                   </div>
                   {p.extras && (p.extras.emergency || p.extras.languages.length > 0 || p.extras.certifications.length > 0) && (
@@ -106,7 +107,7 @@ export default function AgencyTeam() {
             })}</ul>}
         </>}
       </section>
-      <p className="text-sm text-muted-foreground">The link is personal: the worker confirms a code sent to their own mobile before anything is shown. There they add a photo, sizes, an emergency contact, languages, certifications and a government ID. You see contact details only when your agency or the worker entered them.</p>
+      <p className="text-sm text-muted-foreground">The link is personal: the worker confirms a code sent to their own mobile before anything is shown. There they add a photo with consent, sizes, an emergency contact, languages, certifications and a government ID. No tax form or bank details are asked: your agency is their employer. You see contact details only when your agency or the worker entered them.</p>
     </div>
   );
 }

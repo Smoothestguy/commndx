@@ -5,19 +5,24 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
-import { sendTemplateEmail } from '../_shared/emailSend.ts';
+import { publicSiteUrl, sendTemplateEmail } from '../_shared/emailSend.ts';
 import { clearCounters, clientIp, contactSubject, lockWait, sendWait, waitMinutes, wrongTry } from '../_shared/attemptLimits.ts';
 import { CODE_TTL_MS, MAX_ATTEMPTS, codeMessage, hashCode, normalizeContact } from '../_shared/contactVerification.ts';
 import { sendText } from '../_shared/twilioSend.ts';
-import { ADMIN_ROLES, callerAllowed, getCaller } from '../_shared/requireCaller.ts';
+import { ADMIN_ROLES, getCaller } from '../_shared/requireCaller.ts';
 
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start'), email: z.string().min(3).max(255) }),
   z.object({ action: z.literal('verify'), verification_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }),
   z.object({ action: z.literal('verify_phone'), email: z.string().min(3).max(255), verification_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }),
   z.object({ action: z.literal('resend_phone'), email: z.string().min(3).max(255) }),
-  z.object({ action: z.literal('invite'), vendor_id: z.string().uuid(), email: z.string().min(3).max(255), full_name: z.string().trim().min(2).max(120), role: z.enum(['agency_admin', 'agency_coordinator']), phone: z.string().max(30).optional() }),
+  z.object({ action: z.literal('invite'), vendor_id: z.string().uuid(), email: z.string().min(3).max(255), full_name: z.string().trim().min(2).max(120), role: z.enum(['agency_admin', 'agency_coordinator', 'agency_recruiter']), phone: z.string().max(30).optional() }),
   z.object({ action: z.literal('revoke'), id: z.string().uuid() }),
+  z.object({ action: z.literal('accounts') }),
+  z.object({ action: z.literal('request_account'), full_name: z.string().trim().min(2).max(120), email: z.string().min(3).max(255), role: z.enum(['agency_coordinator', 'agency_recruiter']) }),
+  z.object({ action: z.literal('request_cancel'), id: z.string().uuid() }),
+  z.object({ action: z.literal('request_decide'), id: z.string().uuid(), approve: z.boolean(), note: z.string().trim().max(300).optional() }),
+  z.object({ action: z.literal('account_set'), id: z.string().uuid(), to: z.enum(['suspended', 'active', 'revoked']) }),
 ]);
 type Db = ReturnType<typeof service>;
 const PURPOSE = 'agency_portal';
@@ -86,6 +91,8 @@ async function finish(db: Db, u: any, email: string, ip: string) {
     uid = made.data.user.id;
   }
   if (await accountConflict(db, uid)) return { verified: false, reason: 'no_access' };
+  // A login that was suspended or cancelled earlier was blocked from signing in; this one is invited or active again.
+  await db.auth.admin.updateUserById(uid, { ban_duration: 'none' }).catch(() => null);
   const role = await db.from('user_roles').upsert({ user_id: uid, role: 'vendor' }, { onConflict: 'user_id,role', ignoreDuplicates: true });
   if (role.error) throw role.error;
   const upd = await db.from('agency_portal_users').update({ user_id: uid, status: 'active', activated_at: u.status === 'active' ? undefined : now, last_sign_in_at: now, email_verified_until: null }).eq('id', u.id);
@@ -190,12 +197,140 @@ Deno.serve(async (req) => {
       return json(await finish(db, u, email!, ip));
     }
 
-    // FF admins only from here on.
+    // Signed-in callers from here on: FF admins, or the agency's own admin for its sub-accounts.
     const caller = await getCaller(req);
     if (!caller || caller.service || !caller.uid) return json({ error: 'Sign in required' }, 401);
-    if (!callerAllowed(caller, ADMIN_ROLES)) return json({ error: 'Admins only' }, 403);
+    const ffAdmin = !caller.agency && caller.roles.some((r) => (ADMIN_ROLES as readonly string[]).includes(r));
     const me = await db.from('profiles').select('email').eq('id', caller.uid).maybeSingle();
     const myEmail = me.data?.email ?? '';
+    // The caller's own agency, when they are its active agency admin.
+    let mine: { vendor_id: string; agency: string } | null = null;
+    if (caller.agency) {
+      const own = await db.from('agency_portal_users').select('vendor_id, role, vendors!inner(name, is_staffing_agency, status, deleted_at)').eq('user_id', caller.uid).eq('status', 'active').maybeSingle();
+      // deno-lint-ignore no-explicit-any
+      const ov = (own.data as any)?.vendors;
+      if (own.data?.role === 'agency_admin' && ov?.is_staffing_agency && ov.status === 'active' && !ov.deleted_at) mine = { vendor_id: own.data.vendor_id, agency: String(ov.name ?? '') };
+    }
+    const ROLE_NAME: Record<string, string> = { agency_admin: 'Agency admin', agency_coordinator: 'Coordinator', agency_recruiter: 'Recruiter' };
+    const emailTaken = async (email: string): Promise<string | null> => {
+      const live = await db.from('agency_portal_users').select('id').eq('email', email).neq('status', 'revoked').limit(1);
+      if (live.error) throw live.error;
+      if (live.data?.length) return 'This email already has agency portal access';
+      const prof = await db.from('profiles').select('id').ilike('email', email).limit(1);
+      if (prof.error) throw prof.error;
+      const existing = prof.data?.[0]?.id ?? null;
+      if (existing && await accountConflict(db, existing)) return 'This email cannot be used for the agency portal. Use a different email.';
+      return null;
+    };
+
+    if (v.action === 'accounts') {
+      if (!mine) return json({ error: 'Agency admins only' }, 403);
+      const [acc, reqs] = await Promise.all([
+        db.from('agency_portal_users').select('id, full_name, email, role, status, last_sign_in_at').eq('vendor_id', mine.vendor_id).neq('status', 'revoked').order('full_name'),
+        db.from('agency_account_requests').select('id, full_name, email, role, status, requested_at, decided_at, decision_note').eq('vendor_id', mine.vendor_id).order('requested_at', { ascending: false }).limit(30),
+      ]);
+      if (acc.error || reqs.error) throw acc.error ?? reqs.error;
+      return json({ accounts: acc.data, requests: reqs.data });
+    }
+
+    if (v.action === 'request_account') {
+      if (!mine) return json({ error: 'Only your agency admin can ask for new accounts' }, 403);
+      const email = normalizeContact('email', v.email);
+      if (!email) return json({ error: 'Enter a valid email address' }, 400);
+      const pending = await db.from('agency_account_requests').select('id, email').eq('vendor_id', mine.vendor_id).eq('status', 'pending');
+      if (pending.error) throw pending.error;
+      if (pending.data.some((r: { email: string }) => r.email === email)) return json({ error: 'You already asked for an account for this email' }, 409);
+      if (pending.data.length >= 20) return json({ error: 'You have 20 requests waiting. Wait for Fairfield Response Group to answer them.' }, 409);
+      const taken = await emailTaken(email);
+      if (taken) return json({ error: taken }, 409);
+      const ins = await db.from('agency_account_requests').insert({ vendor_id: mine.vendor_id, full_name: v.full_name, email, role: v.role, requested_by: caller.uid }).select('id').single();
+      if (ins.error) return json({ error: ins.error.code === '23505' ? 'An account for this email is already waiting for approval' : 'Something went wrong. Try again.' }, ins.error.code === '23505' ? 409 : 500);
+      await audit(db, caller.uid, myEmail, 'agency_account_requested', ins.data.id, { vendor_id: mine.vendor_id, role: v.role, requested_email: email });
+      if (!mine.agency.startsWith('ZZ TEST')) {
+        const admins = await db.from('user_roles').select('user_id').eq('role', 'admin');
+        const rows = [...new Set((admins.data ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({ user_id, title: `Agency account to approve: ${mine!.agency}`,
+          message: `${mine!.agency} asked for a ${ROLE_NAME[v.role]} account for ${v.full_name}.`, notification_type: 'agency_account_request', is_read: false, priority: 'normal',
+          link_url: `/vendors/${mine!.vendor_id}?tab=agency`, related_id: ins.data.id, group_key: `agency_account_request_${ins.data.id}` }));
+        if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('[agency-portal-access] bell failed', n.error.code); }
+      }
+      return json({ ok: true, id: ins.data.id });
+    }
+
+    if (v.action === 'request_cancel') {
+      if (!mine) return json({ error: 'Agency admins only' }, 403);
+      const upd = await db.from('agency_account_requests').update({ status: 'cancelled', decided_at: new Date().toISOString(), decided_by: caller.uid }).eq('id', v.id).eq('vendor_id', mine.vendor_id).eq('status', 'pending').select('id');
+      if (upd.error) throw upd.error;
+      if (!upd.data?.length) return json({ error: 'This request was already answered' }, 409);
+      await audit(db, caller.uid, myEmail, 'agency_account_request_cancelled', v.id, { vendor_id: mine.vendor_id });
+      return json({ ok: true });
+    }
+
+    if (v.action === 'account_set') {
+      const row = await db.from('agency_portal_users').select('id, vendor_id, user_id, email, role, status').eq('id', v.id).maybeSingle();
+      if (row.error) throw row.error;
+      const r = row.data;
+      // An agency admin manages only its own agency's sub-accounts, never an agency admin (itself included).
+      const own = !!mine && !!r && r.vendor_id === mine.vendor_id && r.role !== 'agency_admin';
+      if (!r || !(ffAdmin || own)) return json({ error: 'Not allowed' }, r && (ffAdmin || mine) ? 403 : 404);
+      if (r.status === 'revoked') return json(v.to === 'revoked' ? { ok: true, already: true } : { error: 'This account was cancelled. Ask for a new one.' }, v.to === 'revoked' ? 200 : 409);
+      if (v.to === 'active' && r.status !== 'suspended') return json({ error: 'This account is not suspended' }, 409);
+      if (v.to === 'suspended' && r.status === 'suspended') return json({ ok: true, already: true });
+      const now = new Date().toISOString();
+      const patch = v.to === 'suspended' ? { status: 'suspended', suspended_at: now, suspended_by: caller.uid }
+        : v.to === 'active' ? { status: r.user_id ? 'active' : 'invited', suspended_at: null, suspended_by: null }
+        : { status: 'revoked', revoked_at: now, revoked_by: caller.uid };
+      const upd = await db.from('agency_portal_users').update(patch).eq('id', r.id);
+      if (upd.error) throw upd.error;
+      if (r.user_id) {
+        // Suspended or cancelled: no new sign-in and no session renewal; every agency action already refuses a non-active account.
+        const ban = await db.auth.admin.updateUserById(r.user_id, { ban_duration: v.to === 'active' ? 'none' : '876000h' });
+        if (ban.error) console.error('[agency-portal-access] sign-in block failed', ban.error.message);
+        if (v.to === 'revoked') {
+          const other = await db.from('agency_portal_users').select('id').eq('user_id', r.user_id).neq('status', 'revoked').limit(1);
+          if (!other.data?.length) await db.from('user_roles').delete().eq('user_id', r.user_id).eq('role', 'vendor');
+        }
+      }
+      await audit(db, caller.uid, myEmail, v.to === 'suspended' ? 'agency_portal_user_suspended' : v.to === 'active' ? 'agency_portal_user_reactivated' : 'agency_portal_user_revoked', r.id,
+        { vendor_id: r.vendor_id, account_email: r.email, by: ffAdmin ? 'ff_admin' : 'agency_admin' });
+      return json({ ok: true });
+    }
+
+    // FF admins only from here on.
+    if (!ffAdmin) return json({ error: 'Admins only' }, 403);
+
+    if (v.action === 'request_decide') {
+      const rq = await db.from('agency_account_requests').select('id, vendor_id, full_name, email, role, status, vendors!inner(name, is_staffing_agency, status, deleted_at)').eq('id', v.id).maybeSingle();
+      if (rq.error) throw rq.error;
+      // deno-lint-ignore no-explicit-any
+      const r = rq.data as any;
+      if (!r) return json({ error: 'Not found' }, 404);
+      if (r.status !== 'pending') return json({ error: 'This request was already answered' }, 409);
+      const now = new Date().toISOString();
+      if (!v.approve) {
+        const upd = await db.from('agency_account_requests').update({ status: 'denied', decided_by: caller.uid, decided_at: now, decision_note: v.note || null }).eq('id', r.id).eq('status', 'pending');
+        if (upd.error) throw upd.error;
+        await audit(db, caller.uid, myEmail, 'agency_account_request_denied', r.id, { vendor_id: r.vendor_id, requested_email: r.email });
+        return json({ ok: true, status: 'denied' });
+      }
+      if (!r.vendors?.is_staffing_agency || r.vendors.status !== 'active' || r.vendors.deleted_at) return json({ error: 'This agency is not active' }, 409);
+      const taken = await emailTaken(r.email);
+      if (taken) return json({ error: `${taken}. Deny the request and ask the agency for another email.` }, 409);
+      const prof = await db.from('profiles').select('id').ilike('email', r.email).limit(1);
+      // The account exists only from this point: nothing was created when the agency asked.
+      const ins = await db.from('agency_portal_users').insert({ vendor_id: r.vendor_id, email: r.email, full_name: r.full_name, role: r.role, invited_by: caller.uid, user_id: prof.data?.[0]?.id ?? null }).select('id').single();
+      if (ins.error) throw ins.error;
+      const upd = await db.from('agency_account_requests').update({ status: 'approved', decided_by: caller.uid, decided_at: now, decision_note: v.note || null, portal_user_id: ins.data.id }).eq('id', r.id);
+      if (upd.error) throw upd.error;
+      await audit(db, caller.uid, myEmail, 'agency_account_request_approved', r.id, { vendor_id: r.vendor_id, role: r.role, invited_email: r.email, portal_user_id: ins.data.id });
+      const agencyName = String(r.vendors.name ?? '');
+      let invited = false;
+      if (!agencyName.startsWith('ZZ TEST')) {
+        const sent = await sendTemplateEmail(db, 'agency_portal_invite', 'en', r.email, { first_name: String(r.full_name).trim().split(/\s+/)[0], agency: agencyName, role: ROLE_NAME[r.role], link: `${publicSiteUrl()}/vendor/agency/login` },
+          {}, { idempotencyKey: `agency-portal-invite-${ins.data.id}` });
+        invited = sent.ok; if (!sent.ok) console.error('[agency-portal-access] invite email failed', sent.error);
+      }
+      return json({ ok: true, status: 'approved', invited, test: agencyName.startsWith('ZZ TEST') });
+    }
 
     if (v.action === 'invite') {
       const email = normalizeContact('email', v.email);
@@ -220,6 +355,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, id: ins.data.id });
     }
 
+    // Older "Remove access" button: the same as cancelling the account.
     const row = await db.from('agency_portal_users').select('id, vendor_id, user_id, email, status').eq('id', v.id).maybeSingle();
     if (row.error) throw row.error;
     if (!row.data) return json({ error: 'Not found' }, 404);
@@ -227,10 +363,11 @@ Deno.serve(async (req) => {
     const upd = await db.from('agency_portal_users').update({ status: 'revoked', revoked_at: new Date().toISOString(), revoked_by: caller.uid }).eq('id', v.id);
     if (upd.error) throw upd.error;
     if (row.data.user_id) {
+      await db.auth.admin.updateUserById(row.data.user_id, { ban_duration: '876000h' }).catch(() => null);
       const other = await db.from('agency_portal_users').select('id').eq('user_id', row.data.user_id).neq('status', 'revoked').limit(1);
       if (!other.data?.length) await db.from('user_roles').delete().eq('user_id', row.data.user_id).eq('role', 'vendor');
     }
-    await audit(db, caller.uid, myEmail, 'agency_portal_user_revoked', v.id, { vendor_id: row.data.vendor_id, revoked_email: row.data.email });
+    await audit(db, caller.uid, myEmail, 'agency_portal_user_revoked', v.id, { vendor_id: row.data.vendor_id, revoked_email: row.data.email, by: 'ff_admin' });
     return json({ ok: true });
   } catch (e) {
     console.error('[agency-portal-access] failed', (e as Error).message);

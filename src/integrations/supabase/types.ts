@@ -260,13 +260,77 @@ export type Database = {
         }
         Relationships: []
       }
+      agency_account_requests: {
+        Row: {
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          email: string
+          full_name: string
+          id: string
+          portal_user_id: string | null
+          requested_at: string
+          requested_by: string | null
+          role: string
+          status: string
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          email: string
+          full_name: string
+          id?: string
+          portal_user_id?: string | null
+          requested_at?: string
+          requested_by?: string | null
+          role: string
+          status?: string
+          vendor_id: string
+        }
+        Update: {
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          email?: string
+          full_name?: string
+          id?: string
+          portal_user_id?: string | null
+          requested_at?: string
+          requested_by?: string | null
+          role?: string
+          status?: string
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_account_requests_portal_user_id_fkey"
+            columns: ["portal_user_id"]
+            isOneToOne: false
+            referencedRelation: "agency_portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_account_requests_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agency_invoices: {
         Row: {
           agency_number: string | null
           approval_email_at: string | null
           decided_at: string | null
           decided_by: string | null
+          due_date: string | null
           id: string
+          invoice_date: string | null
+          net_days: number | null
           number: string | null
           shared_note: string | null
           statement: NonNullable<Json>
@@ -285,7 +349,10 @@ export type Database = {
           approval_email_at?: string | null
           decided_at?: string | null
           decided_by?: string | null
+          due_date?: string | null
           id?: string
+          invoice_date?: string | null
+          net_days?: number | null
           number?: string | null
           shared_note?: string | null
           statement: NonNullable<Json>
@@ -303,7 +370,10 @@ export type Database = {
           approval_email_at?: string | null
           decided_at?: string | null
           decided_by?: string | null
+          due_date?: string | null
           id?: string
+          invoice_date?: string | null
+          net_days?: number | null
           number?: string | null
           shared_note?: string | null
           statement?: NonNullable<Json>
@@ -339,6 +409,22 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      agency_portal_allowed_calls: {
+        Row: {
+          fn: string
+          min_role: string
+        }
+        ComputedFields: never
+        Insert: {
+          fn: string
+          min_role: string
+        }
+        Update: {
+          fn?: string
+          min_role?: string
+        }
+        Relationships: []
       }
       agency_portal_tokens: {
         Row: {
@@ -394,6 +480,8 @@ export type Database = {
           revoked_by: string | null
           role: string
           status: string
+          suspended_at: string | null
+          suspended_by: string | null
           user_id: string | null
           vendor_id: string
         }
@@ -412,6 +500,8 @@ export type Database = {
           revoked_by?: string | null
           role: string
           status?: string
+          suspended_at?: string | null
+          suspended_by?: string | null
           user_id?: string | null
           vendor_id: string
         }
@@ -429,6 +519,8 @@ export type Database = {
           revoked_by?: string | null
           role?: string
           status?: string
+          suspended_at?: string | null
+          suspended_by?: string | null
           user_id?: string | null
           vendor_id?: string
         }
@@ -574,6 +666,45 @@ export type Database = {
           },
         ]
       }
+      agency_settings: {
+        Row: {
+          contact_name: string | null
+          contact_phone: string | null
+          display_name: string | null
+          logo_path: string | null
+          updated_at: string
+          updated_by: string | null
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          contact_name?: string | null
+          contact_phone?: string | null
+          display_name?: string | null
+          logo_path?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          vendor_id: string
+        }
+        Update: {
+          contact_name?: string | null
+          contact_phone?: string | null
+          display_name?: string | null
+          logo_path?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_settings_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: true
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agency_task_order_positions: {
         Row: {
           agency_rate: number
@@ -679,6 +810,7 @@ export type Database = {
           mob_demob: string
           mob_demob_amount: number | null
           mob_demob_note: string | null
+          net_days: number
           number: string
           ot_after_hours: number
           ot_basis: string
@@ -710,6 +842,7 @@ export type Database = {
           mob_demob?: string
           mob_demob_amount?: number | null
           mob_demob_note?: string | null
+          net_days?: number
           number?: string
           ot_after_hours?: number
           ot_basis?: string
@@ -740,6 +873,7 @@ export type Database = {
           mob_demob?: string
           mob_demob_amount?: number | null
           mob_demob_note?: string | null
+          net_days?: number
           number?: string
           ot_after_hours?: number
           ot_basis?: string
@@ -17458,6 +17592,7 @@ export type Database = {
         }
         Returns: Json
       }
+      agency_gate_probe: { Args: Record<PropertyKey, never>; Returns: boolean }
       agency_hours_portal: {
         Args: { p_task_order: string; p_week_start: string }
         Returns: Json
@@ -17587,6 +17722,10 @@ export type Database = {
           p_task_order: string
         }
         Returns: Json
+      }
+      agency_request_gate: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
       }
       agency_role_for: { Args: { _user: string }; Returns: string }
       agency_task_order_issue: { Args: { p_id: string }; Returns: Json }

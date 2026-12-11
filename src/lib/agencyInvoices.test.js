@@ -31,7 +31,7 @@ describe("agency invoice tracker", () => {
   const rows = [inv(), inv({ id: "b", paid_amount: 100, balance: 560, week_start: "2026-11-23" }), inv({ id: "c", paid_amount: 660, balance: 0, project_id: "p2" }),
     inv({ id: "d", status: "submitted", total: 450, balance: 0 }), inv({ id: "e", status: "declined", total: 99, balance: 0 })];
   test("summary cards", () => {
-    expect(trackerSummary(rows)).toEqual({ totalApproved: 1980, paid: 760, unpaidCount: 2, pendingApproval: 450, pendingCount: 1, outstanding: 1220 });
+    expect(trackerSummary(rows)).toEqual({ overdueCount: 0, totalApproved: 1980, paid: 760, unpaidCount: 2, pendingApproval: 450, pendingCount: 1, outstanding: 1220 });
   });
   test("payment status and filters", () => {
     expect(rows.map(payStatus)).toEqual(["unpaid", "partial", "paid", null, null]);

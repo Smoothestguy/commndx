@@ -10,6 +10,7 @@ import { useAgencyHoursPortal, useAgencyInvoicesPortal, useAgencyWeekReview, use
 import { reviewActions, weekBlock, type ReviewedLine } from '@/lib/agencyInvoices';
 import { CHECKIN_LABEL, INVOICE_LABEL, mondayOf, money, proposalLabel } from '@/lib/agencyTaskOrder';
 import { weekRangeUS } from '@/lib/emailTemplates';
+import { formatLocalDate } from '@/lib/dateUtils';
 import { LineReviewStatus, NoteAction } from './LineReview';
 import { WeekPicker, WeekStatementView } from './WeekStatementView';
 
@@ -75,7 +76,7 @@ export function AgencyHoursCard({ taskOrderId }: { taskOrderId: string }) {
           </>}
           {w.invoice && (
             <p className="rounded-md border p-3 text-sm" data-testid="agency-week-invoice">Invoice {[w.invoice.number, w.invoice.agency_number ? `(your no. ${w.invoice.agency_number})` : null].filter(Boolean).join(' ')} for {money(w.invoice.total)}: {INVOICE_LABEL[w.invoice.status]}
-              {w.invoice.status === 'approved' ? (w.invoice.paid ? ' and paid.' : '. Payment follows the task order payment terms.') : '.'}{w.invoice.shared_note ? ` Note from Fairfield Response Group: ${w.invoice.shared_note}` : ''}</p>
+              {w.invoice.status === 'approved' && w.invoice.paid ? ' and paid.' : '.'}{w.invoice.due_date && !w.invoice.paid ? ` Due ${formatLocalDate(w.invoice.due_date, 'MMM d, yyyy')}.` : ''}{w.invoice.shared_note ? ` Note from Fairfield Response Group: ${w.invoice.shared_note}` : ''}</p>
           )}
           {block ? (!invoiced && <p className="text-sm text-muted-foreground" data-testid="agency-invoice-block">{block}</p>) : (
             <form className="flex flex-wrap items-end gap-2 rounded-md border p-3" data-testid="agency-invoice-form" onSubmit={(e) => { e.preventDefault();

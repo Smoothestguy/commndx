@@ -31,7 +31,7 @@ export function AgencyTermsView({ terms: t }: { terms: AgencyTerms }) {
         <Row label="Per diem">{t.per_diem_rate ? `${money(t.per_diem_rate)} per person per day worked` : 'None'}</Row>
         <Row label="Lodging">{LODGING_LABEL[t.lodging]}{t.lodging === 'allowance' && t.lodging_rate ? `: ${money(t.lodging_rate)} per night` : ''}{t.lodging_note ? `. ${t.lodging_note}` : ''}</Row>
         <Row label="Mobilization / demobilization">{t.mob_demob === 'paid' ? `Paid${t.mob_demob_amount ? `: ${money(t.mob_demob_amount)} per person` : ''}` : 'Not paid'}{t.mob_demob_note ? `. ${t.mob_demob_note}` : ''}</Row>
-        <Row label="Payment terms">{t.payment_terms || 'Not set'}</Row>
+        <Row label="Payment terms">{t.net_days != null ? `Net ${t.net_days} days from the invoice date` : t.payment_terms || 'Not set'}</Row>
         <Row label="Timesheet approval">{CADENCE_LABEL[t.timesheet_cadence]}</Row>
         <Row label="Company documents required">{t.company_requirements.length ? <ul className="list-disc pl-5">{t.company_requirements.map((r) => <li key={r.key}>{r.label}</li>)}</ul> : 'None'}</Row>
         <Row label="Required for each worker">{t.worker_requirements.length ? <ul className="list-disc pl-5">{t.worker_requirements.map((r) => <li key={r.key}>{r.label}</li>)}</ul> : 'None'}</Row>

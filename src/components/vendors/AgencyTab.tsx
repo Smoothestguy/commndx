@@ -11,16 +11,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useUserRole } from '@/hooks/useUserRole';
-import { useAgencyProposalsStaff, useAgencyTaskOrdersStaff, useAgencyTeamRequests, useAgencyUsers, useHandleAgencyTeamRequest, useInviteAgencyUser, useRevokeAgencyUser, useSetStaffingAgency, type AgencyUserRow } from '@/hooks/useAgencyPortal';
+import { useAgencyProposalsStaff, useAgencyTaskOrdersStaff, useAgencyTeamRequests, useAgencyUsers, useAgencyAccountRequestsStaff, useAgencySettings, useDecideAgencyAccountRequest, useSetAgencyAccount, useHandleAgencyTeamRequest, useInviteAgencyUser, useSetStaffingAgency, type AgencyUserRow } from '@/hooks/useAgencyPortal';
 import { AgencyTaskOrderEditor } from './AgencyTaskOrderEditor';
 import { AgencyTaskOrderRow } from './AgencyTaskOrderRow';
 import { AgencyProposalsCard } from './AgencyProposalsCard';
 import { AgencyInvoicesCard } from './AgencyInvoicesCard';
 import { usePersonnelByVendor } from '@/integrations/supabase/hooks/usePersonnel';
 import { proposalCounts } from '@/lib/agencyTaskOrder';
+import { ACCOUNT_STATUS, AGENCY_ROLE, accountActions } from '@/lib/agencyAccounts';
 
-const ROLE = { agency_admin: 'Agency admin', agency_coordinator: 'Coordinator' } as const;
-const STATUS = { invited: 'Invited, not signed in yet', active: 'Active', revoked: 'Access removed' } as const;
 const loginUrl = () => `${window.location.origin}/vendor/agency/login`;
 
 /** Vendor → Agency: staffing-agency switch, who may sign in to the agency portal, and the agency's task orders. */
@@ -30,12 +29,14 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
   const setAgency = useSetStaffingAgency(vendorId);
   const users = useAgencyUsers(isAgency && canManage ? vendorId : undefined);
   const orders = useAgencyTaskOrdersStaff({ vendorId }, isAgency && canManage);
-  const invite = useInviteAgencyUser(vendorId), revoke = useRevokeAgencyUser(vendorId);
+  const invite = useInviteAgencyUser(vendorId);
   const [form, setForm] = useState({ full_name: '', email: '', phone: '', role: 'agency_admin' });
   const [removing, setRemoving] = useState<AgencyUserRow | null>(null);
   const reviews = useAgencyTeamRequests(isAgency && canManage ? vendorId : undefined), handle = useHandleAgencyTeamRequest(vendorId);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const proposals = useAgencyProposalsStaff({ vendorId }, isAgency && canManage);
+  const accountRequests = useAgencyAccountRequestsStaff(isAgency && canManage ? vendorId : undefined), decideRequest = useDecideAgencyAccountRequest(vendorId), setAccount = useSetAgencyAccount(vendorId);
+  const shown = useAgencySettings(vendorId, isAgency && canManage);
   const counts = proposalCounts(proposals.data ?? []);
 
   const team = usePersonnelByVendor(isAgency && canManage ? vendorId : undefined);
@@ -75,6 +76,31 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
                 </li>))}</ul>}
           </CardContent>
         </Card>
+        {!!accountRequests.data?.length && (
+          <Card data-testid="agency-account-queue">
+            <CardHeader><CardTitle className="text-lg">Account requests to approve ({accountRequests.data.length})</CardTitle>
+              <CardDescription>{vendorName} asked for these portal accounts. Nothing exists until an admin approves: approval creates the account and emails the invitation.</CardDescription></CardHeader>
+            <CardContent><ul className="divide-y rounded-md border">{accountRequests.data.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                <div className="min-w-0"><p className="break-words font-medium">{r.full_name} <Badge variant="outline" className="ml-1">{AGENCY_ROLE[r.role]}</Badge></p>
+                  <p className="break-all text-muted-foreground">{r.email} · asked {new Date(r.requested_at).toLocaleDateString()}</p></div>
+                {isAdmin ? <div className="flex flex-wrap gap-2">
+                  <Button size="sm" className="min-h-10" disabled={decideRequest.isPending} onClick={() => decideRequest.mutate({ id: r.id, approve: true },
+                    { onSuccess: (x) => toast.success(x.test ? 'Approved. Made-up agency: no invitation was emailed.' : x.invited ? 'Approved. The invitation was emailed.' : 'Approved, but the invitation email failed. Give them the sign-in link.'), onError: (e) => toast.error((e as Error).message) })}>Approve and invite</Button>
+                  <Button size="sm" variant="outline" className="min-h-10" disabled={decideRequest.isPending} onClick={() => decideRequest.mutate({ id: r.id, approve: false }, { onSuccess: () => toast.success('Request denied'), onError: (e) => toast.error((e as Error).message) })}>Deny</Button>
+                </div> : <span className="text-muted-foreground">An admin approves these.</span>}
+              </li>))}</ul></CardContent>
+          </Card>
+        )}
+        {shown.data && (shown.data.display_name || shown.data.contact_name || shown.data.contact_phone || shown.data.logo_url) && (
+          <Card data-testid="agency-settings-shown">
+            <CardHeader><CardTitle className="text-lg">What the agency shows</CardTitle><CardDescription>Set by the agency admin in the portal. It appears in their portal and on their workers' pages; it does not change this vendor record.</CardDescription></CardHeader>
+            <CardContent className="flex flex-wrap items-center gap-4 text-sm">
+              {shown.data.logo_url && <img src={shown.data.logo_url} alt={`${vendorName} logo`} className="h-16 w-16 rounded border bg-white object-contain p-1" />}
+              <p className="min-w-0 break-words">{[shown.data.display_name && `Name shown: ${shown.data.display_name}`, shown.data.contact_name && `Contact: ${shown.data.contact_name}`, shown.data.contact_phone && `Phone: ${shown.data.contact_phone}`].filter(Boolean).join(' · ')}</p>
+            </CardContent>
+          </Card>
+        )}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg"><ShieldCheck className="h-5 w-5" aria-hidden />Portal users</CardTitle>
@@ -87,11 +113,15 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
                 {users.data.map((u) => (
                   <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                     <div className="min-w-0">
-                      <div className="font-medium break-words">{u.full_name} <Badge variant="outline" className="ml-1">{ROLE[u.role]}</Badge></div>
+                      <div className="font-medium break-words">{u.full_name} <Badge variant="outline" className="ml-1">{AGENCY_ROLE[u.role]}</Badge></div>
                       <p className="text-sm text-muted-foreground break-all">{u.email}</p>
-                      <p className="text-xs text-muted-foreground">{STATUS[u.status]}{u.last_sign_in_at ? ` · last sign-in ${new Date(u.last_sign_in_at).toLocaleDateString()}` : ''}</p>
+                      <p className="text-xs text-muted-foreground">{ACCOUNT_STATUS[u.status]}{u.last_sign_in_at ? ` · last sign-in ${new Date(u.last_sign_in_at).toLocaleDateString()}` : ''}</p>
                     </div>
-                    {isAdmin && u.status !== 'revoked' && <Button variant="outline" size="sm" className="min-h-10" onClick={() => setRemoving(u)}>Remove access</Button>}
+                    {isAdmin && <div className="flex flex-wrap gap-2">
+                      {accountActions(u, 'ff_admin').includes('suspend') && <Button variant="outline" size="sm" className="min-h-10" disabled={setAccount.isPending} onClick={() => setAccount.mutate({ id: u.id, to: 'suspended' }, { onSuccess: () => toast.success(`${u.full_name} is suspended`), onError: (e) => toast.error((e as Error).message) })}>Suspend</Button>}
+                      {accountActions(u, 'ff_admin').includes('reactivate') && <Button size="sm" className="min-h-10" disabled={setAccount.isPending} onClick={() => setAccount.mutate({ id: u.id, to: 'active' }, { onSuccess: () => toast.success(`${u.full_name} can sign in again`), onError: (e) => toast.error((e as Error).message) })}>Reactivate</Button>}
+                      {accountActions(u, 'ff_admin').includes('cancel') && <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setRemoving(u)}>Cancel account</Button>}
+                    </div>}
                   </li>
                 ))}
               </ul>}
@@ -102,9 +132,9 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
                 <div className="space-y-1"><Label htmlFor="agency-user-phone">Mobile{form.role === 'agency_admin' ? '' : ' (optional)'}</Label><Input id="agency-user-phone" type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required={form.role === 'agency_admin'} /></div>
                 <div className="space-y-1"><Label htmlFor="agency-user-role">Role</Label>
                   <Select value={form.role} onValueChange={(role) => setForm({ ...form, role })}><SelectTrigger id="agency-user-role"><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="agency_admin">Agency admin</SelectItem><SelectItem value="agency_coordinator">Coordinator</SelectItem></SelectContent></Select></div>
+                    <SelectContent><SelectItem value="agency_admin">Agency admin</SelectItem><SelectItem value="agency_coordinator">Coordinator</SelectItem><SelectItem value="agency_recruiter">Recruiter</SelectItem></SelectContent></Select></div>
                 <Button type="submit" className="min-h-10" disabled={invite.isPending}><UserPlus className="mr-2 h-4 w-4" aria-hidden />Add access</Button>
-                <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-5">Agency admins sign task orders and manage the agency's side. Coordinators manage the team. No invitation email is sent: give them the sign-in link.</p>
+                <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-5">Agency admins sign task orders, invoice and manage the agency's accounts and settings. Coordinators handle the team, proposals and weekly time. Recruiters handle the team only. The agency admin can also ask for accounts from the portal; those wait for your approval below. No invitation email is sent: give them the sign-in link.</p>
               </form>
             ) : <p className="text-sm text-muted-foreground">Only admins can add or remove portal users.</p>}
             <Button type="button" variant="outline" className="min-h-10" onClick={copyLink}><Copy className="mr-2 h-4 w-4" aria-hidden />Copy sign-in link</Button>
@@ -142,10 +172,10 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
       {editing && <AgencyTaskOrderEditor key={editing} vendorId={vendorId} vendorName={vendorName} orderId={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       <AlertDialog open={!!removing} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
         <AlertDialogContent>
-          <AlertDialogHeader><AlertDialogTitle>Remove portal access?</AlertDialogTitle>
-            <AlertDialogDescription>{removing?.full_name} ({removing?.email}) will no longer be able to open the agency portal. Signed terms and history stay.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogHeader><AlertDialogTitle>Cancel this account?</AlertDialogTitle>
+            <AlertDialogDescription>{removing?.full_name} ({removing?.email}) will not be able to sign in again. Signed task orders and history stay.</AlertDialogDescription></AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => removing && revoke.mutate(removing.id, { onSuccess: () => toast.success('Access removed'), onError: (e) => toast.error((e as Error).message) })}>Remove access</AlertDialogAction></AlertDialogFooter>
+            <AlertDialogAction onClick={() => removing && setAccount.mutate({ id: removing.id, to: 'revoked' }, { onSuccess: () => toast.success('Account cancelled'), onError: (e) => toast.error((e as Error).message) })}>Cancel account</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </div>

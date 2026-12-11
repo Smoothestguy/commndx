@@ -144,6 +144,7 @@ const AgencyTaskOrderPage = lazy(() => import("./pages/agency-portal/AgencyTaskO
 const AgencyTeam = lazy(() => import("./pages/agency-portal/AgencyTeam"));
 const AgencyHours = lazy(() => import("./pages/agency-portal/AgencyHours"));
 const AgencyInvoices = lazy(() => import("./pages/agency-portal/AgencyInvoices"));
+const AgencySettings = lazy(() => import("./pages/agency-portal/AgencySettings"));
 const AgencyShell = lazy(() => import("./components/agency-portal/AgencyShell").then((m) => ({ default: m.AgencyShell })));
 const AcceptVendorInvitation = lazy(() => import("./pages/vendor-portal/AcceptVendorInvitation"));
 const VendorDashboard = lazy(() => import("./pages/vendor-portal/VendorDashboard"));
@@ -720,6 +721,7 @@ const App = () => {
                       <Route path="team" element={<AgencyTeam />} />
                       <Route path="hours" element={<AgencyHours />} />
                       <Route path="invoices" element={<AgencyInvoices />} />
+                      <Route path="settings" element={<AgencySettings />} />
                     </Route>
                     <Route
                       path="/vendor/accept-invite/:token"

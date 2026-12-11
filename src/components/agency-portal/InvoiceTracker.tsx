@@ -69,7 +69,7 @@ export function InvoiceTracker({ invoices, weeks, side, actions }: { invoices: T
         <Stat label="Paid" value={money(s.paid)} />
         <Stat label="Unpaid" value={String(s.unpaidCount)} hint={s.unpaidCount === 1 ? 'invoice' : 'invoices'} />
         <Stat label="Pending approval" value={money(s.pendingApproval)} hint={`${s.pendingCount} ${s.pendingCount === 1 ? 'invoice' : 'invoices'}`} />
-        <Stat label="Outstanding balance" value={money(s.outstanding)} />
+        <Stat label="Outstanding balance" value={money(s.outstanding)} hint={s.overdueCount ? `${s.overdueCount} overdue` : undefined} />
         <Stat label="Pending actions" value={String(pendingActions(invoices, weeks, side))} hint={side === 'agency' ? 'weeks waiting on you' : 'disputes and approvals'} />
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -87,13 +87,14 @@ export function InvoiceTracker({ invoices, weeks, side, actions }: { invoices: T
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="break-words font-medium">{i.number ?? 'Invoice'} · {weekRangeUS(i.week_start)} · {money(Number(i.total))}</p>
-                  <p className="break-words text-muted-foreground">{[i.project_name, i.location_name, i.task_order_number, i.agency_number ? `agency no. ${i.agency_number}` : null, `submitted ${new Date(i.submitted_at).toLocaleDateString()}`].filter(Boolean).join(' · ')}</p>
+                  <p className="break-words text-muted-foreground">{[i.project_name, i.location_name, i.task_order_number, i.agency_number ? `agency no. ${i.agency_number}` : null, `invoice date ${formatLocalDate(i.invoice_date, 'MMM d, yyyy')}`, `Net ${i.net_days}`, `due ${formatLocalDate(i.due_date, 'MMM d, yyyy')}`].filter(Boolean).join(' · ')}</p>
                   {i.status === 'approved' && <p className="break-words text-muted-foreground">Approved{i.approved_by ? ` by ${i.approved_by}` : ''}{i.decided_at ? ` on ${new Date(i.decided_at).toLocaleDateString()}` : ''} · paid {money(Number(i.paid_amount))} · balance {money(Number(i.balance))}</p>}
                   {i.status === 'declined' && i.shared_note && <p className="break-words text-muted-foreground">{side === 'agency' ? 'Note from Fairfield Response Group' : 'Note sent to the agency'}: {i.shared_note}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant={i.status === 'submitted' ? 'default' : i.status === 'declined' ? 'destructive' : 'secondary'} className="whitespace-normal text-left">{INVOICE_LABEL[i.status]}</Badge>
                   {pay && <Badge variant={pay === 'paid' ? 'default' : 'outline'}>{PAY_LABEL[pay]}</Badge>}
+                  {i.overdue && <Badge variant="destructive" data-testid="tracker-overdue">Overdue</Badge>}
                   <Button type="button" variant="ghost" size="sm" className="min-h-10" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i.id)}>{isOpen ? 'Hide details' : 'Details'}</Button>
                 </div>
               </div>

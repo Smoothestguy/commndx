@@ -33,7 +33,13 @@ export default function ProfileUpdate() {
         <AutoSpanish />
         <div className="mx-auto max-w-md space-y-4">
           <header className="flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold">Fairfield Response Group</p>
+            {q.data?.brand ? (
+              <div className="flex min-w-0 items-center gap-3" data-testid="agency-brand">
+                {q.data.brand.logo_url && <img src={q.data.brand.logo_url} alt="" className="h-11 w-11 shrink-0 rounded bg-white object-contain p-0.5" />}
+                <p className="min-w-0 leading-tight"><span className="block break-words text-sm font-semibold">{q.data.brand.name}</span>
+                  <span className="block text-xs text-muted-foreground">for Fairfield Response Group</span></p>
+              </div>
+            ) : <p className="text-sm font-semibold">Fairfield Response Group</p>}
             <ApplyLanguageToggle lang={lang} onChange={setLang} />
           </header>
           {q.isLoading ? (

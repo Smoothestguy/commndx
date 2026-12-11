@@ -3,7 +3,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { authenticateCronRequest } from './cron-auth.ts';
 
-export type Caller = { uid: string | null; service: boolean; roles: string[] };
+export type Caller = { uid: string | null; service: boolean; roles: string[]; /** A staffing agency portal login: never allowed through `callerAllowed`; agency functions check it themselves. */ agency?: boolean };
 
 /** Office staff: everyone except workers, vendors and customer-only accounts. */
 export const STAFF_ROLES = ['admin', 'manager', 'accounting', 'user'] as const;
@@ -28,11 +28,19 @@ export async function getCaller(req: Request): Promise<Caller | null> {
   const { data, error } = await db.auth.getUser(auth.slice(7));
   if (error || !data?.user) return null;
   const { data: rows } = await db.from('user_roles').select('role').eq('user_id', data.user.id);
-  return { uid: data.user.id, service: false, roles: (rows ?? []).map((r: { role: string }) => r.role) };
+  const roles = (rows ?? []).map((r: { role: string }) => r.role);
+  // Agency portal logins hold the vendor role only. They may use the agency functions and nothing else.
+  let agency = false;
+  if (!roles.some((r: string) => (STAFF_ROLES as readonly string[]).includes(r))) {
+    const { data: link, error: linkError } = await db.from('agency_portal_users').select('id').eq('user_id', data.user.id).limit(1);
+    if (linkError) return null; // cannot tell: refuse rather than let an agency login through
+    agency = !!link?.length;
+  }
+  return { uid: data.user.id, service: false, roles, agency };
 }
 
 export const callerAllowed = (caller: Caller | null, roles: readonly string[] | 'signed_in') =>
-  !!caller && (caller.service || roles === 'signed_in' || caller.roles.some((r) => roles.includes(r)));
+  !!caller && !caller.agency && (caller.service || roles === 'signed_in' || caller.roles.some((r) => roles.includes(r)));
 
 /** Returns the caller, or the refusal to send back (401 signed out, 403 wrong role). */
 export async function requireCaller(req: Request, roles: readonly string[] | 'signed_in'): Promise<Caller | Response> {

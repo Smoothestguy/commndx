@@ -12,7 +12,7 @@ export type AgencyTerms = {
   per_diem_rate: number | null;
   lodging: 'not_included' | 'provided_by_ff' | 'allowance'; lodging_rate: number | null; lodging_note: string | null;
   mob_demob: 'not_paid' | 'paid'; mob_demob_amount: number | null; mob_demob_note: string | null;
-  payment_terms: string | null; timesheet_cadence: 'weekly' | 'biweekly'; terms_text: string | null;
+  payment_terms: string | null; net_days?: number | null; timesheet_cadence: 'weekly' | 'biweekly'; terms_text: string | null;
   company_requirements: Requirement[]; worker_requirements: Requirement[];
 };
 export type CompanyDoc = Requirement & { on_file: boolean };

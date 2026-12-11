@@ -1,7 +1,15 @@
+# Next-step text for people still onboarding (owner, Dec 11 2026)
+- [ ] 1 Onboarding-stage default text (EN/ES): site, report date/time, shift, full street address, contact line, "Finish onboarding to keep your spot: {link}".
+- [ ] 2 After onboarding completes: automatic arrival/confirmation text once per assignment, quiet hours held to 7 AM, all skips, logged.
+- [ ] 3 Roster label "Onboarding link sent HHMM · confirmation goes out when they finish".
+- [ ] 4 Send dialog lists who failed or was skipped and why.
+
 # Staffing Agency Portal
 - [x] Phase 1 accounts, agency task orders, signing. Phase 2 team, agency-entered contacts only, worker extras (emergency contact, languages, certifications, ID). Phase 3 proposals, FF approval with requirement checks, roster pending/active, unassign requests, counts on vendor tab and site page. Phase 4 daily hours and check-in status, weekly statements at the agency rate, one invoice per week per task order, admin approval creates an open vendor bill.
 - [x] Hours/invoice phase reworked to Patriot's sub-portal workflow: publish week, approve/dispute per person, AINV numbers, approval email (Settings → Emails), invoice tracker with payments on both sides.
-- Open, waits on the owner: master agreement (two owner messages disagree; the later "no master agreement" is in force); whether mob/demob should be added to statements automatically; whether hours should count as project cost before the invoice is approved.
+- [x] Net X days and due dates, server-side access limit by role, sub-account requests with FF approval, suspend/reactivate/cancel, agency settings and private logo, agency-branded worker onboarding page, roster status in Team.
+- Left behind: one 68-byte made-up test logo file in the private agency-logos bucket (cannot be deleted from here).
+- Open, waits on the owner: whether agency workers must also give home address / date of birth (the 8-step FF onboarding form was not reused); master agreement (two owner messages disagree; the later "no master agreement" is in force); whether mob/demob should be added to statements automatically; whether hours should count as project cost before the invoice is approved.
 - Not built: agency uploading its own COI/W-9, PDF copy of a signed task order, switching off the old hours-only link, "text the profile link for me".
 
 # Phase 4 — apply friction, positions, sources, metrics, carry-overs

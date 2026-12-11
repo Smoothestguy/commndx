@@ -6,7 +6,7 @@
 
 export type Lang = 'en' | 'es';
 export const EMAIL_KEYS = ['onboarding_link', 'onboarding_resend', 'onboarding_complete', 'verification_code', 'application_edit', 'workforce_invite', 'portal_invitation',
-  'booked', 'checkin_open', 'checkin_last_call', 'unassigned_notice', 'leave_by', 'agency_invoice_approved'] as const;
+  'booked', 'checkin_open', 'checkin_last_call', 'unassigned_notice', 'leave_by', 'agency_invoice_approved', 'agency_portal_invite'] as const;
 export type EmailKey = typeof EMAIL_KEYS[number];
 export type EmailContent = { subject: string; preheader: string; body: string };
 export type StoredTemplate = { subject_en: string; preheader_en: string; body_en: string; subject_es: string; preheader_es: string; body_es: string };
@@ -154,6 +154,17 @@ export const EMAIL_DEFS: Record<EmailKey, Def> = {
         body: '# Subcontractor invoice approved\n\nThe invoice below was approved.\n\nSubcontractor: {agency}\nProject: {project}\nSite: {site}\nWeek: {week_range}\nInvoice number: {invoice_number}\nApproved by: {approved_by}\n\n{link}' },
       es: { subject: 'Factura de subcontratista aprobada — {agency} ({week_range})', preheader: 'La factura {invoice_number} fue aprobada.',
         body: '# Factura de subcontratista aprobada\n\nLa siguiente factura fue aprobada.\n\nSubcontratista: {agency}\nProyecto: {project}\nSitio: {site}\nSemana: {week_range}\nNúmero de factura: {invoice_number}\nAprobada por: {approved_by}\n\n{link}' },
+    },
+  },
+  agency_portal_invite: {
+    key: 'agency_portal_invite', name: 'Agency portal invitation', when: 'Sent to a new agency portal user after a Fairfield admin approves the account the agency asked for.',
+    sender: 'admin', required: '{link}', fields: ['first_name', 'agency', 'role', 'link', 'text_number'],
+    cta: { en: 'Open the agency portal', es: 'Abrir el portal de la agencia' },
+    defaults: {
+      en: { subject: 'Your {agency} portal access for Fairfield Response Group', preheader: 'Sign in with this email address. We send you a code each time.',
+        body: '# Your agency portal access\n\nHi {first_name},\n\n{agency} added you to its staffing agency portal for Fairfield Response Group.\n\nRole: {role}\n\nSign in with this email address. We send you a code each time, so there is no password.\n\n{link}' },
+      es: { subject: 'Tu acceso al portal de {agency} para Fairfield Response Group', preheader: 'Entra con este correo. Te enviamos un código cada vez.',
+        body: '# Tu acceso al portal de la agencia\n\nHola {first_name},\n\n{agency} te agregó a su portal de agencia para Fairfield Response Group.\n\nPuesto: {role}\n\nEntra con este correo. Te enviamos un código cada vez; no hay contraseña.\n\n{link}' },
     },
   },
   leave_by: {
@@ -418,13 +429,13 @@ export function sampleVars(key: EmailKey, lang: Lang, textNumber?: string): Vars
     onboarding_link: '/onboard/sample-link', onboarding_resend: '/onboard/sample-link', onboarding_complete: '', verification_code: '',
     application_edit: '/apply/edit/sample-link', workforce_invite: '/apply/sample-link', portal_invitation: '/portal/accept-invite/sample-link',
     booked: '/confirm/sample-link', checkin_open: '/confirm/sample-link', checkin_last_call: '/confirm/sample-link', unassigned_notice: '/confirm/sample-link', leave_by: '/arrive/sample-link',
-    agency_invoice_approved: '/vendor/agency/invoices',
+    agency_invoice_approved: '/vendor/agency/invoices', agency_portal_invite: '/vendor/agency/login',
   };
   return {
     first_name: lang === 'es' ? 'María' : 'Alex', project: 'Sample Storm Response', site: 'Sample Site #1001', city_state: 'Tampa, FL',
     position: lang === 'es' ? 'Trabajador general' : 'General Laborer', report_date: formatReportDate('2027-01-11', lang), pay: '$20/hr',
     link: paths[key] ? `https://fairfieldrg.com${paths[key]}` : '', text_number: textNumber || formatPhone(COMPANY_TEXT_E164), code: '123456', expires_minutes: '10',
-    agency: 'Sample Staffing LLC', week_range: weekRangeUS('2026-11-30'), invoice_number: 'AINV-0042', amount: '$3,340.00', approved_by: 'Jordan Lee',
+    role: 'Recruiter', agency: 'Sample Staffing LLC', week_range: weekRangeUS('2026-11-30'), invoice_number: 'AINV-0042', amount: '$3,340.00', approved_by: 'Jordan Lee',
     address: '100 Sample Rd', report_time: lang === 'es' ? 'sáb 12 dic, 0600 ET' : 'Sat Dec 12, 0600 ET', deadline: lang === 'es' ? 'vie 11 dic, 1800 ET' : 'Fri Dec 11, 1800 ET',
   };
 }

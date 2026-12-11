@@ -36,6 +36,7 @@ export type TrackerPayment = { date: string; amount: number; method: string | nu
 export type TrackerInvoice = {
   id: string; number: string | null; agency_number: string | null; task_order_id: string; task_order_number: string; project_id: string | null; project_name: string | null; location_name: string;
   week_start: string; week_end: string; status: InvoiceStatus; total: number; submitted_at: string; decided_at: string | null; shared_note: string | null; approved_by: string | null;
+  invoice_date: string; net_days: number; due_date: string; overdue: boolean;
   paid_amount: number; balance: number; payments: TrackerPayment[]; statement: WeekStatement;
   // FF side only
   vendor_bill_id?: string | null; vendor_bill_number?: string | null; approval_email_at?: string | null; current_total?: number | null;
@@ -64,11 +65,11 @@ export function pendingActions(invoices: TrackerInvoice[], weeks: TrackerWeek[],
   if (side === 'agency') return weeks.filter((w) => weekStatus(w).waitingOn === 'agency').length;
   return weeks.filter((w) => !liveInvoice(w) && w.review.disputed > 0).length + invoices.filter((i) => i.status === 'submitted').length;
 }
-export type TrackerSummary = { totalApproved: number; paid: number; unpaidCount: number; pendingApproval: number; pendingCount: number; outstanding: number };
+export type TrackerSummary = { overdueCount: number; totalApproved: number; paid: number; unpaidCount: number; pendingApproval: number; pendingCount: number; outstanding: number };
 export function trackerSummary(invoices: TrackerInvoice[]): TrackerSummary {
   const approved = invoices.filter((i) => i.status === 'approved'), pending = invoices.filter((i) => i.status === 'submitted');
   const sum = (rows: TrackerInvoice[], f: (i: TrackerInvoice) => number) => Math.round(rows.reduce((n, i) => n + Number(f(i) || 0), 0) * 100) / 100;
-  return { totalApproved: sum(approved, (i) => i.total), paid: sum(approved, (i) => i.paid_amount), unpaidCount: approved.filter((i) => Number(i.balance) > 0).length,
+  return { overdueCount: approved.filter((i) => i.overdue).length, totalApproved: sum(approved, (i) => i.total), paid: sum(approved, (i) => i.paid_amount), unpaidCount: approved.filter((i) => Number(i.balance) > 0).length,
     pendingApproval: sum(pending, (i) => i.total), pendingCount: pending.length, outstanding: sum(approved, (i) => i.balance) };
 }
 export type TrackerFilter = { project: string; week: string; approval: string; payment: string };

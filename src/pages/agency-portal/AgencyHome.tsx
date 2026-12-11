@@ -1,18 +1,18 @@
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, CircleAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import type { AgencyOutlet } from '@/components/agency-portal/AgencyShell';
-import { useAgencyPortalTaskOrders, useAgencyPortalUsers } from '@/hooks/useAgencyPortal';
+import { AgencyAccountsCard } from '@/components/agency-portal/AgencyAccountsCard';
+import { useAgencyPortalTaskOrders } from '@/hooks/useAgencyPortal';
+import { canOpen } from '@/lib/agencyAccounts';
 import { formatLocalDate } from '@/lib/dateUtils';
 
-const ROLE: Record<string, string> = { agency_admin: 'Agency admin', agency_coordinator: 'Coordinator' };
 
 /** Agency portal home: the task orders issued to this agency, what is still needed, and who has access. */
 export default function AgencyHome() {
   const { me } = useOutletContext<AgencyOutlet>();
   const orders = useAgencyPortalTaskOrders();
-  const users = useAgencyPortalUsers(me.role === 'agency_admin');
   return (
     <div className="space-y-6">
       <section aria-label="Task orders" className="space-y-3">
@@ -38,18 +38,7 @@ export default function AgencyHome() {
           })}</ul>}
       </section>
 
-      {me.role === 'agency_admin' && (
-        <Card>
-          <CardHeader><CardTitle className="text-lg">People with portal access</CardTitle><CardDescription>Fairfield Response Group adds and removes access. Ask your contact to change this list.</CardDescription></CardHeader>
-          <CardContent>
-            {users.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : users.isError ? <p role="alert" className="text-sm text-destructive">Could not load the list.</p>
-              : <ul className="divide-y rounded-md border" data-testid="agency-portal-users">{(users.data ?? []).map((u) => (
-                <li key={u.email} className="p-3 text-sm"><div className="break-words font-medium">{u.full_name} <Badge variant="outline" className="ml-1">{ROLE[u.role] ?? u.role}</Badge></div>
-                  <p className="break-all text-muted-foreground">{u.email}{u.status === 'invited' ? ' · has not signed in yet' : ''}</p></li>
-              ))}</ul>}
-          </CardContent>
-        </Card>
-      )}
+      {canOpen(me.role, 'accounts') && <AgencyAccountsCard />}
     </div>
   );
 }

@@ -23,7 +23,9 @@ export type WorkerExtras = { emergency: { name: string; relationship: string | n
   certifications: { id: string; name: string; organization: string | null; expiry_date: string | null }[]; id_on_file: boolean };
 export type ExtrasPatch = { emergency?: { name: string; relationship?: string; phone: string }; languages?: string[];
   add_certifications?: { name: string; organization?: string; expiry_date?: string }[]; remove_certifications?: string[] };
-export const fetchProfileGaps = (auth: ProfileAuth) => call<{ ok: true; first_name: string; gaps: Gap[]; extras?: WorkerExtras | null } & Partial<LinkLock>>({ action: "get", ...auth });
+/** A staffing agency worker's page shows the agency's own name and logo, "for Fairfield Response Group". */
+export type AgencyBrand = { name: string; logo_url: string | null };
+export const fetchProfileGaps = (auth: ProfileAuth) => call<{ ok: true; first_name: string; gaps: Gap[]; extras?: WorkerExtras | null; brand?: AgencyBrand | null } & Partial<LinkLock>>({ action: "get", ...auth });
 export const saveWorkerExtras = (auth: ProfileAuth, extras: ExtrasPatch) => call<{ ok: true; extras: WorkerExtras }>({ action: "extras_save", ...auth, extras });
 export const uploadWorkerId = async (auth: ProfileAuth, file: File) => {
   const bytes = new Uint8Array(await file.arrayBuffer());
