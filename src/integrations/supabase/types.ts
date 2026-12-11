@@ -6024,6 +6024,7 @@ export type Database = {
           personnel_id: string
           role_label: string | null
           shift_choice: string | null
+          source_application_id: string | null
           status: string
           unassigned_at: string | null
         }
@@ -6039,6 +6040,7 @@ export type Database = {
           personnel_id: string
           role_label?: string | null
           shift_choice?: string | null
+          source_application_id?: string | null
           status?: string
           unassigned_at?: string | null
         }
@@ -6053,6 +6055,7 @@ export type Database = {
           personnel_id?: string
           role_label?: string | null
           shift_choice?: string | null
+          source_application_id?: string | null
           status?: string
           unassigned_at?: string | null
         }
@@ -6076,6 +6079,13 @@ export type Database = {
             columns: ["personnel_id"]
             isOneToOne: false
             referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "location_assignments_source_application_id_fkey"
+            columns: ["source_application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
             referencedColumns: ["id"]
           },
         ]
@@ -10257,6 +10267,7 @@ export type Database = {
           id: string
           job_description: string | null
           location_address: string | null
+          location_id: string | null
           location_lat: number | null
           location_lng: number | null
           lodging_notes: string | null
@@ -10286,6 +10297,7 @@ export type Database = {
           id?: string
           job_description?: string | null
           location_address?: string | null
+          location_id?: string | null
           location_lat?: number | null
           location_lng?: number | null
           lodging_notes?: string | null
@@ -10314,6 +10326,7 @@ export type Database = {
           id?: string
           job_description?: string | null
           location_address?: string | null
+          location_id?: string | null
           location_lat?: number | null
           location_lng?: number | null
           lodging_notes?: string | null
@@ -10334,6 +10347,13 @@ export type Database = {
           work_summary_polished?: Json | null
         }
         Relationships: [
+          {
+            foreignKeyName: "project_task_orders_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "project_task_orders_project_id_fkey"
             columns: ["project_id"]
@@ -15018,6 +15038,17 @@ export type Database = {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean
       }
+      _place_on_site: {
+        Args: {
+          p_allow_pending?: boolean
+          p_application: string
+          p_by: string
+          p_location: string
+          p_person: string
+          p_role: string
+        }
+        Returns: string
+      }
       _profile_gaps_core: {
         Args: { p_id: string; p_posting_id?: string; p_type: string }
         Returns: {
@@ -15097,6 +15128,10 @@ export type Database = {
         Args: { p_stay: string }
         Returns: undefined
       }
+      _request_roster_backfill: {
+        Args: { p_by: string; p_dry: boolean; p_request: string }
+        Returns: Json
+      }
       _shift_end_for: {
         Args: { p_in: string; p_location: string }
         Returns: string
@@ -15164,6 +15199,10 @@ export type Database = {
       }
       approval_other_jobs: {
         Args: { p_application_ids: string[]; p_links?: Json }
+        Returns: Json
+      }
+      approval_site_options: {
+        Args: { p_application_ids: string[] }
         Returns: Json
       }
       approve_join_request: { Args: { p_request: string }; Returns: Json }
@@ -15988,6 +16027,15 @@ export type Database = {
           reason: string
         }[]
       }
+      place_approved_application: {
+        Args: {
+          p_application_id: string
+          p_location_id?: string
+          p_personnel_id?: string
+          p_project_only?: boolean
+        }
+        Returns: Json
+      }
       position_capability_category_ids: {
         Args: { p_label: string }
         Returns: string[]
@@ -16161,6 +16209,10 @@ export type Database = {
       }
       request_closed_shift_extension: {
         Args: { p_reason: string; p_token: string; p_until: string }
+        Returns: Json
+      }
+      request_roster_backfill: {
+        Args: { p_dry_run?: boolean; p_request_id: string }
         Returns: Json
       }
       request_shift_extension: {
