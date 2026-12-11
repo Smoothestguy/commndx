@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "../client";
 import { toast } from "sonner";
 import { useAuditLog, computeChanges } from "@/hooks/useAuditLog";
@@ -76,6 +76,29 @@ async function isQuickBooksConnected(): Promise<boolean> {
 
 /** List columns: everything except bank numbers, signature images and the private sign-up token, which only the vendor's own page reads. */
 export const VENDOR_LIST_COLUMNS = "id,name,email,phone,company,specialty,status,rating,created_at,updated_at,insurance_expiry,license_number,w9_on_file,vendor_type,address,city,state,zip,tax_id,track_1099,billing_rate,payment_terms,account_number,default_expense_category_id,opening_balance,notes,user_id,is_active,merged_into_id,merged_at,merged_by,merge_reason,onboarding_status,onboarding_completed_at,business_type,contact_name,contact_title,years_in_business,website,bank_name,bank_account_type,w9_signed_at,vendor_agreement_signed_at,deleted_at,deleted_by,citizenship_status,immigration_status,itin,logo_url";
+
+export type VendorTab = "agency" | "individual" | "supplier" | "other";
+export const VENDOR_TABS: { value: VendorTab; label: string }[] = [
+  { value: "agency", label: "Staffing agencies" },
+  { value: "individual", label: "Individual contractors" },
+  { value: "supplier", label: "Stores & suppliers" },
+  { value: "other", label: "Other" },
+];
+/** One list row: only what the list shows. No tax id, bank numbers or signatures. */
+export interface VendorRow { id: string; name: string; email: string | null; phone: string | null; company: string | null; specialty: string | null; status: "active" | "inactive"; vendor_type: VendorType;
+  onboarding_status: string | null; created_at: string; people: number; tab: VendorTab; needs_review: boolean }
+export interface VendorPage { rows: VendorRow[]; total: number; tabs: Record<VendorTab, number>; needs_review: number; active: number; inactive: number; all: number }
+/** One page of the vendors list, searched, filtered and grouped on the server (`vendors_page`). */
+export const useVendorsPage = (o: { tab: VendorTab; search: string; status: "all" | "active" | "inactive"; page: number; size: number }) =>
+  useQuery({
+    queryKey: ["vendors", "page", o.tab, o.search, o.status, o.page, o.size],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("vendors_page", { p_tab: o.tab, p_search: o.search, p_status: o.status, p_limit: o.size, p_offset: (o.page - 1) * o.size });
+      if (error) throw error;
+      return data as VendorPage;
+    },
+  });
 
 /** Id and name only, for pickers and labels (the full list is over 1 MB). */
 export const useVendorOptions = () =>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AgencyPortalLinks } from '@/components/vendors/AgencyPortalLinks';
 import { VendorLogoUpload } from '@/components/vendors/VendorLogoUpload';
 import { useNavigate, Link } from "react-router-dom";
@@ -22,9 +22,6 @@ import { VendorCard } from "@/components/vendors/VendorCard";
 import { VendorStats } from "@/components/vendors/VendorStats";
 import { VendorFilters } from "@/components/vendors/VendorFilters";
 import { VendorEmptyState } from "@/components/vendors/VendorEmptyState";
-import { TablePagination } from "@/components/shared/TablePagination";
-import { PersonnelCard } from "@/components/personnel/PersonnelCard";
-import { PersonnelStats } from "@/components/personnel/PersonnelStats";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { toast } from "sonner";
 import {
@@ -58,7 +55,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  useVendors,
+  useVendorsPage,
+  VENDOR_TABS,
+  type VendorTab,
   useAddVendor,
   useUpdateVendor,
   useDeleteVendor,
@@ -67,7 +66,12 @@ import {
   Vendor,
   VendorType,
 } from "@/integrations/supabase/hooks/useVendors";
-import { usePersonnel } from "@/integrations/supabase/hooks/usePersonnel";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { useSearchParams } from "react-router-dom";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { PageSizeBar } from "@/components/staffing/PageSizeBar";
+import { readPageSize, savePageSize, pageWindow } from "@/lib/pageSize";
 import { useExpenseCategories } from "@/integrations/supabase/hooks/useExpenseCategories";
 import { useQuickBooksConfig, useSyncSingleVendor, useImportVendorsFromQB, useQuickBooksVendorMappings } from "@/integrations/supabase/hooks/useQuickBooks";
 import { QuickBooksSyncBadge } from "@/components/quickbooks/QuickBooksSyncBadge";
@@ -144,10 +148,10 @@ const initialFormData: VendorFormData = {
   notes: "",
 };
 
+const VENDOR_SIZE_KEY = "vendors-page-size";
+
 const Vendors = () => {
   const navigate = useNavigate();
-  const { data: vendors, isLoading: vendorsLoading, error: vendorsError, refetch: refetchVendors, isFetching: vendorsFetching } = useVendors();
-  const { data: personnelData, isLoading: personnelLoading, error: personnelError, refetch: refetchPersonnel, isFetching: personnelFetching } = usePersonnel();
   const { data: expenseCategories } = useExpenseCategories("vendor");
   
   const addVendor = useAddVendor();
@@ -168,9 +172,6 @@ const Vendors = () => {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | VendorType>("all");
-  const [sortBy, setSortBy] = useState<"name" | "company" | "vendor_type">("name");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingVendor, setEditingVendor] = useState<Vendor | null>(null);
   const [isOnboardingDialogOpen, setIsOnboardingDialogOpen] = useState(false);
@@ -188,80 +189,29 @@ const Vendors = () => {
 
   const [formData, setFormData] = useState<VendorFormData>(initialFormData);
 
-  // Pagination state
-  const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-
-  // Reset page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, statusFilter, typeFilter]);
-
-  // Check if we're showing personnel data
-  const isPersonnelView = typeFilter === "personnel";
-  const isLoading = isPersonnelView ? personnelLoading : vendorsLoading;
-  const error = isPersonnelView ? personnelError : vendorsError;
-  const isFetching = isPersonnelView ? personnelFetching : vendorsFetching;
-  const refetch = isPersonnelView ? refetchPersonnel : refetchVendors;
-
-  // Filter personnel data
-  const filteredPersonnel = personnelData
-    ?.filter((p) => {
-      const fullName = `${p.first_name} ${p.last_name}`.toLowerCase();
-      const phoneSearch = search.replace(/\D/g, ''); // Strip non-digits for phone matching
-      const matchesSearch =
-        fullName.includes(search.toLowerCase()) ||
-        p.email.toLowerCase().includes(search.toLowerCase()) ||
-        (p.phone && phoneSearch.length > 0 && p.phone.includes(phoneSearch));
-
-      const matchesStatus = statusFilter === "all" || p.status === statusFilter;
-
-      return matchesSearch && matchesStatus;
-    })
-    .sort((a, b) => {
-      const aName = `${a.first_name} ${a.last_name}`.toLowerCase();
-      const bName = `${b.first_name} ${b.last_name}`.toLowerCase();
-      const comparison = aName.localeCompare(bName);
-      return sortOrder === "asc" ? comparison : -comparison;
-    }) || [];
-
-  // Filter vendors (exclude personnel type when in "all" view since we show them separately)
-  const filteredVendors =
-    vendors
-      ?.filter((v) => {
-        // When showing "all", exclude personnel type vendors (they're in personnel table)
-        if (typeFilter === "all" && v.vendor_type === "personnel") {
-          return false;
-        }
-        
-      const searchLower = search.toLowerCase();
-      const phoneSearch = search.replace(/\D/g, ''); // Strip non-digits for phone matching
-      const matchesSearch =
-        v.name.toLowerCase().includes(searchLower) ||
-        v.email.toLowerCase().includes(searchLower) ||
-        (v.phone && phoneSearch.length > 0 && v.phone.includes(phoneSearch)) ||
-        (v.specialty && v.specialty.toLowerCase().includes(searchLower)) ||
-        (v.company && v.company.toLowerCase().includes(searchLower)) ||
-        (v.account_number && v.account_number.toLowerCase().includes(searchLower)) ||
-        (v.tax_id && v.tax_id.toLowerCase().includes(searchLower));
-
-        const matchesStatus = statusFilter === "all" || v.status === statusFilter;
-        const matchesType = typeFilter === "all" || v.vendor_type === typeFilter;
-
-        return matchesSearch && matchesStatus && matchesType;
-      })
-      .sort((a, b) => {
-        const aVal = (a[sortBy] || "").toLowerCase();
-        const bVal = (b[sortBy] || "").toLowerCase();
-        const comparison = aVal.localeCompare(bVal);
-        return sortOrder === "asc" ? comparison : -comparison;
-      }) || [];
-
-  // Calculate stats - exclude personnel type vendors
-  const vendorsExcludingPersonnelType = vendors?.filter((v) => v.vendor_type !== "personnel") || [];
-  const total = vendorsExcludingPersonnelType.length;
-  const active = vendorsExcludingPersonnelType.filter((v) => v.status === "active").length;
-  const inactive = vendorsExcludingPersonnelType.filter((v) => v.status === "inactive").length;
+  // One page at a time: the tab, search and status are applied on the server; the tab and page live in the URL.
+  const [params, setParams] = useSearchParams();
+  const tab: VendorTab = (VENDOR_TABS.find((t) => t.value === params.get("tab"))?.value ?? "agency");
+  const pageNo = Math.max(1, Number(params.get("page")) || 1);
+  const [pageSize, setPageSize] = useState(() => readPageSize(VENDOR_SIZE_KEY, 50));
+  const query = useDebouncedValue(search.trim());
+  const setPage = (n: number, push = true) => setParams((prev) => { const next = new URLSearchParams(prev); if (n <= 1) next.delete("page"); else next.set("page", String(n)); return next; }, { replace: !push });
+  const setTab = (t: VendorTab) => { setSelectedVendors([]); setParams((prev) => { const next = new URLSearchParams(prev); next.set("tab", t); next.delete("page"); return next; }); };
+  const firstFilter = useRef(true);
+  useEffect(() => { if (firstFilter.current) { firstFilter.current = false; return; } setPage(1, false); setSelectedVendors([]); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [query, statusFilter, pageSize]);
+  const pageQ = useVendorsPage({ tab, search: query, status: statusFilter, page: pageNo, size: pageSize });
+  const pageRows = (pageQ.data?.rows ?? []) as unknown as Vendor[];
+  const tabTotal = pageQ.data?.total ?? 0;
+  const listPage = pageQ.data ? pageWindow(pageNo, pageSize, tabTotal).page : pageNo;
+  useEffect(() => { if (pageQ.data && listPage !== pageNo) setPage(listPage, false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [listPage, pageNo, !!pageQ.data]);
+  const isLoading = pageQ.isLoading, error = pageQ.error as Error | null, isFetching = pageQ.isFetching, refetch = pageQ.refetch;
+  const total = pageQ.data?.all ?? 0, active = pageQ.data?.active ?? 0, inactive = pageQ.data?.inactive ?? 0;
+  // The onboarding search needs every vendor's name and contact, loaded only when that dialog opens.
+  const onboardingList = useQuery({ queryKey: ["vendors", "onboarding-search"], enabled: isSendOnboardingSearchOpen, staleTime: 60000, queryFn: async () => {
+    const { data, error } = await supabase.from("vendors").select("id,name,email,phone,onboarding_status").order("name");
+    if (error) throw error;
+    return data as unknown as Vendor[];
+  } });
 
   // Selection handlers
   const handleSelectVendor = (id: string) => {
@@ -271,10 +221,10 @@ const Vendors = () => {
   };
 
   const handleSelectAll = () => {
-    if (selectedVendors.length === filteredVendors.length) {
+    if (selectedVendors.length === pageRows.length) {
       setSelectedVendors([]);
     } else {
-      setSelectedVendors(filteredVendors.map((v) => v.id));
+      setSelectedVendors(pageRows.map((v) => v.id));
     }
   };
 
@@ -342,9 +292,12 @@ const Vendors = () => {
       filterable: true,
       getValue: (item) => item.vendor_type,
       render: (item) => (
-        <Badge variant="outline" className={vendorTypeColors[item.vendor_type]}>
-          {item.vendor_type}
-        </Badge>
+        <span className="flex flex-wrap items-center gap-1">
+          <Badge variant="outline" className={vendorTypeColors[item.vendor_type]}>
+            {item.vendor_type}
+          </Badge>
+          {(item as { needs_review?: boolean }).needs_review && <Badge variant="outline" className="border-warning/50 text-warning" title="The saved type does not match how this vendor is used. Review it; nothing is changed automatically.">Needs review</Badge>}
+        </span>
       ),
     },
     { 
@@ -423,102 +376,11 @@ const Vendors = () => {
     },
   ];
 
-  // Personnel columns for EnhancedDataTable
-  const personnelColumns: EnhancedColumn<Personnel>[] = [
-    {
-      key: "name",
-      header: "Name",
-      sortable: true,
-      filterable: true,
-      getValue: (item) => `${item.first_name} ${item.last_name}`,
-      render: (item) => (
-        <Link
-          to={`/personnel/${item.id}`}
-          className="text-primary hover:underline font-medium"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {item.first_name} {item.last_name}
-        </Link>
-      ),
-    },
-    { 
-      key: "personnel_number", 
-      header: "ID",
-      sortable: true,
-      filterable: true,
-      getValue: (item) => item.personnel_number || "",
-    },
-    { 
-      key: "email", 
-      header: "Email",
-      sortable: true,
-      filterable: true,
-      getValue: (item) => item.email,
-    },
-    { 
-      key: "phone", 
-      header: "Phone",
-      sortable: true,
-      filterable: true,
-      getValue: (item) => item.phone || "",
-    },
-    {
-      key: "status",
-      header: "Status",
-      sortable: true,
-      filterable: true,
-      getValue: (item) => item.status || "active",
-      render: (item) => {
-        const status = item.status;
-        if (status === "do_not_hire") {
-          return <Badge variant="destructive">Do Not Hire</Badge>;
-        }
-        return <StatusBadge status={status === "inactive" ? "inactive" : "active"} />;
-      },
-    },
-    {
-      key: "everify_status",
-      header: "E-Verify",
-      sortable: true,
-      filterable: true,
-      getValue: (item) => item.everify_status || "pending",
-      render: (item) => {
-        const status = item.everify_status;
-        const colors: Record<string, string> = {
-          verified: "bg-green-600 text-white",
-          pending: "bg-secondary text-secondary-foreground",
-          rejected: "bg-destructive text-destructive-foreground",
-          expired: "border-border text-muted-foreground",
-          not_required: "border-border text-muted-foreground",
-        };
-        return (
-          <Badge variant="outline" className={colors[status || "pending"]}>
-            {status || "pending"}
-          </Badge>
-        );
-      },
-    },
-    {
-      key: "actions",
-      header: "",
-      sortable: false,
-      filterable: false,
-      render: (item) => (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={(e) => {
-            e.stopPropagation();
-            navigate(`/personnel/${item.id}`);
-          }}
-        >
-          <Edit className="h-4 w-4" />
-        </Button>
-      ),
-    },
-  ];
-
-  const handleEdit = (vendor: Vendor) => {
+  // The list carries only what it shows, so Edit reads the full record first.
+  const handleEdit = async (row: Vendor) => {
+    const { data, error } = await supabase.from("vendors").select("*").eq("id", row.id).maybeSingle();
+    if (error || !data) { toast.error("Could not open this vendor. Try again."); return; }
+    const vendor = data as unknown as Vendor;
     setEditingVendor(vendor);
     setFormData({
       name: vendor.name,
@@ -651,10 +513,10 @@ const Vendors = () => {
         keywords="vendor management, vendor contacts, supplier management, vendor profiles"
       />
       <PageLayout
-        title={isPersonnelView ? "Personnel" : "Vendors & Agencies"}
-        description={isPersonnelView ? "View your workforce and personnel records" : "Manage your vendor profiles and work orders"}
+        title="Vendors & Agencies"
+        description="Manage your vendor profiles and work orders"
         actions={
-          !isPersonnelView && (
+          (
             <div className="flex items-center gap-2">
               {qbConfig?.is_connected && (
                 <Button
@@ -683,18 +545,23 @@ const Vendors = () => {
         }
       >
         <PullToRefreshWrapper onRefresh={refetch} isRefreshing={isFetching}>
-          {/* Stats - Show personnel stats or vendor stats based on filter */}
-          {isPersonnelView ? (
-            <PersonnelStats />
-          ) : (
-            <VendorStats total={total} active={active} inactive={inactive} />
-          )}
+          <VendorStats total={total} active={active} inactive={inactive} />
+
+          <div role="tablist" aria-label="Vendor groups" className="mb-3 flex gap-1 overflow-x-auto rounded-lg bg-muted p-1" data-testid="vendor-tabs">
+            {VENDOR_TABS.map((t) => (
+              <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => setTab(t.value)} data-testid={`vendor-tab-${t.value}`}
+                className={`min-h-11 shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tab === t.value ? "bg-background text-foreground shadow" : "text-muted-foreground hover:text-foreground"}`}>
+                {t.label} <span className="tabular-nums">{pageQ.data ? pageQ.data.tabs[t.value] : "…"}</span>
+              </button>
+            ))}
+          </div>
+          {!!pageQ.data?.needs_review && <p className="mb-3 text-xs text-muted-foreground" data-testid="vendor-needs-review">{pageQ.data.needs_review} vendor{pageQ.data.needs_review === 1 ? "" : "s"} marked Needs review: the saved type does not match how the vendor is used. Nothing is changed automatically.</p>}
 
           {/* Search & Filters - Combined Row */}
           <div className="mb-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
             <div className="w-full sm:w-48 md:w-56 lg:w-64 shrink-0">
               <SearchInput
-                placeholder={isPersonnelView ? "Search personnel..." : "Search vendors..."}
+                placeholder="Search vendors..."
                 value={search}
                 onChange={setSearch}
                 className="bg-secondary border-border"
@@ -703,12 +570,6 @@ const Vendors = () => {
             <VendorFilters
               statusFilter={statusFilter}
               onStatusFilterChange={setStatusFilter}
-              typeFilter={typeFilter}
-              onTypeFilterChange={setTypeFilter}
-              sortBy={sortBy}
-              onSortByChange={setSortBy}
-              sortOrder={sortOrder}
-              onSortOrderChange={setSortOrder}
             />
           </div>
 
@@ -721,96 +582,34 @@ const Vendors = () => {
 
           {error && (
             <div className="text-center py-12 text-destructive">
-              Error loading {isPersonnelView ? "personnel" : "vendors"}: {error.message}
+              Error loading vendors: {error.message}
             </div>
           )}
 
           {/* Empty State */}
-          {!isLoading && !error && (isPersonnelView ? filteredPersonnel.length === 0 : filteredVendors.length === 0) && (
-            <VendorEmptyState
-              onAddVendor={isPersonnelView ? () => navigate("/personnel") : openNewDialog}
-              isFiltered={!!search || statusFilter !== "all" || typeFilter !== "all"}
-            />
+          {!isLoading && !error && pageRows.length === 0 && (
+            <VendorEmptyState onAddVendor={openNewDialog} isFiltered={!!query || statusFilter !== "all" || (pageQ.data?.all ?? 0) > 0} />
           )}
 
-          {/* Personnel View */}
-          {!isLoading && !error && isPersonnelView && filteredPersonnel.length > 0 && (
+          {!isLoading && !error && pageRows.length > 0 && (
             <>
+              <PageSizeBar noun="Vendors" className="mb-3" page={listPage} size={pageSize} total={tabTotal} busy={pageQ.isPlaceholderData} onPage={(n) => { setSelectedVendors([]); setPage(n); }} onSize={(n) => { savePageSize(VENDOR_SIZE_KEY, n); setPageSize(n); }} />
               {isMobile ? (
                 <div className="grid gap-4">
-                  {filteredPersonnel
-                    .slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)
-                    .map((person) => (
-                      <PersonnelCard
-                        key={person.id}
-                        personnel={person}
-                      />
-                    ))}
+                  {pageRows.map((vendor, index) => (
+                    <VendorCard key={vendor.id} vendor={vendor} onEdit={handleEdit} onDelete={handleDelete} index={index} isSelected={selectedVendors.includes(vendor.id)} onSelect={handleSelectVendor} />
+                  ))}
                 </div>
               ) : (
-                <EnhancedDataTable
-                  tableId="vendors-personnel"
-                  data={filteredPersonnel.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)}
-                  columns={personnelColumns}
-                  onRowClick={(person) => navigate(`/personnel/${person.id}`)}
-                />
+                <EnhancedDataTable tableId="vendors" data={pageRows} columns={vendorColumns} onRowClick={(vendor) => navigate(`/vendors/${vendor.id}`)} />
               )}
-              <TablePagination
-                currentPage={currentPage}
-                totalCount={filteredPersonnel.length}
-                rowsPerPage={rowsPerPage}
-                onPageChange={setCurrentPage}
-                onRowsPerPageChange={(size) => {
-                  setRowsPerPage(size);
-                  setCurrentPage(1);
-                }}
-              />
-            </>
-          )}
-
-          {/* Vendors View */}
-          {!isLoading && !error && !isPersonnelView && filteredVendors.length > 0 && (
-            <>
-              {isMobile ? (
-                <div className="grid gap-4">
-                  {filteredVendors
-                    .slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)
-                    .map((vendor, index) => (
-                      <VendorCard
-                        key={vendor.id}
-                        vendor={vendor}
-                        onEdit={handleEdit}
-                        onDelete={handleDelete}
-                        index={index}
-                        isSelected={selectedVendors.includes(vendor.id)}
-                        onSelect={handleSelectVendor}
-                      />
-                    ))}
-                </div>
-              ) : (
-                <EnhancedDataTable
-                  tableId="vendors"
-                  data={filteredVendors.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)} 
-                  columns={vendorColumns} 
-                  onRowClick={(vendor) => navigate(`/vendors/${vendor.id}`)}
-                />
-              )}
-              <TablePagination
-                currentPage={currentPage}
-                totalCount={filteredVendors.length}
-                rowsPerPage={rowsPerPage}
-                onPageChange={setCurrentPage}
-                onRowsPerPageChange={(size) => {
-                  setRowsPerPage(size);
-                  setCurrentPage(1);
-                }}
-              />
+              <PageSizeBar noun="Vendors" className="mt-3" page={listPage} size={pageSize} total={tabTotal} busy={pageQ.isPlaceholderData} onPage={(n) => { setSelectedVendors([]); setPage(n); window.scrollTo({ top: 0 }); }} onSize={(n) => { savePageSize(VENDOR_SIZE_KEY, n); setPageSize(n); }} />
             </>
           )}
         </PullToRefreshWrapper>
 
         {/* Bulk Actions Toolbar - Only show for vendors, not personnel */}
-        {!isPersonnelView && selectedVendors.length > 0 && (
+        {selectedVendors.length > 0 && (
           <div className="fixed bottom-24 left-1/2 -translate-x-1/2 bg-card border border-border rounded-lg shadow-lg p-4 flex items-center gap-4 z-40 animate-fade-in">
             <span className="text-sm font-medium">{selectedVendors.length} vendor(s) selected</span>
             <Button variant="outline" size="sm" onClick={() => setIsTypeChangeDialogOpen(true)}>
@@ -1193,7 +992,7 @@ const Vendors = () => {
         <SendOnboardingSearchDialog
           open={isSendOnboardingSearchOpen}
           onOpenChange={setIsSendOnboardingSearchOpen}
-          vendors={vendors || []}
+          vendors={onboardingList.data || []}
         />
 
         {onboardingVendor && (

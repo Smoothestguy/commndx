@@ -600,3 +600,18 @@
 - [x] Viewed at 390 / 768 / 1280 on a real project (viewing only)
 - [ ] Not exercised: pressing Link to site or Assign to site from this tab (both reuse the existing actions); a non-manager account (sees Assigned only)
 - [ ] The earlier People-tab message this one refines never arrived in this chat; built from this message alone
+
+# Three owner-approved items (2026-12-11)
+## A) Vendors list paging
+- [ ] 50 per page, 10/20/40/50/100 selector, server-side search and type filters, no bank numbers or signatures in the list query
+## B) Merge the owner's named duplicate personnel pairs
+- [ ] Reversible merge (soft-archive with merged_into_id, before/after audit snapshot, admin Undo merge, no hard deletes), tested on made-up records
+- [ ] Preview for the named pairs: primary choice, contacts kept, roster kept, overlapping time listed (Luis Urdaneta week 11/16)
+- [ ] Run on the named pairs only; never Leegor Guevara, Kobe Dunn / Kobe Augustin, or name-only matches
+- [ ] "Confirm your contact info" on next login; nobody contacted; QuickBooks untouched; report the merged list
+## C) Contract labor / agency / customer / office staff
+- [ ] One derived type from existing links
+- [ ] Recruiting messages only to contract labor and applicants, enforced in every sender
+- [ ] Agency/customer: project notices only while on the roster; no W-9/direct-deposit onboarding or reminders; "Employed by …" on the profile
+- [ ] Commute logging and travel time only for contract labor
+- [ ] Workforce type filter; Vendors tabs with "Needs review" badge

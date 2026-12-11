@@ -16880,6 +16880,15 @@ export type Database = {
           reason: string
         }[]
       }
+      personnel_kind: { Args: { p_id: string }; Returns: string }
+      personnel_kinds: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          employer: string
+          kind: string
+          person_id: string
+        }[]
+      }
       place_approved_application: {
         Args: {
           p_application_id: string
@@ -17242,6 +17251,16 @@ export type Database = {
         Returns: Json
       }
       validate_onboarding_token: { Args: { p_token: string }; Returns: Json }
+      vendors_page: {
+        Args: {
+          p_limit?: number
+          p_offset?: number
+          p_search?: string
+          p_status?: string
+          p_tab?: string
+        }
+        Returns: Json
+      }
       verify_cron_secret: { Args: { p_token: string }; Returns: boolean }
       watchdog_auto_resolve_stale: {
         Args: Record<PropertyKey, never>

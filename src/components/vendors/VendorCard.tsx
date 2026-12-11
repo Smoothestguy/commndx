@@ -52,6 +52,7 @@ export const VendorCard = ({ vendor, onEdit, onDelete, index, isSelected, onSele
                 <Badge variant="outline" className={vendorTypeColors[vendor.vendor_type]}>
                   {vendor.vendor_type}
                 </Badge>
+                {(vendor as { needs_review?: boolean }).needs_review && <Badge variant="outline" className="border-warning/50 text-warning">Needs review</Badge>}
               </div>
             </div>
             <div className="flex items-center gap-1">
