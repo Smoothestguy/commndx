@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { LifecycleStatus, useCurrentStatus, useOnSiteMap, useSetStatus, useStatusProjects } from "@/integrations/supabase/hooks/usePersonnelStatus";
 
 export const STATUS_LABEL: Record<LifecycleStatus, string> = {
-  available: "Available", unavailable: "Unavailable", standby: "Standby", mobilizing: "Mobilizing", activated: "Activated", demobilized: "Demobilized",
+  available: "Available", unavailable: "Unavailable", standby: "Standby", mobilizing: "Mobilizing", activated: "Activated", demobilized: "Unassigned from project (available)",
 };
 
 export function statusBadgeClass(s: LifecycleStatus) {
@@ -52,7 +52,7 @@ export function StatusProjectDialog({ open, onOpenChange, personnelIds, status, 
   if (open !== lastOpen) { setLastOpen(open); if (open) { setProjectId(defaultProjectId ?? ""); setNote(""); } }
 
   const needsProject = status !== "demobilized";
-  const title = status === "standby" ? "Put on standby" : status === "mobilizing" ? "Mobilize" : status === "activated" ? "Activate" : "Demobilize";
+  const title = status === "standby" ? "Put on standby" : status === "mobilizing" ? "Mobilize" : status === "activated" ? "Activate" : "Unassign from project";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm" onClick={(e) => e.stopPropagation()}>
@@ -139,7 +139,7 @@ export function PersonnelStatusButton({ personnelId, className, projectId, proje
           <DropdownMenuItem onClick={() => setDlg("standby")}>Put on Standby…</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDlg("mobilizing")}>Mobilize…</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDlg("activated")}>Activate…</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setDlg("demobilized")}>Demobilize</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setDlg("demobilized")}>Unassign from project</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <StatusProjectDialog open={!!dlg} onOpenChange={(o) => !o && setDlg(null)} personnelIds={[personnelId]}

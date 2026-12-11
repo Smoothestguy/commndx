@@ -91,7 +91,7 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
               {canWrite && r.hasStay && <DropdownMenuItem className="min-h-10" onSelect={() => onEditTimes(r.id)}>Edit times…</DropdownMenuItem>}
               {canWrite && r.onRoster && !r.hasStay && (['day_off', 'other_site', 'no_show'] as const).filter(x => x !== r.status).map(x => <DropdownMenuItem key={x} className="min-h-10" onSelect={() => onResolve([r.id], x)}>{DAY_STATUS_LABEL[x]}</DropdownMenuItem>)}
               {canWrite && r.resolutionId && <DropdownMenuItem className="min-h-10" onSelect={() => onClearMark(r.resolutionId!)}>Clear “{DAY_STATUS_LABEL[r.status]}”</DropdownMenuItem>}
-              {canWrite && r.onRoster && !r.demobilized && <DropdownMenuItem className="min-h-10 text-destructive" onSelect={() => onDemob(r.id)}>Demobilize…</DropdownMenuItem>}
+              {canWrite && r.onRoster && !r.demobilized && <DropdownMenuItem className="min-h-10 text-destructive" onSelect={() => onDemob(r.id)}>Unassign from project…</DropdownMenuItem>}
               {canWrite && <DropdownMenuSeparator />}
               <DropdownMenuItem asChild className="min-h-10"><Link to={`/personnel/${r.id}`}>Open profile</Link></DropdownMenuItem>
             </DropdownMenuContent></DropdownMenu>

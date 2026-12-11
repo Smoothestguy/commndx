@@ -17,6 +17,8 @@ export interface LocationRequirement {
 export interface LocationAssignment {
   /** Day/night picked by the worker through the assignment confirmation link. */
   shift_choice?: "day" | "night" | null;
+  /** The person's own report date; the site start date applies when empty. */
+  report_date?: string | null;
   id: string;
   location_id: string;
   personnel_id: string;
@@ -25,7 +27,7 @@ export interface LocationAssignment {
   assigned_at: string | null;
   mission_day?: string | null;
   mission_note?: string | null;
-  /** Current lifecycle status is Demobilized: assignment and history stay, but not counted as staffed. */
+  /** Unassigned from project (lifecycle status "demobilized" in the data): assignment and history stay, but not counted as staffed. */
   demobilized?: boolean;
   personnel: { first_name: string | null; last_name: string | null; status: string | null; phone: string | null } | null;
 }
@@ -135,7 +137,7 @@ export function useLocationAssignments(locationId?: string) {
     enabled: !!locationId,
     queryFn: async () => {
       const { data, error } = await db.from("location_assignments")
-        .select("id, location_id, personnel_id, role_label, status, assigned_at, mission_day, mission_note, shift_choice")
+        .select("id, location_id, personnel_id, role_label, status, assigned_at, mission_day, mission_note, shift_choice, report_date")
         .eq("location_id", locationId).eq("status", "active").order("assigned_at", { ascending: true });
       if (error) throw error;
       const rows = (data ?? []) as Omit<LocationAssignment, "personnel">[];

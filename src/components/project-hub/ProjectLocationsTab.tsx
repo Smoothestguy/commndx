@@ -346,7 +346,7 @@ export function ProjectLocationsTab({ projectId, projectName, deploymentMode = f
                 <LocationDocumentsLine projectId={projectId} locationId={l.id} documents={documents} signatures={signatures} />
                 {canWrite && <LocationKioskActions location={l} />}
                 <AuthorizationBadge value={authorization.data?.[l.id]} />
-                <LocationStaffing locationId={l.id} summary={staffing?.[l.id]} canWrite={canWrite} projectId={l.project_id} locationName={l.name} timezone={l.timezone} />
+                <LocationStaffing locationId={l.id} summary={staffing?.[l.id]} canWrite={canWrite} projectId={l.project_id} locationName={l.name} timezone={l.timezone} mobeDate={l.mobe_date} />
                 <LocationAssets projectId={l.project_id} locationId={l.id} locationName={l.name} canWrite={canWrite} locationNames={locationNames} />
                 <LocationLodging projectId={projectId} locationId={l.id} housingBy={l.housing_provided_by} canWrite={canWrite} />
               </CardContent>

@@ -339,6 +339,12 @@ export function renderEmail(key: EmailKey, lang: Lang, stored: Partial<StoredTem
       if (!link) continue; // nothing to open (a message sent without a posting)
       html.push(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:8px auto 12px;"><tr><td bgcolor="#1d4ed8" style="border-radius:8px;"><a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:16px 32px;font-size:17px;font-weight:700;color:#ffffff !important;text-decoration:none;font-family:${FONT};">${esc(def.cta![lang])} →</a></td></tr></table><p style="text-align:center;margin:0 0 20px;font-size:14px;color:#374151;">${T.orTap[lang]} <a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8;word-break:break-all;">${esc(link)}</a></p>`);
       text.push(`${def.cta![lang]}:`, link, '');
+      // "Get directions": the person's own arrival link, which opens their map app. The street address is never printed.
+      if (v.directions_link) {
+        const d = esc(encodeURI(v.directions_link)), label = lang === 'es' ? 'Cómo llegar' : 'Get directions';
+        html.push(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:0 auto 20px;"><tr><td style="border-radius:8px;border:2px solid #1d4ed8;"><a href="${d}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 28px;font-size:16px;font-weight:700;color:#1d4ed8 !important;text-decoration:none;font-family:${FONT};">${label} →</a></td></tr></table>`);
+        text.push(`${label}:`, v.directions_link, '');
+      }
       continue;
     }
     if (t === '{code}' && def.required === '{code}') {

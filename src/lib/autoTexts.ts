@@ -14,7 +14,7 @@ export async function confirmManualRecipients(locationId: string, personnelIds: 
   try { bad = await manualTextIneligible(locationId, personnelIds); } catch { return personnelIds; }
   if (!bad.length) return personnelIds;
   const list = bad.slice(0, 8).map(b => `• ${names[b.id] || 'Person'} — ${b.reason}`).join('\n');
-  const msg = `${bad.length} of ${personnelIds.length} are demobilized/unassigned or otherwise not eligible:\n${list}${bad.length > 8 ? '\n…' : ''}\n\nSkip them? (OK = skip them, Cancel = more choices)`;
+  const msg = `${bad.length} of ${personnelIds.length} are unassigned from the project, not on this site's roster or otherwise not eligible:\n${list}${bad.length > 8 ? '\n…' : ''}\n\nSkip them? (OK = skip them, Cancel = more choices)`;
   if (window.confirm(msg)) return personnelIds.filter(id => !bad.some(b => b.id === id));
   if (window.confirm(`Send to all ${personnelIds.length}, including the ${bad.length} not eligible?`)) return personnelIds;
   return null;

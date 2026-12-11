@@ -43,6 +43,7 @@ import { ApplicationWatchdogCard } from "@/components/settings/ApplicationWatchd
 import { RecoverSmsPhotosCard } from "@/components/settings/RecoverSmsPhotosCard";
 import { DataHygieneCard } from "@/components/settings/DataHygieneCard";
 import { InvitationDefaultsCard } from "@/components/settings/InvitationDefaultsCard";
+import { AssignmentTextCard } from "@/components/settings/AssignmentTextCard";
 import { SigninProvidersCard } from "@/components/settings/SigninProvidersCard";
 import { ModulesCard } from '@/components/settings/ModulesCard';
 import { AutoTextsCard } from '@/components/settings/AutoTextsCard';
@@ -193,6 +194,7 @@ export default function Settings() {
             </Card>
           )}
 
+          {(role === "admin" || role === "manager") && <AssignmentTextCard />}
           {(role === "admin" || role === "manager") && <InvitationDefaultsCard />}
 
           {(role === "admin" || role === "manager") && <SigninProvidersCard />}

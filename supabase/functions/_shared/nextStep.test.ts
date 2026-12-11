@@ -1,5 +1,5 @@
 import { assertEquals, assert } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { nextStage, defaultStepText, stepTextProblem, fillLink, redactLink, stepChannels, whenLabel, groupKey, LINK } from './nextStep.ts';
+import { nextStage, defaultStepText, stepTextProblem, fillLink, redactLink, stepChannels, whenLabel, groupKey, LINK, CONFIRM } from './nextStep.ts';
 
 const base = { hasPhone: true, textBlocked: false, textExempt: false, quiet: false, hasEmail: true, emailBounced: false, emailOff: false, emailWording: true, allOff: false };
 
@@ -7,24 +7,25 @@ Deno.test('not onboarded gets onboarding first; everyone else gets the arrival l
   assertEquals(nextStage({ onboarded: false }), 'onboarding');
   assertEquals(nextStage({ onboarded: true }), 'arrival');
 });
-Deno.test('wording carries the link once and never an address or punch link', () => {
-  for (const stage of ['onboarding', 'arrival'] as const) for (const lang of ['en', 'es'] as const) {
-    const t = defaultStepText(stage, lang, { site: '5052 Palm Beach', city: 'West Palm Beach, FL', start: 'Sat Dec 12, 0600 EST' });
-    assertEquals(stepTextProblem(t), null);
+Deno.test('onboarding wording carries the link once and never an address or punch link', () => {
+  for (const lang of ['en', 'es'] as const) {
+    const t = defaultStepText(lang, { site: '5052 Palm Beach', city: 'West Palm Beach, FL', start: 'Sat, Dec 12 at 7:00 AM ET' });
+    assertEquals(stepTextProblem(t, 'onboarding'), null);
     assert(!/punch|check in|clock/i.test(t));
   }
-  assertEquals(defaultStepText('arrival', 'en', { site: '5052 Palm Beach', city: 'West Palm Beach, FL', start: 'Sat Dec 12, 0600 EST' }),
-    "FRG: You're assigned to 5052 Palm Beach, West Palm Beach, FL. Report Sat Dec 12, 0600 EST. Your day-one arrival link: {link}");
-  assert(defaultStepText('arrival', 'es', { site: 'A' }).includes('avisar tu llegada: {link}'));
-  assert(defaultStepText('onboarding', 'en', { site: 'A', city: 'B', start: 'S' }).includes('Finish onboarding to keep your spot: {link}'));
+  assert(defaultStepText('en', { site: 'A', city: 'B', start: 'S' }).includes('Finish onboarding to keep your spot: {link}'));
 });
-Deno.test('an edited text must keep the link exactly once', () => {
+Deno.test('an edited text keeps each personal link at most once; onboarding must keep its link', () => {
   assert(stepTextProblem('Hello'));
-  assert(stepTextProblem(`a ${LINK} b ${LINK}`));
-  assert(stepTextProblem(''));
+  assertEquals(stepTextProblem('Hello', 'arrival'), null);
+  assertEquals(stepTextProblem(`Directions: ${LINK}\nConfirm: ${CONFIRM}`, 'arrival'), null);
+  assert(stepTextProblem(`a ${LINK} b ${LINK}`, 'arrival'));
+  assert(stepTextProblem(`a ${CONFIRM} b ${CONFIRM}`, 'arrival'));
+  assert(stepTextProblem(`a ${LINK} ${CONFIRM}`, 'onboarding'));
+  assert(stepTextProblem('', 'arrival'));
   assert(stepTextProblem('x'.repeat(700) + LINK));
-  assertEquals(fillLink('Go: {link}', 'https://x/y'), 'Go: https://x/y');
-  assertEquals(redactLink('Go: {link}'), 'Go: (private link omitted)');
+  assertEquals(fillLink('Go: {link} / {confirm}', 'https://x/y', 'https://x/z'), 'Go: https://x/y / https://x/z');
+  assertEquals(redactLink('Go: {link} / {confirm}'), 'Go: (private link omitted) / (private link omitted)');
 });
 Deno.test('channels respect opt-out, quiet hours and preferences', () => {
   assertEquals(stepChannels(base).line, 'Will send by text and email');
@@ -34,11 +35,12 @@ Deno.test('channels respect opt-out, quiet hours and preferences', () => {
   assertEquals(stepChannels({ ...base, textBlocked: true, hasEmail: false }).line, 'Not allowed (opted out of texts; no email on file)');
   const off = stepChannels({ ...base, allOff: true });
   assertEquals([off.text, off.email], [false, false]);
-  assertEquals(stepChannels({ ...base, emailWording: false, textExempt: true }).text, false);
+  // Exempt from automatic worker texts does not block a message staff chose to send.
+  assertEquals(stepChannels({ ...base, emailWording: false, textExempt: true }).text, true);
 });
 Deno.test('date wording is site-local and translated', () => {
   const at = Date.parse('2026-12-12T11:00:00Z');
-  assertEquals(whenLabel(at, 'America/New_York', 'en'), 'Sat Dec 12, 0600 EST');
+  assertEquals(whenLabel(at, 'America/New_York', 'en'), 'Sat, Dec 12 at 6:00 AM ET');
   assert(/^s[aá]b/i.test(whenLabel(at, 'America/New_York', 'es')));
   assert(groupKey('arrival', 'en', 'a') !== groupKey('arrival', 'es', 'a'));
 });

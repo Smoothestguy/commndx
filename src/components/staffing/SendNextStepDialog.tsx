@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { toast } from "sonner";
-import { Loader2, Mail, MessageSquare, Moon } from "lucide-react";
+import { AlertTriangle, Loader2, Mail, MessageSquare, Moon } from "lucide-react";
+import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -10,12 +11,17 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { locationTimeIso } from "@/lib/manualTime";
+import { reportLabel, shiftName, type ShiftOption } from "@/lib/siteText";
 import { COMPANY_TEXT_E164, formatPhone } from "@/lib/emailTemplates";
-import { LINK, NEXT_STEP_MAX, STAGE_LABEL, stepTextProblem, type Stage, type StepLang } from "../../../supabase/functions/_shared/nextStep";
+import { CONFIRM, LINK, NEXT_STEP_MAX, STAGE_LABEL, stepTextProblem, type Stage, type StepLang } from "../../../supabase/functions/_shared/nextStep";
 
-interface Person { personnel_id: string; name: string; text: boolean; email: boolean; line: string; notes: string[]; to: string }
+interface Person { status?: string; shift?: "day" | "night" | null; report_at?: string | null; personnel_id: string; name: string; text: boolean; email: boolean; line: string; notes: string[]; to: string }
 interface Group { key: string; stage: Stage; lang: StepLang; text: string; people: Person[] }
-interface Preview { site: string; quiet: boolean; test_site: boolean; groups: Group[]; missing: { personnel_id: string; name: string; reason: string }[] }
+interface Preview { site: string; project_id?: string; zone?: string; tz?: string; shifts?: ShiftOption[]; poc?: { name: string | null; phone: string | null; problem: "missing" | "bad_phone" | null }; quiet: boolean; test_site: boolean; groups: Group[]; missing: { personnel_id: string; name: string; reason: string }[] }
 interface Result { personnel_id: string; status: string; reason?: string; text?: string | null; email?: string | null }
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {
@@ -28,28 +34,58 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-/** After "Assign to site": staff read the exact message each person would get, may edit it, then Send or Skip. Nothing is sent on its own. */
-export function SendNextStepDialog({ open, onOpenChange, locationId, personnelIds }: { open: boolean; onOpenChange: (open: boolean) => void; locationId: string; personnelIds: string[] }) {
+type Lines = { directions: boolean; report: boolean; poc: boolean; confirm: boolean };
+const ALL_LINES: Lines = { directions: true, report: true, poc: true, confirm: true };
+const LINE_LABELS: [keyof Lines, string][] = [["directions", "Directions link"], ["report", "Report time"], ["poc", "On-site contact"], ["confirm", "Confirmation link"]];
+/** Site-local "YYYY-MM-DDTHH:mm" for a date-time field. */
+const localInput = (iso: string, zone: string) => {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso));
+  const v = (k: string) => p.find((x) => x.type === k)?.value ?? "";
+  return `${v("year")}-${v("month")}-${v("day")}T${v("hour")}:${v("minute")}`;
+};
+
+/**
+ * "Send next step" (after Assign to site) and "Text site details" (from a roster): staff read the exact message each
+ * person would get, may set the shift, the report time and which lines go out, edit the wording, then Send or Skip.
+ * Nothing is sent on its own.
+ */
+export function SendNextStepDialog({ open, onOpenChange, locationId, personnelIds, source = "assign", title = "Send next step" }: {
+  open: boolean; onOpenChange: (open: boolean) => void; locationId: string; personnelIds: string[]; source?: "assign" | "site_details"; title?: string }) {
   const queryClient = useQueryClient();
   const ids = useMemo(() => [...new Set(personnelIds)].sort(), [personnelIds]);
+  const [shift, setShift] = useState<"own" | "day" | "night">("own");
+  const [report, setReport] = useState(""); // site-local date-time typed by staff; empty = each person's own
+  const [lines, setLines] = useState<Lines>(ALL_LINES);
+  useEffect(() => { if (open) { setShift("own"); setReport(""); setLines(ALL_LINES); } }, [open, locationId]);
+  const [zoneSeen, setZoneSeen] = useState("America/Chicago");
+  const reportIso = report ? locationTimeIso(report.split("T")[0], report.split("T")[1] || "", zoneSeen) : null;
+  const opts = useMemo(() => ({ ...(shift !== "own" ? { shift } : {}), ...(reportIso ? { report_at: reportIso } : {}), ...lines }), [shift, reportIso, lines]);
   const preview = useQuery({
-    queryKey: ["next-step-preview", locationId, ids],
-    enabled: open && ids.length > 0,
-    staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: false,
-    queryFn: () => call<Preview>({ mode: "preview", location_id: locationId, personnel_ids: ids }),
+    queryKey: ["next-step-preview", locationId, ids, source, opts],
+    enabled: open && ids.length > 0 && !!locationId,
+    staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: false, placeholderData: (prev) => prev,
+    queryFn: () => call<Preview>({ mode: "preview", location_id: locationId, personnel_ids: ids, source, opts }),
   });
+  useEffect(() => { if (preview.data?.zone) setZoneSeen(preview.data.zone); }, [preview.data?.zone]);
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [off, setOff] = useState<Set<string>>(new Set());
-  useEffect(() => { if (preview.data) { setTexts(Object.fromEntries(preview.data.groups.map((g) => [g.key, g.text]))); setOff(new Set()); } }, [preview.data]);
+  useEffect(() => { if (preview.data) setTexts(Object.fromEntries(preview.data.groups.map((g) => [g.key, g.text]))); }, [preview.data]);
+  useEffect(() => { if (open) setOff(new Set()); }, [open, locationId, ids]);
 
-  const groups = preview.data?.groups ?? [];
+  const data = preview.data;
+  const groups = data?.groups ?? [];
+  const zone = data?.zone ?? zoneSeen;
+  const arrivalPeople = groups.filter((g) => g.stage === "arrival").flatMap((g) => g.people);
+  const hasArrival = arrivalPeople.length > 0;
+  const noShift = arrivalPeople.filter((p) => !p.shift).length;
+  const defaults = [...new Set(arrivalPeople.map((p) => p.report_at).filter((d): d is string => !!d))].sort().slice(0, 3);
   const chosen = (g: Group) => g.people.filter((p) => (p.text || p.email) && !off.has(p.personnel_id));
   const total = groups.reduce((n, g) => n + chosen(g).length, 0);
-  const problems = Object.fromEntries(groups.map((g) => [g.key, chosen(g).some((p) => p.text) ? stepTextProblem(texts[g.key] ?? g.text) : null]));
+  const problems = Object.fromEntries(groups.map((g) => [g.key, chosen(g).some((p) => p.text) ? stepTextProblem(texts[g.key] ?? g.text, g.stage) : null]));
   const blocked = Object.values(problems).some(Boolean);
 
   const send = useMutation({
-    mutationFn: () => call<{ results: Result[] }>({ mode: "send", location_id: locationId,
+    mutationFn: () => call<{ results: Result[] }>({ mode: "send", location_id: locationId, source, opts,
       groups: groups.filter((g) => chosen(g).length > 0).map((g) => ({ key: g.key, text: texts[g.key] ?? g.text, personnel_ids: chosen(g).map((p) => p.personnel_id) })) }),
     onSuccess: ({ results }) => {
       const nameOf = (id: string) => groups.flatMap((g) => g.people).find((p) => p.personnel_id === id)?.name ?? "Person";
@@ -67,15 +103,60 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
     <Dialog open={open} onOpenChange={(v) => { if (!send.isPending) onOpenChange(v); }}>
       <DialogContent className="max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6" data-testid="next-step-dialog">
         <DialogHeader className="text-left">
-          <DialogTitle>Send next step</DialogTitle>
-          <DialogDescription>The assignment is saved. Nothing goes out unless you press Send. No street address or clock-in link is sent: people get one personal link. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{source === "assign" ? "The assignment is saved. " : ""}Nothing goes out unless you press Send. No street address or clock-in link is sent: people get their own directions and confirmation links. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
         </DialogHeader>
 
-        {preview.isLoading ? <div className="space-y-2">{[0, 1].map((k) => <Skeleton key={k} className="h-24 w-full" />)}</div>
-          : preview.error ? <p role="alert" className="text-sm text-destructive">The message could not be prepared. <Button variant="link" className="h-auto p-0" onClick={() => void preview.refetch()}>Retry</Button></p>
+        {preview.isLoading && !data ? <div className="space-y-2">{[0, 1].map((k) => <Skeleton key={k} className="h-24 w-full" />)}</div>
+          : preview.error && !data ? <p role="alert" className="text-sm text-destructive">The message could not be prepared. <Button variant="link" className="h-auto p-0" onClick={() => void preview.refetch()}>Retry</Button></p>
           : (
             <div className="space-y-4">
-              {preview.data?.quiet && <p className="flex items-start gap-2 rounded-md border p-2 text-xs text-muted-foreground"><Moon className="mt-0.5 h-3.5 w-3.5 shrink-0" />Quiet hours at the site (9 PM–7 AM): texts are held. Open Assign to site again after 7 AM and use “Send next step” next to their site.</p>}
+              {hasArrival && data && (
+                <section aria-label="Message options" className="space-y-3 rounded-md border p-3" data-testid="site-text-options">
+                  <div className="space-y-1">
+                    <Label htmlFor="site-text-shift">Shift</Label>
+                    <Select value={shift} onValueChange={(v) => setShift(v as typeof shift)}>
+                      <SelectTrigger id="site-text-shift" className="h-11"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="own">Each person's assigned shift</SelectItem>
+                        {(data.shifts ?? []).map((s) => <SelectItem key={s.key} value={s.key}>{shiftName(s)} {data.tz}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground" data-testid="shift-note">
+                      {shift !== "own" ? "Saved as their shift when the message is sent."
+                        : noShift > 0 && (data.shifts?.length ?? 0) > 1 ? `${noShift === arrivalPeople.length ? (noShift === 1 ? "No shift assigned yet" : "Nobody has a shift assigned yet") : `${noShift} of ${arrivalPeople.length} have no shift assigned`}: they are asked to choose their shift with the confirmation link.`
+                        : "From each person's assignment."}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={report ? "site-text-report" : undefined}>Report date and time · {data.tz}</Label>
+                    <p className="text-sm" data-testid="report-default">{report && reportIso ? reportLabel(Date.parse(reportIso), zone, "en") : defaults.length ? defaults.map((d) => reportLabel(Date.parse(d), zone, "en")).join(" · ") : "Not set"}
+                      {!report && <span className="block text-xs text-muted-foreground">Each person's own report date, otherwise the site start date.</span>}</p>
+                    {report ? (
+                      <div className="flex items-end gap-2">
+                        <div className="min-w-0 flex-1"><Input id="site-text-report" type="datetime-local" className="h-11" value={report} onChange={(e) => setReport(e.target.value)} /></div>
+                        <Button variant="outline" className="h-11 shrink-0" onClick={() => setReport("")}>Reset</Button>
+                      </div>
+                    ) : <Button variant="outline" className="h-11" onClick={() => setReport(localInput(defaults[0] ?? new Date().toISOString(), zone))}>Change for this message</Button>}
+                    {report && !reportIso && <p role="alert" className="text-xs text-destructive">That date and time is not valid.</p>}
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-3">
+                    {LINE_LABELS.map(([k, label]) => (
+                      <label key={k} className="flex min-h-11 items-center gap-2 text-sm">
+                        <Checkbox checked={lines[k] && !(k === "poc" && !!data.poc?.problem)} disabled={k === "poc" && !!data.poc?.problem} onCheckedChange={(v) => setLines((s) => ({ ...s, [k]: v === true }))} />{label}
+                      </label>
+                    ))}
+                  </div>
+                  {data.poc?.problem && (
+                    <p role="alert" className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning/10 p-2 text-xs" data-testid="fix-poc">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+                      <span><strong>Fix POC.</strong> {data.poc.problem === "missing" ? "This site has no on-site contact." : `The on-site contact has no valid phone number (name “${data.poc.name ?? ""}”, phone “${data.poc.phone ?? ""}”).`} The contact line is left out until it is fixed.
+                        {data.project_id && <> <Link className="font-medium text-primary underline" to={`/projects/${data.project_id}/locations/${locationId}`} onClick={() => onOpenChange(false)}>Open the site</Link></>}</span>
+                    </p>
+                  )}
+                </section>
+              )}
+              {preview.data?.quiet && <p className="flex items-start gap-2 rounded-md border p-2 text-xs text-muted-foreground"><Moon className="mt-0.5 h-3.5 w-3.5 shrink-0" />Quiet hours at the site (9 PM–7 AM): texts are held. Send again after 7 AM.</p>}
               {preview.data?.test_site && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Test site: nothing can be sent from it.</p>}
               {groups.map((g) => {
                 const value = texts[g.key] ?? g.text;
@@ -83,8 +164,8 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                 return (
                   <section key={g.key} aria-label={STAGE_LABEL[g.stage]} className="space-y-2 rounded-md border p-3" data-testid="next-step-group">
                     <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">{STAGE_LABEL[g.stage]}<Badge variant="outline" className="text-[10px] font-normal">{g.lang === "es" ? "Español" : "English"}</Badge></h3>
-                    <Textarea aria-label={`Text message (${g.lang === "es" ? "Spanish" : "English"})`} value={value} rows={4} maxLength={NEXT_STEP_MAX} onChange={(e) => setTexts((t) => ({ ...t, [g.key]: e.target.value }))} className="text-sm" />
-                    <p className="text-xs text-muted-foreground">{LINK} becomes each person's own private link. {value.length}/{NEXT_STEP_MAX}{value !== g.text && <Button variant="link" className="ml-2 h-auto p-0 text-xs" onClick={() => setTexts((t) => ({ ...t, [g.key]: g.text }))}>Reset wording</Button>}</p>
+                    <Textarea aria-label={`Text message (${g.lang === "es" ? "Spanish" : "English"})`} value={value} rows={g.stage === "arrival" ? 9 : 4} maxLength={NEXT_STEP_MAX} onChange={(e) => setTexts((t) => ({ ...t, [g.key]: e.target.value }))} className="text-sm" />
+                    <p className="text-xs text-muted-foreground">{g.stage === "arrival" ? `${LINK} becomes each person's own directions link and ${CONFIRM} their confirmation link.` : `${LINK} becomes each person's own private link.`} {value.length}/{NEXT_STEP_MAX}{value !== g.text && <Button variant="link" className="ml-2 h-auto p-0 text-xs" onClick={() => setTexts((t) => ({ ...t, [g.key]: g.text }))}>Reset wording</Button>}</p>
                     {problems[g.key] && <p role="alert" className="text-xs text-destructive">{problems[g.key]}</p>}
                     {anyEmail && <p className="text-xs text-muted-foreground">The email uses the wording saved in Settings → Emails ({g.stage === "onboarding" ? "Onboarding link" : "Booked on a site"}).</p>}
                     <ul className="space-y-1">
@@ -96,7 +177,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                               <Checkbox className="mt-1" disabled={!can} checked={can && !off.has(p.personnel_id)} aria-label={`Send to ${p.name}`}
                                 onCheckedChange={(v) => setOff((s) => { const n = new Set(s); if (v === true) n.delete(p.personnel_id); else n.add(p.personnel_id); return n; })} />
                               <span className="min-w-0 flex-1">
-                                <span className="block break-words font-medium">{p.name}</span>
+                                <span className="block break-words font-medium">{p.name}{p.status && <Badge variant="outline" className="ml-2 text-[10px] font-normal" data-testid="roster-status">{p.status}</Badge>}</span>
                                 <span className={`flex flex-wrap items-center gap-1 text-xs ${can ? "text-muted-foreground" : "text-destructive"}`} data-testid="channel-line">
                                   {p.text && <MessageSquare className="h-3 w-3" />}{p.email && <Mail className="h-3 w-3" />}{p.line}{p.to ? ` · ${p.to}` : ""}
                                 </span>
@@ -110,7 +191,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                   </section>
                 );
               })}
-              {(preview.data?.missing.length ?? 0) > 0 && <p className="text-xs text-muted-foreground">No message for: {preview.data!.missing.map((m) => `${m.name} (${m.reason})`).join(", ")}.</p>}
+              {(preview.data?.missing.length ?? 0) > 0 && <p className="rounded-md border p-2 text-xs text-muted-foreground" data-testid="skipped-people">Skipped: {preview.data!.missing.map((m) => `${m.name} (${m.reason})`).join(", ")}.</p>}
               {groups.length === 0 && !preview.data?.missing.length && <p className="text-sm text-muted-foreground">There is no one to message.</p>}
             </div>
           )}

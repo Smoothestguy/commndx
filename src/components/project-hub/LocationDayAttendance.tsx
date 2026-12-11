@@ -228,12 +228,12 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
 
   type AttendanceRow = typeof rows[number];
   const columns: EnhancedColumn<AttendanceRow>[] = [
-    { key: 'name', header: 'Person', width: 250, render: r => <span>{r.name || 'Unnamed'} {r.demobilized && <Badge variant="outline">Demobilized</Badge>}</span> },
+    { key: 'name', header: 'Person', width: 250, render: r => <span>{r.name || 'Unnamed'} {r.demobilized && <Badge variant="outline">Unassigned from project</Badge>}</span> },
     { key: 'role', header: 'Position' },
     { key: 'in', header: 'In', getValue: r => r.stays[0] ? hm(r.stays[0].in_at, tz) : '—', render: r => { const st=r.stays[0]; return <span title={punchTimeDetail(st?.actual_in_at,st?.in_at,tz)}>{st ? hm(st.in_at,tz) : '—'}</span>; } },
     { key: 'out', header: 'Out', getValue: r => { const last = r.stays.at(-1); return last ? last.out_at ? displayClock(last.out_at, tz, last.in_at) : 'open' : '—'; }, render: r => { const st=r.stays.at(-1); return <span title={punchTimeDetail(st?.actual_out_at,st?.out_at,tz)}>{st ? st.out_at ? displayClock(st.out_at,tz,st.in_at) : 'open' : '—'}</span>; } },
     { key: 'status', header: 'Status', width: 300,
-      getValue: r => [r.demobilized ? 'Demobilized' : '', r.offRoster ? 'Not on roster this day' : '', !r.stays.length ? 'Not signed in' : r.stays.some(st => (st.late_minutes ?? 0) > 0) ? 'Late' : 'On time', r.stays.some(st => st.in_geofence === false || st.offsite_reason) ? 'Off-site' : ''].filter(Boolean).join(' · '),
+      getValue: r => [r.demobilized ? 'Unassigned from project' : '', r.offRoster ? 'Not on roster this day' : '', !r.stays.length ? 'Not signed in' : r.stays.some(st => (st.late_minutes ?? 0) > 0) ? 'Late' : 'On time', r.stays.some(st => st.in_geofence === false || st.offsite_reason) ? 'Off-site' : ''].filter(Boolean).join(' · '),
       render: r => { const late = r.stays.find(st => (st.late_minutes ?? 0) > 0); return <span className="flex flex-wrap items-center gap-1">
         {!r.stays.length && <Badge variant="outline">Not signed in</Badge>}
         {r.stays.some(st=>st.demobe)&&<Badge variant="outline">Demobe</Badge>}
@@ -309,8 +309,8 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   };
   const demob = async (r: AttendanceRow) => {
     const a = crew?.assignments.find(x => x.personnel_id === r.id);
-    if (!a || !window.confirm(`Demobilize ${r.name} with ${day} as their last day here? Worked days stay editable.`)) return;
-    await setStatus.mutateAsync({ personnelIds: [r.id], status: 'demobilized', project_id: projectId, note: `Demobilized from crew grid · last day ${day}` });
+    if (!a || !window.confirm(`Unassign ${r.name} from the project with ${day} as their last day here? They become available to assign again. Worked days stay editable.`)) return;
+    await setStatus.mutateAsync({ personnelIds: [r.id], status: 'demobilized', project_id: projectId, note: `Unassigned from project from crew grid · last day ${day}` });
     await endAssignment.mutateAsync({ id: a.id, location_id: locationId, endAt: new Date(midnight(nextDay(day), tz)).toISOString() });
   };
   // Signature texts for stays staff added: sent automatically unless turned off in Day details (default on, as before).
@@ -437,7 +437,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
       <DropdownMenuItem onClick={() => crew.onText([r.id])}><MessageSquare className="h-4 w-4 mr-2" />Text punch link</DropdownMenuItem>
       {canWrite && r.stays.length > 0 && <DropdownMenuItem onClick={() => setEdit({ ids: r.stays.map(st => st.id), name: r.name, day })}>Edit times…</DropdownMenuItem>}
       {canWrite && <DropdownMenuItem onClick={() => setLog({ id: r.id, name: r.name })}>{r.stays.length ? 'Add another stay…' : 'Set arrival…'}</DropdownMenuItem>}
-      {canWrite && !r.demobilized && crew.assignments.some(x => x.personnel_id === r.id) && <DropdownMenuItem onClick={() => void demob(r).catch(e => toast.error(e instanceof Error ? e.message : 'Demobilize failed'))}>Demobilize (last day {day.slice(5).replace('-', '/')})…</DropdownMenuItem>}
+      {canWrite && !r.demobilized && crew.assignments.some(x => x.personnel_id === r.id) && <DropdownMenuItem onClick={() => void demob(r).catch(e => toast.error(e instanceof Error ? e.message : 'Could not unassign from project'))}>Unassign from project (last day {day.slice(5).replace('-', '/')})…</DropdownMenuItem>}
       <DropdownMenuSeparator /><DropdownMenuItem asChild><Link to={`/personnel/${r.id}`}>Open profile</Link></DropdownMenuItem>
     </DropdownMenuContent></DropdownMenu> },
   ] : [];
@@ -501,7 +501,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
       <details className="group text-xs text-muted-foreground"><summary className="cursor-pointer w-fit min-h-11 flex items-center gap-1"><ChevronRight className="h-3.5 w-3.5 group-open:rotate-90"/>Day details</summary><div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2"><span>{summaryText}</span>{(mobe.data?.length ?? 0) > 0 && <span>+{mobe.data?.length} MOBE</span>}{canWrite && <label className="flex min-h-10 items-center gap-2 text-foreground"><Checkbox checked={autoSig} onCheckedChange={v => saveAutoSig(v === true)} aria-label="Send signature links automatically" />Send signature links automatically<span className="text-muted-foreground">(when you mark someone on site)</span></label>}</div></details>
       <DayConfirmationList rows={dayRows} summary={summary} canWrite={canWrite} canMark={day <= today} busy={busy}
         onMarkOnSite={ids => void markOnSite(ids)} onResolve={(ids, reason) => void setDayMark(ids, reason)} onClearMark={rid => void clearDayMark(rid)}
-        onDemob={id => { const r = rows.find(x => x.id === id); if (r) void demob(r).then(() => resolutions.refetch()).catch(e => toast.error(e instanceof Error ? e.message : 'Demobilize failed')); }}
+        onDemob={id => { const r = rows.find(x => x.id === id); if (r) void demob(r).then(() => resolutions.refetch()).catch(e => toast.error(e instanceof Error ? e.message : 'Could not unassign from project')); }}
         onText={ids => crew.onText(ids)} onSignature={ids => void sendSignatureLinks(ids.map(id => ({ id, name: rows.find(x => x.id === id)?.name || 'person' })))}
         onEditTimes={id => { const r = rows.find(x => x.id === id); if (r) setEdit({ ids: r.stays.map(st => st.id), name: r.name, day }); }} />
       {(q.data?.presence?.length ?? 0) > 0 && <p className="text-xs text-muted-foreground">Signed — presence only, no times ({q.data!.presence.length}): {q.data!.presence.map(x => x.name).join(', ')}</p>}

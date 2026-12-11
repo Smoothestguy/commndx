@@ -1,4 +1,6 @@
-// "Send next step" behind the existing Text site details endpoint (send-site-assignment-sms, action "next_step").
+// "Send next step" and "Text site details" (send-site-assignment-sms, action "next_step"; one path for both).
+// Only people unassigned from the project or not on this site's roster are skipped; being before the start date
+// never blocks. Staff may set the shift, the report time and which lines go out (opts).
 // Preview shows staff the exact wording per message type and who can be reached how; Send goes out only when staff
 // press it. Links are minted here, per person, through the existing mechanisms: the onboarding link sender, or the
 // assignment's personal token opened as the day-one arrival page (/arrive/…). No street address and no punch link
@@ -6,7 +8,7 @@
 // run, which contacts no one.
 import { z } from 'npm:zod@3';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { shiftAt, workerShift } from './rosterRules.ts';
+import { shiftAt } from './rosterRules.ts';
 import { locationZone } from './locationTime.ts';
 import { checkinTimeline, inQuietHours } from './checkin.ts';
 import { nextReportAt } from './arrival.ts';
@@ -14,37 +16,46 @@ import { dayAt, addDay } from './reconciliation.ts';
 import { sendText, toE164, siteUrl } from './twilioSend.ts';
 import { sendTemplateEmail, personLanguage, publicSiteUrl } from './emailSend.ts';
 import { confirmToken, TEST_SITE_PREFIX } from './checkinRun.ts';
-import { confirmationExpiry } from './assignmentConfirm.ts';
+import { confirmationExpiry, shiftOptions } from './assignmentConfirm.ts';
 import { randomToken, sha256Hex } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
-import { defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, type Stage, type StepLang } from './nextStep.ts';
+import { defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, LINK, CONFIRM, type Stage, type StepLang } from './nextStep.ts';
+import { contactLine, personShift, pocProblem, renderSiteText, rosterStatus, shiftLine, siteTextSkipReason, siteTextTemplate, tzShort, ROSTER_STATUS, SITE_TEXT_CATEGORY, SITE_TEXT_NAME, type ShiftOption } from './siteText.ts';
 import { employerHandlesOnboarding, personKind } from './recruitingGate.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
 type Row = Record<string, any>;
-export type Staff = { id: string; email: string; admin: boolean };
+export type Staff = { id: string; email: string; admin: boolean; manager: boolean };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const must = <T>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data; };
 const uuid = z.string().uuid();
+// What staff chose in the window: a shift for everyone, another report time, and which lines go out. All optional.
+const Opts = z.object({ shift: z.enum(['day', 'night']).optional(), report_at: z.string().max(40).refine((v) => Number.isFinite(Date.parse(v)), 'invalid date').optional(),
+  directions: z.boolean().optional(), report: z.boolean().optional(), poc: z.boolean().optional(), confirm: z.boolean().optional() }).strict();
+type Opts = z.infer<typeof Opts>;
+const common = { action: z.literal('next_step'), location_id: uuid, source: z.enum(['assign', 'site_details']).optional(), opts: Opts.optional() };
 const Body = z.discriminatedUnion('mode', [
-  z.object({ action: z.literal('next_step'), mode: z.literal('preview'), location_id: uuid, personnel_ids: z.array(uuid).min(1).max(50) }).strict(),
-  z.object({ action: z.literal('next_step'), mode: z.literal('send'), location_id: uuid, dry_run: z.boolean().optional(), sink: z.boolean().optional(),
-    groups: z.array(z.object({ key: z.string().max(80), text: z.string().max(NEXT_STEP_MAX + 50), personnel_ids: z.array(uuid).min(1).max(50) }).strict()).min(1).max(20) }).strict(),
+  z.object({ ...common, mode: z.literal('preview'), personnel_ids: z.array(uuid).min(1).max(100) }).strict(),
+  z.object({ ...common, mode: z.literal('send'), dry_run: z.boolean().optional(), sink: z.boolean().optional(),
+    groups: z.array(z.object({ key: z.string().max(80), text: z.string().max(NEXT_STEP_MAX + 50), personnel_ids: z.array(uuid).min(1).max(100) }).strict()).min(1).max(40) }).strict(),
 ]);
 
 type Plan = {
-  person: Row; assignment: Row; stage: Stage; lang: StepLang; text: string; key: string; channels: ReturnType<typeof stepChannels>;
+  person: Row; assignment: Row; shift: ShiftOption | null; status: string; stage: Stage; lang: StepLang; text: string; key: string; channels: ReturnType<typeof stepChannels>;
   startAt: number | null; reportAt: number | null; deadlineAt: number | null; checkin: Row | null; timeline: ReturnType<typeof checkinTimeline> | null; startDate: string | null;
 };
 
-async function plan(db: Db, locationId: string, ids: string[], now: number) {
-  const loc = must(await db.from('project_locations').select('id,project_id,name,address,city,state,zip,poc_name,poc_phone,timezone,status,mobe_date,demobe_date,day_shift_start,night_shift_start,checkin_enabled,checkin_open_hours,checkin_remind_hours,checkin_final_hours,checkin_deadline_hours').eq('id', locationId).maybeSingle()) as Row | null;
+async function plan(db: Db, locationId: string, ids: string[], now: number, opts: Opts) {
+  const loc = must(await db.from('project_locations').select('id,project_id,name,address,city,state,zip,poc_name,poc_phone,timezone,status,mobe_date,demobe_date,day_shift_start,night_shift_start,day_shift_end,night_shift_end,checkin_enabled,checkin_open_hours,checkin_remind_hours,checkin_final_hours,checkin_deadline_hours').eq('id', locationId).maybeSingle()) as Row | null;
   if (!loc) return { error: 'Site not found', status: 404 } as const;
   if (['closed', 'complete'].includes(loc.status)) return { error: 'That site is closed', status: 409 } as const;
   const project = must(await db.from('projects').select('*').eq('id', loc.project_id).maybeSingle()) as Row | null;
   const zone = locationZone(loc, project ?? {});
-  const dayStart = loc.day_shift_start || project?.day_shift_start || '06:00', nightStart = loc.night_shift_start || project?.night_shift_start || '18:00';
+  const shifts = shiftOptions(loc, project ?? {});
+  const saved = (must(await db.from('message_templates').select('content_en,content_es').eq('category', SITE_TEXT_CATEGORY).eq('name', SITE_TEXT_NAME).order('updated_at', { ascending: false }).limit(1)) as Row[])[0] ?? null;
+  // "Unassigned from project" is recorded per project: the same person under another project is not affected.
+  const gone = new Set((must(await db.from('personnel_current_status').select('personnel_id').eq('status', 'demobilized').eq('project_id', loc.project_id).in('personnel_id', ids)) as Row[]).map((r) => r.personnel_id));
   const nowIso = new Date(now).toISOString();
   const [assignments, people, prefs] = await Promise.all([
     db.from('location_assignments').select('id,personnel_id,status,assigned_at,unassigned_at,shift_choice,report_date,role_label,created_at').eq('location_id', locationId).in('personnel_id', ids).in('status', ['active', 'pending']).order('created_at', { ascending: false }),
@@ -64,18 +75,22 @@ async function plan(db: Db, locationId: string, ids: string[], now: number) {
     if (!p || p.deleted_at) { missing.push({ personnel_id: id, name, reason: 'person not found' }); continue; }
     const mine = live.filter((x) => x.personnel_id === id);
     const a = mine.find((x) => x.status === 'active') ?? mine[0];
-    if (!a) { missing.push({ personnel_id: id, name, reason: 'not on this site' }); continue; }
+    const skip = siteTextSkipReason({ onRoster: !!a, unassignedFromProject: gone.has(id) });
+    if (skip || !a) { missing.push({ personnel_id: id, name, reason: skip ?? "not on this site's roster" }); continue; }
     const ours = !employerHandlesOnboarding(await personKind(db, id));
     // Agency and customer personnel are onboarded by their employer: they never get our onboarding link.
     const onboarded = !ours || !!p.onboarding_completed_at || p.onboarding_status === 'completed';
-    if (onboarded && a.status !== 'active') { missing.push({ personnel_id: id, name, reason: 'still pending on this site' }); continue; }
     const startDate: string | null = a.report_date ?? loc.mobe_date ?? null;
-    const myStart = String(workerShift(a.shift_choice) === 'night' ? nightStart : dayStart).slice(0, 5);
+    // Their shift: what staff picked in the window, else their own choice; a two-shift site with none set asks them to choose.
+    const shift = personShift(opts.shift ?? a.shift_choice, shifts);
+    const myStart = (shift ?? shifts[0]).start;
     const startAt = startDate ? shiftAt(startDate, myStart, zone) : null;
     const stage = nextStage({ onboarded });
     // Day one for someone joining a job already running is their next shift start.
     const today = dayAt(nowIso, zone);
-    const reportAt = stage === 'arrival' ? nextReportAt(startAt, shiftAt(today, myStart, zone), shiftAt(addDay(today), myStart, zone), now) : startAt != null && now < startAt ? startAt : null;
+    const override = opts.report_at ? Date.parse(opts.report_at) : null;
+    // Report time: what staff typed, else the person's own report date, else the site start date (their next shift once the job is running).
+    const reportAt = override ?? (stage === 'arrival' ? nextReportAt(startAt, shiftAt(today, myStart, zone), shiftAt(addDay(today), myStart, zone), now) : startAt != null && now < startAt ? startAt : null);
     const lang = await personLanguage(db, { personnelId: id });
     const rows = checkins.filter((c) => c.location_assignment_id === a.id);
     const checkin = rows.find((c) => c.start_date === startDate) ?? null;
@@ -87,7 +102,17 @@ async function plan(db: Db, locationId: string, ids: string[], now: number) {
         deadlineAt = timeline.required ? timeline.deadlineAt : null;
       }
     }
-    const text = defaultStepText(stage, lang, { site: loc.name, city, start: reportAt != null ? whenLabel(reportAt, zone, lang) : null });
+    const text = stage === 'arrival'
+      ? renderSiteText(siteTextTemplate(saved, lang), {
+        site: loc.name, shift: shiftLine(shift, zone, reportAt ?? now, lang),
+        report: opts.report === false || reportAt == null ? null : whenLabel(reportAt, zone, lang),
+        directions: opts.directions === false ? null : LINK,
+        contact: opts.poc === false ? null : contactLine(loc.poc_name, loc.poc_phone),
+        // Someone who still has to choose a shift always gets the confirmation link: that is where they choose.
+        confirm: opts.confirm === false && shift ? null : CONFIRM,
+      })
+      : defaultStepText(lang, { site: loc.name, city, start: reportAt != null ? whenLabel(reportAt, zone, lang) : null });
+    const status = ROSTER_STATUS[rosterStatus({ status: a.status, today, startDate })];
     const phone = toE164(p.phone);
     const blocked = phone ? must(await db.rpc('sms_blocked_for', { p_type: 'personnel', p_id: id, p_phone: p.phone })) === true : true;
     const pref = prefs.find((x) => x.personnel_id === id);
@@ -98,9 +123,9 @@ async function plan(db: Db, locationId: string, ids: string[], now: number) {
       emailWording: stage === 'onboarding' || (stage === 'arrival' && deadlineAt != null),
       allOff: pref?.assignment_notifications === false,
     });
-    plans.push({ person: p, assignment: a, stage, lang, text, key: groupKey(stage, lang, text), channels, startAt, reportAt, deadlineAt, checkin, timeline, startDate });
+    plans.push({ person: p, assignment: a, shift, status, stage, lang, text, key: groupKey(stage, lang, text), channels, startAt, reportAt, deadlineAt, checkin, timeline, startDate });
   }
-  return { loc, zone, address, city, quiet, plans, missing, test: String(loc.name).startsWith(TEST_SITE_PREFIX) } as const;
+  return { loc, zone, address, city, quiet, plans, missing, shifts, test: String(loc.name).startsWith(TEST_SITE_PREFIX) } as const;
 }
 
 const hint = (phone: string) => `•••-${phone.slice(-4)}`;
@@ -112,26 +137,35 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
   const body = parsed.data, now = Date.now(), nowIso = new Date(now).toISOString();
   try {
     const ids = body.mode === 'preview' ? [...new Set(body.personnel_ids)] : [...new Set(body.groups.flatMap((g) => g.personnel_ids))];
-    if (ids.length > 50) return json({ error: 'Send to 50 people or fewer at a time' }, 400);
-    const pl = await plan(db, body.location_id, ids, now);
+    if (ids.length > 100) return json({ error: 'Send to 100 people or fewer at a time' }, 400);
+    const opts = body.opts ?? {};
+    const pl = await plan(db, body.location_id, ids, now, opts);
     if ('error' in pl) return json({ error: pl.error }, pl.status);
+    // Project staff who are not managers may only text site details for a project they belong to.
+    if (!staff.manager) {
+      const member = body.source === 'site_details' ? must(await db.from('project_assignments').select('id').eq('project_id', pl.loc.project_id).eq('user_id', staff.id).limit(1)) as Row[] : [];
+      if (!member.length) return json({ error: 'Forbidden' }, 403);
+    }
+    if (opts.shift && !pl.shifts.some((s) => s.key === opts.shift)) return json({ error: 'This site does not have that shift' }, 400);
 
     if (body.mode === 'preview') {
       const groups = new Map<string, { key: string; stage: Stage; lang: StepLang; text: string; people: unknown[] }>();
       for (const x of pl.plans) {
         const g = groups.get(x.key) ?? { key: x.key, stage: x.stage, lang: x.lang, text: x.text, people: [] };
-        g.people.push({ personnel_id: x.person.id, name: [x.person.first_name, x.person.last_name].filter(Boolean).join(' '), text: x.channels.text, email: x.channels.email, line: x.channels.line, notes: x.channels.notes,
+        g.people.push({ status: x.status, shift: x.shift?.key ?? null, report_at: x.reportAt != null ? new Date(x.reportAt).toISOString() : null, personnel_id: x.person.id, name: [x.person.first_name, x.person.last_name].filter(Boolean).join(' '), text: x.channels.text, email: x.channels.email, line: x.channels.line, notes: x.channels.notes,
           to: [x.channels.text ? hint(toE164(x.person.phone)!) : null, x.channels.email ? mailHint(String(x.person.email)) : null].filter(Boolean).join(' · ') });
         groups.set(x.key, g);
       }
-      return json({ site: pl.loc.name, quiet: pl.quiet, test_site: pl.test, groups: [...groups.values()], missing: pl.missing });
+      return json({ site: pl.loc.name, project_id: pl.loc.project_id, zone: pl.zone, tz: tzShort(pl.zone, now), shifts: pl.shifts,
+        poc: { name: pl.loc.poc_name ?? null, phone: pl.loc.poc_phone ?? null, problem: pocProblem(pl.loc.poc_name, pl.loc.poc_phone) },
+        quiet: pl.quiet, test_site: pl.test, groups: [...groups.values()], missing: pl.missing });
     }
 
     const sink = body.sink === true, dry = body.dry_run === true;
     if (sink && (!staff.admin || !pl.test)) return json({ error: 'Test runs are for admins on a test site only' }, 403);
     // Made-up people on a test site are never contacted.
     if (pl.test && !sink && !dry) return json({ error: 'This is a test site: nothing can be sent from it' }, 409);
-    for (const g of body.groups) { const problem = stepTextProblem(g.text); if (problem) return json({ error: problem }, 400); }
+    for (const g of body.groups) { const problem = stepTextProblem(g.text, pl.plans.find((q) => q.key === g.key)?.stage ?? 'onboarding'); if (problem) return json({ error: problem }, 400); }
 
     const results: Row[] = [];
     for (const g of body.groups) for (const pid of new Set(g.personnel_ids)) {
@@ -156,7 +190,7 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
         if (x.channels.email) { out.email = 'skipped'; await record({ channel: 'email', to_hint: mailHint(email!), subject: x.stage === 'onboarding' ? 'onboarding_link' : 'booked', body: '(email wording from Settings → Emails)', status: 'skipped', error: 'test sink: not sent' }); }
       } else {
         // 1) The personal link, through the mechanism that already owns it.
-        let link: string | null = null, emailDone = false, confirmHash: string | null = null;
+        let link: string | null = null, confirmUrl = '', emailDone = false, confirmHash: string | null = null;
         if (x.stage === 'onboarding') {
           const base = `${Deno.env.get('SUPABASE_URL')}/functions/v1/send-personnel-onboarding-email`;
           const person = { personnelId: pid, email: p.email, firstName: p.first_name ?? '', lastName: p.last_name ?? '', lang: x.lang };
@@ -182,7 +216,7 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
           // The day-one arrival page opens with the assignment's own personal token (the same one /confirm uses).
           const token = (await confirmToken(a.id)) ?? randomToken(24);
           confirmHash = await sha256Hex(token);
-          link = `${siteUrl()}/arrive/${token}`;
+          link = `${siteUrl()}/arrive/${token}`; confirmUrl = `${siteUrl()}/confirm/${token}`;
           const reportAt = x.reportAt != null ? new Date(x.reportAt).toISOString() : null;
           const row = { location_assignment_id: a.id, location_id: pl.loc.id, personnel_id: pid, token_hash: confirmHash, report_at: reportAt,
             expires_at: confirmationExpiry(now, { demobeDate: pl.loc.demobe_date, reportAt }), sent_at: nowIso, sent_by: staff.id, updated_at: nowIso };
@@ -201,7 +235,7 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
 
         // 2) The text, exactly as staff left it, from the company number.
         if (link && x.channels.text && phone) {
-          const s = await sendText(phone, fillLink(g.text, link));
+          const s = await sendText(phone, fillLink(g.text, link, confirmUrl));
           out.text = s.ok ? 'sent' : 'failed';
           await record({ channel: 'sms', to_hint: hint(phone), body: redactLink(g.text), status: out.text, provider_id: s.sid, error: s.error });
           if (p.applicant_id) {
@@ -212,9 +246,14 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
         // 3) The email for a booking (the onboarding email went out above).
         if (link && x.channels.email && email && !emailDone && x.stage === 'arrival' && x.reportAt != null && x.deadlineAt != null) {
           const s = await sendTemplateEmail(db, 'booked', x.lang, email, { first_name: p.first_name, site: pl.loc.name, city_state: pl.city, address: '', position: a.role_label ?? '', // no street address in any message
-            report_time: whenLabel(x.reportAt, pl.zone, x.lang), deadline: whenLabel(x.deadlineAt, pl.zone, x.lang), link });
+            report_time: whenLabel(x.reportAt, pl.zone, x.lang), deadline: whenLabel(x.deadlineAt, pl.zone, x.lang), link: confirmUrl || link, directions_link: link });
           out.email = s.ok ? 'sent' : 'failed';
-          await record({ channel: 'email', to_hint: mailHint(email), subject: s.subject, body: s.text.replace(link, '(private link omitted)'), status: out.email, provider_id: s.id, error: s.error });
+          await record({ channel: 'email', to_hint: mailHint(email), subject: s.subject, body: s.text.split(link).join('(private link omitted)').split(confirmUrl || link).join('(private link omitted)'), status: out.email, provider_id: s.id, error: s.error });
+        }
+        // The shift staff picked in the window becomes the person's shift once their message went out.
+        if (opts.shift && a.shift_choice !== opts.shift && (out.text === 'sent' || out.email === 'sent')) {
+          const u = await db.from('location_assignments').update({ shift_choice: opts.shift }).eq('id', a.id);
+          if (u.error) console.error('[next-step] shift save failed', u.error.code);
         }
         // A booking on a check-in site: open the check-in now so the automatic "booked" message is not sent on top of this one.
         if (x.stage === 'arrival' && x.timeline && x.startAt != null && x.startDate && (out.text === 'sent' || out.email === 'sent')) {
@@ -229,7 +268,7 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
       const log = await db.from('audit_logs').insert({
         user_id: staff.id, user_email: staff.email || 'unknown', action_type: 'assignment_next_step_sent', resource_type: 'personnel', resource_id: pid,
         changes_before: {}, changes_after: { stage: x.stage, text: out.text, email: out.email },
-        metadata: { personnel_name: name, location_id: pl.loc.id, location_name: pl.loc.name, location_assignment_id: a.id, language: x.lang, wording_edited: edited, test_sink: sink }, success: ok,
+        metadata: { personnel_name: name, location_id: pl.loc.id, location_name: pl.loc.name, location_assignment_id: a.id, language: x.lang, wording_edited: edited, test_sink: sink, source: body.source ?? 'assign', shift: x.shift?.key ?? null }, success: ok,
       });
       if (log.error) console.error('[next-step] audit failed:', log.error.message);
       if (!results.some((r) => r.personnel_id === pid)) results.push({ ...out, status: ok ? (sink ? 'sink' : 'sent') : 'failed', reason: ok ? undefined : 'The message could not be sent' });

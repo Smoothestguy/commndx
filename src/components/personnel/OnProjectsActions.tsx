@@ -125,7 +125,7 @@ export function OnProjectsActions({ person, projects }: { person: Person; projec
           <DialogHeader>
             <DialogTitle>Deactivate {name}?</DialogTitle>
             <DialogDescription>
-              Sets them to Inactive and marks them Demobilized{projects[0] ? ` on ${projects[0].project_name}` : ''}, which takes them off active rosters. Nothing is deleted, and they can be reactivated later.
+              Sets them to Inactive and marks them unassigned from the project{projects[0] ? ` on ${projects[0].project_name}` : ''}, which takes them off active rosters. Nothing is deleted, and they can be reactivated later.
               {projects.length > 1 ? ' They are on more than one project — use Unassign first to end the other assignments.' : ''}
             </DialogDescription>
           </DialogHeader>

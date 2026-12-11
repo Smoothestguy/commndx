@@ -163,7 +163,6 @@ export async function runCheckins(db: Db, o: RunOptions) {
           deadline: `${dayLabel(deadlineAt, zone).split(' ')[0]} ${localTime(deadlineAt, zone)} ${tzShort(zone, deadlineAt)}`, link };
         const text = renderShortText(textKey, lang, vars);
         const reportTime = `${dayLabel(startAt, zone)}, ${hhmm(myStart)} ${zoneLabel(zone, startAt)}`, deadlineText = `${dayLabel(deadlineAt, zone)}, ${localTime(deadlineAt, zone)} ${zoneLabel(zone, deadlineAt)}`;
-        const address = [l.address, [l.city, [l.state, l.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
         const phone = toE164(p!.phone), email = p!.email && !isNoEmail(p!.email) ? String(p!.email) : null;
         const blocked = phone ? (o.dry ? !!p!.sms_opted_out : must(await db.rpc('sms_blocked_for', { p_type: 'personnel', p_id: p!.id, p_phone: p!.phone })) === true) : true;
         const channels: string[] = [];
@@ -181,13 +180,14 @@ export async function runCheckins(db: Db, o: RunOptions) {
         }
         if (email) {
           channels.push('email'); totals.messages++;
-          const evars = { first_name: p!.first_name, site: l.name, city_state: where, address, position: a.role_label ?? '', report_time: reportTime, deadline: deadlineText, link };
+          // No street address in any message: the email carries a "Get directions" button to the person's own arrival link.
+          const evars = { first_name: p!.first_name, site: l.name, city_state: where, address: '', directions_link: token ? `${siteUrl()}/arrive/${token}` : '', position: a.role_label ?? '', report_time: reportTime, deadline: deadlineText, link };
           if (contact) { const s = await sendTemplateEmail(db, emailKey, lang, email, evars); await record({ channel: 'email', to_hint: `${email.slice(0, 1)}•••@${email.split('@')[1]}`, subject: s.subject, body: s.text, status: s.ok ? 'sent' : 'failed', provider_id: s.id, error: s.error }); }
           else await record({ channel: 'email', to_hint: `${email.slice(0, 1)}•••@${email.split('@')[1]}`, subject: title, body: `(${emailKey})`, status: 'skipped', error: 'test sink: not sent' });
         }
         channels.push('in-app');
         if (write) {
-          const body = `${l.name}${where ? `, ${where}` : ''}\n${address}\n${a.role_label ? `Position: ${a.role_label}\n` : ''}Start: ${reportTime}\nCheck in by: ${deadlineText}`;
+          const body = `${l.name}${where ? `, ${where}` : ''}\n${a.role_label ? `Position: ${a.role_label}\n` : ''}Start: ${reportTime}\nCheck in by: ${deadlineText}`;
           const n = await db.from('personnel_notifications').insert({ personnel_id: p!.id, title, message: body, notification_type: 'checkin', metadata: { kind: textKey, link, location_id: l.id, checkin_id: row!.id, start_at: row!.start_at, deadline_at: row!.deadline_at, test: !!o.sink } });
           if (n.error) console.error('[checkin] in-app notice failed:', n.error.message);
           await record({ channel: 'inapp', body, status: 'delivered' });

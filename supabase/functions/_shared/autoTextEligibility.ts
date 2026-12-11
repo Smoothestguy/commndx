@@ -53,13 +53,13 @@ const CLOSED_STAGES = new Set(['complete', 'canceled', 'cancelled', 'archived', 
 export function ineligibleReason(i: EligibilityInput): string | null {
   if (!i.location || i.location.status !== 'active') return 'site not active';
   if (!i.project || i.project.status !== 'active' || i.project.deleted_at || (i.project.stage && CLOSED_STAGES.has(i.project.stage))) return 'project not active';
-  if (i.location.mobe_date && i.day < i.location.mobe_date) return 'before mobilization';
-  if (i.location.demobe_date && i.day > i.location.demobe_date) return 'after demobilization date';
+  if (i.location.mobe_date && i.day < i.location.mobe_date) return 'before the start date';
+  if (i.location.demobe_date && i.day > i.location.demobe_date) return 'after the site end date';
   const a = i.assignment;
-  if (!a || a.status !== 'active') return 'unassigned';
-  if (a.unassigned_at && Date.parse(a.unassigned_at) <= i.now) return 'unassigned';
+  if (!a || a.status !== 'active') return "not on this site's roster";
+  if (a.unassigned_at && Date.parse(a.unassigned_at) <= i.now) return "not on this site's roster";
   if (!a.assigned_at || Date.parse(a.assigned_at) > i.now) return 'not yet assigned';
-  if (i.latestStatus?.status === 'demobilized' && (!i.latestStatus.project_id || i.latestStatus.project_id === i.projectId)) return 'demobilized';
+  if (i.latestStatus?.status === 'demobilized' && (!i.latestStatus.project_id || i.latestStatus.project_id === i.projectId)) return 'unassigned from project';
   if (!i.person || i.person.deleted_at || i.person.status !== 'active') return 'person not active';
   if (i.person.do_not_rehire) return 'do not rehire';
   if (i.optedOut) return 'opted out of texts';

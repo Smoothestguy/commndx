@@ -21,6 +21,7 @@ import { EntityContextMenu } from '@/components/shared/EntityContextMenu';
 import { AgencyChip } from '@/components/personnel/AgencyChip';
 import { NonBillableChip } from '@/components/personnel/NonBillableChip';
 import { TextedCaption } from './SendSiteTextDialog';
+import { ROSTER_STATUS, rosterStatus } from '@/lib/siteText';
 import { RoleSelect } from './RoleSelect';
 import { useOnSiteMap, useSetStatus } from '@/integrations/supabase/hooks/usePersonnelStatus';
 import { type LocationAssignment, useChangeAssignmentRole, useSetMission, useEndAssignment } from '@/integrations/supabase/hooks/useLocationStaffing';
@@ -33,21 +34,22 @@ import { PersonnelBulkActions } from '@/components/personnel/PersonnelBulkAction
 
 type Agencies = { agencyName: (id: string) => string | null | undefined; employerName: (id: string) => string | null | undefined; nonBillableByPerson: Record<string, boolean | undefined> };
 
-function StatusPill({ s, tz, elsewhere }: { s: TodayStatus; tz: string; elsewhere?: string | null }) {
+function StatusPill({ s, tz, elsewhere, beforeStart }: { s: TodayStatus; tz: string; elsewhere?: string | null; beforeStart?: boolean }) {
+  if (s.kind === 'not_checked_in' && beforeStart) return <Badge variant="outline" className="border-info/50 bg-info/10 text-info whitespace-nowrap">{ROSTER_STATUS.before_start}</Badge>;
   if (elsewhere && (s.kind === 'not_checked_in' || s.kind === 'checked_out')) return <Badge variant="outline" className="bg-muted text-muted-foreground max-w-[16rem] truncate" title={`At other site: ${elsewhere}`}>At other site: {elsewhere}</Badge>;
   switch (s.kind) {
     case 'checked_in': return <Badge variant="outline" className="border-success bg-success/15 text-success whitespace-nowrap">Checked in {localTime(s.at, tz)}</Badge>;
     case 'checked_out': return <Badge variant="outline" className="text-muted-foreground whitespace-nowrap">Checked out {localTime(s.at, tz)}</Badge>;
     case 'mission': return <Badge variant="outline" className="border-info/50 bg-info/10 text-info max-w-[14rem] truncate" title={s.note || undefined}>Off-site mission{s.note ? ` · ${s.note}` : ''}</Badge>;
-    case 'demobilized': return <Badge variant="outline" className="bg-secondary text-secondary-foreground">Demobilized</Badge>;
+    case 'demobilized': return <Badge variant="outline" className="bg-secondary text-secondary-foreground">{ROSTER_STATUS.unassigned}</Badge>;
     default: return <Badge variant="outline" className="border-muted-foreground/30 text-muted-foreground whitespace-nowrap">Not checked in</Badge>;
   }
 }
 
 const COLS = 'sm:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.6fr)_minmax(0,1fr)_5.5rem]';
 
-export function LocationRoster({ locationId, projectId, timezone, canWrite, assignments, reqRoles, byRole, agencies, phones, texted, onText, onLog, onExpense, onUnassign }: {
-  locationId: string; projectId?: string; timezone?: string | null; canWrite: boolean; assignments: LocationAssignment[]; reqRoles: string[]; byRole: Record<string, { needed: number; assigned: number; rate: number | null }>;
+export function LocationRoster({ locationId, projectId, timezone, mobeDate, canWrite, assignments, reqRoles, byRole, agencies, phones, texted, onText, onLog, onExpense, onUnassign }: {
+  locationId: string; projectId?: string; timezone?: string | null; mobeDate?: string | null; canWrite: boolean; assignments: LocationAssignment[]; reqRoles: string[]; byRole: Record<string, { needed: number; assigned: number; rate: number | null }>;
   agencies: Agencies; phones: Record<string, string | null>; texted: Record<string, string>;
   onText: (ids: string[]) => void; onLog: (id: string) => void; onExpense: (id: string) => void; onUnassign: (a: LocationAssignment) => void;
 }) {
@@ -71,7 +73,7 @@ export function LocationRoster({ locationId, projectId, timezone, canWrite, assi
   const runEnd = async () => {
     if (!endDlg || !/^\d{4}-\d{2}-\d{2}$/.test(endDlg.date)) return;
     const endAt = new Date(midnight(nextDay(endDlg.date), tz)).toISOString();
-    if (endDlg.demob && projectId) await setStatus.mutateAsync({ personnelIds: [endDlg.a.personnel_id], status: 'demobilized', project_id: projectId, note: `Demobilized from location roster · last day ${endDlg.date}` });
+    if (endDlg.demob && projectId) await setStatus.mutateAsync({ personnelIds: [endDlg.a.personnel_id], status: 'demobilized', project_id: projectId, note: `Unassigned from project from location roster · last day ${endDlg.date}` });
     await endAssignment.mutateAsync({ id: endDlg.a.id, location_id: locationId, endAt });
     setEndDlg(null);
   };
@@ -126,7 +128,7 @@ export function LocationRoster({ locationId, projectId, timezone, canWrite, assi
     { key: 'employer', header: 'Agency / employer', getValue: a => agencies.employerName(a.personnel_id) || agencies.agencyName(a.personnel_id) || 'FRG', render: a => mobile ? <><AgencyChip name={agencies.agencyName(a.personnel_id)} /><NonBillableChip value={agencies.nonBillableByPerson[a.personnel_id]} employer={agencies.employerName(a.personnel_id)} /></> : <span className="block truncate" title={agencies.employerName(a.personnel_id) || agencies.agencyName(a.personnel_id) || 'FRG'}>{agencies.employerName(a.personnel_id) || agencies.agencyName(a.personnel_id) || 'FRG'}</span> },
     ...(!mobile ? [{key:'flags',header:'Flags',width:100,getValue:(a:GridRow)=>agencies.nonBillableByPerson[a.personnel_id] ? 'Non-billable' : '',render:(a:GridRow)=><NonBillableChip value={agencies.nonBillableByPerson[a.personnel_id]}/>}]:[]),
     { key: 'phone', header: 'Phone', getValue: a => phones[a.personnel_id] ?? '' },
-    { key: 'status', header: 'Today here', getValue: a => statusFor(a).kind, render: a => { const os = onSite[a.personnel_id]; const elsewhere = os && os.location_id !== locationId ? `${os.location_name ?? 'site'}${os.project_id !== projectId ? ` (${otherProjects.data?.[os.project_id] ?? 'other project'})` : ''}` : null; return <StatusPill s={statusFor(a)} tz={tz} elsewhere={elsewhere} />; } },
+    { key: 'status', header: 'Today here', getValue: a => statusFor(a).kind, render: a => { const os = onSite[a.personnel_id]; const elsewhere = os && os.location_id !== locationId ? `${os.location_name ?? 'site'}${os.project_id !== projectId ? ` (${otherProjects.data?.[os.project_id] ?? 'other project'})` : ''}` : null; return <StatusPill s={statusFor(a)} tz={tz} elsewhere={elsewhere} beforeStart={rosterStatus({ status: a.status, today, startDate: a.report_date ?? mobeDate }) === 'before_start'} />; } },
     { key: 'texted', header: 'Last texted', getValue: a => texted[`${a.personnel_id}:${locationId}`] ?? '', render: a => <TextedCaption at={texted[`${a.personnel_id}:${locationId}`]} /> },
     { key: 'actions', header: 'Actions', noExport: true, sortable: false, filterable: false, render: item => { const a = item.assignment; const name = personName(a); return (
         <div className="flex items-center justify-end gap-0.5 order-5 sm:order-none">
@@ -142,7 +144,7 @@ export function LocationRoster({ locationId, projectId, timezone, canWrite, assi
               <DropdownMenuSeparator />
               {a.demobilized
                 ? <DropdownMenuItem disabled={!projectId} onClick={() => projectId && setStatus.mutate({ personnelIds: [a.personnel_id], status: 'activated', project_id: projectId, note: 'Reactivated from location roster' })}>Reactivate</DropdownMenuItem>
-                : <DropdownMenuItem disabled={!projectId} onClick={() => setEndDlg({ a, date: today, demob: true })}>Demobilize as of…</DropdownMenuItem>}
+                : <DropdownMenuItem disabled={!projectId} onClick={() => setEndDlg({ a, date: today, demob: true })}>Unassign from project as of…</DropdownMenuItem>}
               <DropdownMenuItem onClick={() => setEndDlg({ a, date: today, demob: false })}>Remove from site as of…</DropdownMenuItem>
               <DropdownMenuItem className="text-destructive" onClick={() => onUnassign(a)}>Unassign…</DropdownMenuItem>
             </DropdownMenuContent></DropdownMenu>}
@@ -156,7 +158,7 @@ export function LocationRoster({ locationId, projectId, timezone, canWrite, assi
 
   return <div className="space-y-4">
     <div className="flex flex-wrap gap-2">{groups.map(([role, list]) => <Badge key={role} variant="outline">{role}: {list.length}{byRole[role]?.needed ? `/${byRole[role].needed}` : ''}</Badge>)}</div>
-    {mobile ? <div className="space-y-4"><Input aria-label="Search staffing roster" placeholder="Search roster…" value={q} onChange={e=>setQ(e.target.value)}/>{groups.map(([role,list])=><section key={role}><h3 className="font-semibold text-sm mb-2">{role} · {list.length}</h3><EnhancedDataTable tableId={`location-roster:${locationId}:${role}`} data={list.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} searchable={false} selectable={canWrite} selectedIds={sel} onSelectionChange={setSel} bulkActions={(_, clear) => <><Button size="sm" variant="outline" onClick={() => onText([...sel])}><MessageSquare className="h-3.5 w-3.5 mr-1" />Text this site</Button><PersonnelBulkActions people={selectedPeople} worksFor={worksFor} onDone={clear} locationId={locationId} /></>}/></section>)}{demob.length>0&&<details><summary className="min-h-11 flex items-center text-sm">Demobilized · {demob.length}</summary><EnhancedDataTable tableId={`location-roster:${locationId}:demobilized`} data={demob.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} selectable={canWrite}/></details>}</div> : <>    <EnhancedDataTable tableId={`location-roster:${locationId}`} data={assignments.map(a => ({ ...a, id: a.personnel_id, assignment: a }))} columns={columns}
+    {mobile ? <div className="space-y-4"><Input aria-label="Search staffing roster" placeholder="Search roster…" value={q} onChange={e=>setQ(e.target.value)}/>{groups.map(([role,list])=><section key={role}><h3 className="font-semibold text-sm mb-2">{role} · {list.length}</h3><EnhancedDataTable tableId={`location-roster:${locationId}:${role}`} data={list.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} searchable={false} selectable={canWrite} selectedIds={sel} onSelectionChange={setSel} bulkActions={(_, clear) => <><Button size="sm" variant="outline" onClick={() => onText([...sel])}><MessageSquare className="h-3.5 w-3.5 mr-1" />Text this site</Button><PersonnelBulkActions people={selectedPeople} worksFor={worksFor} onDone={clear} locationId={locationId} /></>}/></section>)}{demob.length>0&&<details><summary className="min-h-11 flex items-center text-sm">Unassigned from project (available) · {demob.length}</summary><EnhancedDataTable tableId={`location-roster:${locationId}:demobilized`} data={demob.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} selectable={canWrite}/></details>}</div> : <>    <EnhancedDataTable tableId={`location-roster:${locationId}`} data={assignments.map(a => ({ ...a, id: a.personnel_id, assignment: a }))} columns={columns}
       selectable={canWrite} selectedIds={sel} onSelectionChange={setSel} exportName="location-roster" searchPlaceholder="Search roster…"
       attention={a => !phones[a.personnel_id] ? 'Missing phone' : null}
       bulkActions={(_, clear) => <><Button size="sm" variant="outline" onClick={() => onText([...sel])}><MessageSquare className="h-3.5 w-3.5 mr-1" />Text this site</Button><PersonnelBulkActions people={selectedPeople} worksFor={worksFor} onDone={clear} locationId={locationId} /></>}
@@ -190,7 +192,7 @@ export function LocationRoster({ locationId, projectId, timezone, canWrite, assi
         <Button disabled={!missionDlg?.note.trim() || setMission.isPending} onClick={() => missionDlg && setMission.mutate({ id: missionDlg.a.id, location_id: locationId, day: today, note: missionDlg.note.trim() }, { onSuccess: () => setMissionDlg(null) })}>Save</Button></DialogFooter>
     </DialogContent></Dialog>
     <Dialog open={!!endDlg} onOpenChange={o => !o && setEndDlg(null)}><DialogContent className="max-w-sm">
-      <DialogHeader><DialogTitle>{endDlg?.demob ? 'Demobilize' : 'Remove from site'}{endDlg ? ` · ${[endDlg.a.personnel?.first_name, endDlg.a.personnel?.last_name].filter(Boolean).join(' ')}` : ''}</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>{endDlg?.demob ? 'Unassign from project' : 'Remove from site'}{endDlg ? ` · ${[endDlg.a.personnel?.first_name, endDlg.a.personnel?.last_name].filter(Boolean).join(' ')}` : ''}</DialogTitle></DialogHeader>
       {endDlg && <div className="space-y-2">
         <Label htmlFor="end-date">Last day on site</Label>
         <Input id="end-date" type="date" max={today} value={endDlg.date} onChange={e => setEndDlg({ ...endDlg, date: e.target.value })} />
