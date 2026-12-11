@@ -1,4 +1,5 @@
 import { WORKER_SMS_CONSENT_TEXT } from "@/components/portal/TextConsentCard";
+import { readDevices } from "@/lib/linkGate";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { useParams, useNavigate } from "react-router-dom";
@@ -606,7 +607,7 @@ const PersonnelOnboarding = () => {
       // Text consent is recorded while the link is still valid; a failure never blocks onboarding.
       if (smsChecked) {
         try {
-          await verificationClient.rpc("onboarding_sms_consent", { p_token: tokenData.token, p_personnel_id: personnelData.id, p_record: true });
+          await verificationClient.rpc("onboarding_sms_consent", { p_token: tokenData.token, p_personnel_id: personnelData.id, p_record: true, p_devices: readDevices() });
         } catch (consentError) {
           console.error("[Onboarding] Text consent record failed (non-blocking):", consentError);
         }
@@ -1254,7 +1255,7 @@ const PersonnelOnboarding = () => {
                   return (
                     <ContactVerificationStep
                       key={`${formData.email}|${formData.phone}`}
-                      context={{ kind: "onboarding", token }}
+                      context={{ kind: "onboarding", token, devices: readDevices() }}
                       email={formData.email}
                       phone={formData.phone || ""}
                       need={contactsNeedingCode(linkChannel ?? "email", { email: pd.email, phone: pd.phone }, { email: formData.email, phone: formData.phone })}

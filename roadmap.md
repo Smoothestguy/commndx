@@ -506,14 +506,15 @@
 - [ ] 18 Opt-out storage prepared (01); link + send checks not built; waits on repair
 - [ ] Verify 390/1280, role matrix, tests, typecheck, security scan, publish, confirm live
 
-# Phase 15 part 2
-- [x] Migration history repair (done 2026-12-11)
-- [x] Applied 01 (0138), 02 without the per-address limit (0139), 03 as an in-database rewrite (0140): 656 rules changed, 0 logic differences, identical to the prepared file
-- [ ] Indexes
-- [ ] Device check for the two other onboarding token writes (text consent, contact verification)
-- [ ] Owner decision: per-address attempt limit on the contact checker
-- [ ] Closed-site review card; one-click unsubscribe
-- [ ] Verify, scan, publish
+# Phase 15 part 2 (done 2026-12-11)
+- [x] Migration history repair
+- [x] Applied 01 (0138), 02 without the per-address limit (0139), 03 as an in-database rewrite (0140)
+- [x] Indexes (0141): invoice lines, invoices, attendance, punch-link events, time entries, application attempts
+- [x] Device check for the two other onboarding token writes (0142 text consent, contact-verification)
+- [x] Closed-site review card on Home (desktop + phone); admin ends, manager reads. Live: 12 people on 3 closed sites, NOT ended (owner's call)
+- [x] One-click unsubscribe: signed link + List-Unsubscribe headers + postal address on the job invite; /unsubscribe page EN/ES; opted-out people skipped
+- [x] Verified 390/1280, tests, scan (0 critical), published
+- [ ] Owner decision: per-address attempt limit on the contact checker (left out; platform has no rate-limit primitive)
 
 # Phase 16 — first-day check-in, short texts, availability, location, preferences (after Phase 15 part 2 publishes)
 - [x] A (part) texting rules: start date, assignment day, own shift, dated wording — live in the reminder job. Open: per-person report date, exempt flag (need database change)

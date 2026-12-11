@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { ClosedSiteReviewCard } from '@/components/dashboard/ClosedSiteReviewCard';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -78,6 +79,8 @@ export function PhoneToday() {
       {actions.map(a => <Button key={a.id} variant="outline" className="phone-card h-20 flex-col gap-1.5 px-1 whitespace-normal text-[11px] leading-tight" onClick={a.run}><a.Icon className="h-5 w-5" />{a.label}</Button>)}
       <Button asChild variant="outline" className="phone-card h-20 flex-col gap-1.5 px-1 whitespace-normal text-[11px] leading-tight"><Link to="/approvals"><CheckCheck className="h-5 w-5" />Approvals{count ? ` (${count})` : ''}</Link></Button>
     </section>
+
+    <ClosedSiteReviewCard />
 
     <section aria-label="Today's sites" className="space-y-2">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Today's sites</h2>

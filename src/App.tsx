@@ -106,6 +106,7 @@ const Copyright = lazy(() => import("./pages/legal/Copyright"));
 const BiometricNotice = lazy(() => import("./pages/legal/BiometricNotice"));
 const ProfileUpdate = lazy(() => import("./pages/ProfileUpdate"));
 const AssignmentConfirm = lazy(() => import("./pages/AssignmentConfirm"));
+const Unsubscribe = lazy(() => import("./pages/Unsubscribe"));
 const Features = lazy(() => import("./pages/Features"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const PortalDashboard = lazy(() => import("./pages/portal/PortalDashboard"));
@@ -310,6 +311,8 @@ const App = () => {
                     <Route path="/punch/:token" element={<SitePunch />} />
                     {/* Personal confirmation link sent with an assignment text */}
                     <Route path="/confirm/:token" element={<AssignmentConfirm />} />
+                    {/* Unsubscribe link in job-opening emails */}
+                    <Route path="/unsubscribe" element={<Unsubscribe />} />
                     <Route path="/join/:token" element={<ProjectJoin />} />
                     <Route path="/customer/:token" element={<CustomerPortal />} />
                     <Route path="/agency/:token" element={<AgencyPortal />} />

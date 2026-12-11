@@ -20,6 +20,7 @@ import { LocationTaskOrders } from '@/components/project-hub/LocationTaskOrders'
 import type { ProjectLocation } from '@/integrations/supabase/hooks/useProjectLocations';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { ClosedSiteReviewCard } from '@/components/dashboard/ClosedSiteReviewCard';
 
 type Filter = 'attention'|'under'|'over'|'onsite'|'late'|'missing'|'punches'|'joins'|'requests'|'tos'|'demobe'|'assets';
 type Action = 'log'|'text'|'to'|'location'|'requests';
@@ -71,6 +72,7 @@ export function OperationsHome() {
   const close=()=>{setTarget(null);setTextIds(null);setAction(null);};
   const shown=rows.filter(r=>match(r,filter));
   return <div className="space-y-6" aria-label="Operations Home">
+    <ClosedSiteReviewCard/>
     <section aria-label="Operations needs" className="space-y-3">
       <div className="flex items-center justify-between gap-2"><div><h2 className="text-xl font-semibold flex items-center gap-2"><Activity className="h-5 w-5 text-primary"/>Command center</h2><p className="text-xs text-muted-foreground mt-1">{projects.length} active projects · {locations.length} active locations</p></div><Button variant="ghost" size="icon" aria-label="Refresh operations" onClick={refresh}><RefreshCw className="h-4 w-4"/></Button></div>
       {error ? <div role="alert" className="text-sm text-destructive">Some operations could not load. <Button variant="link" onClick={refresh}>Retry</Button></div>:null}

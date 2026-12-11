@@ -16,6 +16,8 @@ export type Rendered = { subject: string; preheader: string; html: string; text:
 export const COMPANY = 'Fairfield Response Group';
 /** The company text line; senders pass the live number, this is the fallback. Never a personal phone. */
 export const COMPANY_TEXT_E164 = '+18555015395';
+/** Postal address shown in job-opening (bulk) emails. */
+export const COMPANY_ADDRESS = '14653 Northwest Fwy, Suite 138, Houston, TX 77040';
 export const SENDERS = {
   admin: { from: `${COMPANY} <admin@fairfieldrg.com>`, replyTo: 'admin@fairfieldrg.com' },
   careers: { from: `${COMPANY} <careers@fairfieldrg.com>`, replyTo: 'careers@fairfieldrg.com' },
@@ -56,6 +58,8 @@ type Def = {
   /** Automatic block placed above the button when the body does not place it. */
   block?: 'have_ready' | 'requested_items';
   expiresDays?: number;
+  /** Job-opening email: carries the unsubscribe link and postal address, and is never sent to someone who unsubscribed. */
+  bulk?: boolean;
   cta?: Record<Lang, string>;
   fallbackSubject?: Record<Lang, string>;
   defaults: Record<Lang, EmailContent>;
@@ -119,7 +123,7 @@ export const EMAIL_DEFS: Record<EmailKey, Def> = {
   },
   workforce_invite: {
     key: 'workforce_invite', name: 'Job invite', when: 'Sent from Workforce when you invite people on file to a posting by email.',
-    sender: 'careers', required: '{link}', fields: ['first_name', 'position', 'pay', 'report_date', 'city_state', 'project', 'site', 'link', 'text_number', 'expires_days'], expiresDays: 14,
+    sender: 'careers', required: '{link}', fields: ['first_name', 'position', 'pay', 'report_date', 'city_state', 'project', 'site', 'link', 'text_number', 'expires_days'], expiresDays: 14, bulk: true,
     cta: { en: 'Apply now', es: 'Aplicar ahora' },
     fallbackSubject: { en: `New opening — ${COMPANY}`, es: `Nueva vacante — ${COMPANY}` },
     defaults: {
@@ -208,9 +212,10 @@ const T = {
     es: `Recibes este correo porque solicitaste empleo o trabajas con ${COMPANY}. Si no fuiste tú, puedes ignorarlo.`,
   },
   legalInvite: {
-    en: `You are getting this email because your information is on file with ${COMPANY}. To stop job emails, reply to this email and tell us.`,
-    es: `Recibes este correo porque tus datos están registrados con ${COMPANY}. Para dejar de recibir correos de vacantes, responde a este correo y avísanos.`,
+    en: `You are getting this email because your information is on file with ${COMPANY}.`,
+    es: `Recibes este correo porque tus datos están registrados con ${COMPANY}.`,
   },
+  unsubscribe: { en: 'Unsubscribe from job emails', es: 'Dejar de recibir correos de vacantes' },
 };
 
 /** The fixed lines every email ends with, for the editor's "always included" list. */
@@ -219,7 +224,8 @@ export function lockedLines(key: EmailKey, lang: Lang, vars: Vars = {}): string[
   if (def.required === '{link}') out.push(`${def.cta![lang]} → {link}`);
   if (def.expiresDays) out.push(T.expires[lang](v.expires_days));
   if (key === 'verification_code') out.push(T.codeExpires[lang](v.expires_minutes || '10'));
-  out.push(`${T.questions[lang]} ${v.text_number}`, COMPANY, key === 'workforce_invite' ? T.legalInvite[lang] : T.legal[lang]);
+  out.push(`${T.questions[lang]} ${v.text_number}`, COMPANY);
+  if (def.bulk) out.push(COMPANY_ADDRESS, T.legalInvite[lang], `${T.unsubscribe[lang]} → {unsubscribe link}`); else out.push(T.legal[lang]);
   return out;
 }
 
@@ -302,7 +308,12 @@ export function renderEmail(key: EmailKey, lang: Lang, stored: Partial<StoredTem
   if (key === 'verification_code') { const m = v.expires_minutes || '10'; foot.push(esc(T.codeExpires[lang](m))); footText.push(T.codeExpires[lang](m)); }
   foot.push(`${T.questions[lang]} <a href="sms:${smsE164}" style="color:#1d4ed8;font-weight:600;white-space:nowrap;">${esc(formatPhone(smsE164))}</a>`);
   footText.push(`${T.questions[lang]} ${formatPhone(smsE164)}`);
-  const legal = key === 'workforce_invite' ? T.legalInvite[lang] : T.legal[lang];
+  const legal = def.bulk ? T.legalInvite[lang] : T.legal[lang];
+  const unsub = def.bulk ? (v.unsubscribe_url ?? '') : '';
+  const legalHtml = def.bulk
+    ? `${esc(COMPANY)} · ${esc(COMPANY_ADDRESS)}<br>${esc(legal)}${unsub ? `<br><a href="${esc(encodeURI(unsub))}" style="color:#6b7280;text-decoration:underline;">${esc(T.unsubscribe[lang])}</a>` : ''}`
+    : esc(legal);
+  const legalText = def.bulk ? [COMPANY_ADDRESS, '', legal, ...(unsub ? [`${T.unsubscribe[lang]}: ${unsub}`] : [])] : [legal];
 
   const hidden = preheader ? `<div style="display:none;font-size:1px;color:#ffffff;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${esc(preheader)}</div>` : '';
   const page = `<!DOCTYPE html>
@@ -319,12 +330,12 @@ ${hidden}
       <p style="margin:12px 0 0;font-weight:700;color:#1f2937;">${COMPANY}</p>
     </div>
   </div>
-  <p style="margin:12px 8px 0;font-size:12px;line-height:1.5;color:#6b7280;text-align:center;">${esc(legal)}</p>
+  <p style="margin:12px 8px 0;font-size:12px;line-height:1.5;color:#6b7280;text-align:center;">${legalHtml}</p>
 </div>
 </body>
 </html>`;
 
-  const body = [...text, ...footText, '', COMPANY, '', legal].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const body = [...text, ...footText, '', COMPANY, ...legalText.length > 1 ? legalText : ['', ...legalText]].join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return { subject, preheader, html: page, text: body };
 }
 

@@ -5,6 +5,7 @@ import {
   EMAIL_DEFS, SENDERS, COMPANY_TEXT_E164, formatPhone, formatReportDate, renderEmail, toE164,
   type EmailKey, type Extras, type Lang, type StoredTemplate, type Vars,
 } from './emailTemplates.ts';
+import { unsubscribeLinks } from './unsubscribe.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -102,13 +103,27 @@ export async function jobDetails(db: Db, personnelId: string, lang: Lang): Promi
   return out;
 }
 
+/** `error` value when a job-opening email was not sent because the person unsubscribed. */
+export const UNSUBSCRIBED = 'unsubscribed';
 export type SendResult = { ok: boolean; id: string | null; error: string | null; subject: string; text: string };
 
 /** Renders one system email and sends it to exactly the address given. */
 export async function sendTemplateEmail(db: Db, key: EmailKey, lang: Lang, to: string, vars: Vars, extras: Extras = {},
-  opts: { stored?: Partial<StoredTemplate> | null; subjectPrefix?: string; idempotencyKey?: string } = {}): Promise<SendResult> {
+  opts: { stored?: Partial<StoredTemplate> | null; subjectPrefix?: string; idempotencyKey?: string; test?: boolean } = {}): Promise<SendResult> {
   const stored = opts.stored !== undefined ? opts.stored : await loadTemplate(db, key);
-  const r = renderEmail(key, lang, stored, { text_number: textNumber(), ...vars }, extras);
+  // Job-opening emails: never to someone who unsubscribed, and always with the one-click unsubscribe link.
+  const bulk = !!EMAIL_DEFS[key].bulk;
+  let unsub: Awaited<ReturnType<typeof unsubscribeLinks>> = null;
+  if (bulk) {
+    unsub = await unsubscribeLinks(to, publicSiteUrl());
+    if (!unsub) return { ok: false, id: null, error: 'Unsubscribe link not configured', subject: '', text: '' };
+    if (!opts.test) {
+      const { data: out, error } = await db.rpc('email_opted_out', { p_email: to });
+      if (error) return { ok: false, id: null, error: `Opt-out check failed: ${error.message}`, subject: '', text: '' };
+      if (out === true) return { ok: false, id: null, error: UNSUBSCRIBED, subject: '', text: '' };
+    }
+  }
+  const r = renderEmail(key, lang, stored, { text_number: textNumber(), ...vars, ...(unsub ? { unsubscribe_url: unsub.page } : {}) }, extras);
   const subject = `${opts.subjectPrefix ?? ''}${r.subject}`;
   const apiKey = Deno.env.get('RESEND_API_KEY');
   if (!apiKey) return { ok: false, id: null, error: 'Email service not configured', subject, text: r.text };
@@ -117,7 +132,8 @@ export async function sendTemplateEmail(db: Db, key: EmailKey, lang: Lang, to: s
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}) },
-      body: JSON.stringify({ from: sender.from, to: [to], reply_to: sender.replyTo, subject, html: r.html, text: r.text }),
+      body: JSON.stringify({ from: sender.from, to: [to], reply_to: sender.replyTo, subject, html: r.html, text: r.text,
+        ...(unsub ? { headers: { 'List-Unsubscribe': `<${unsub.oneClick}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }),
     });
     if (!res.ok) return { ok: false, id: null, error: `Resend HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`, subject, text: r.text };
     const data = await res.json().catch(() => ({}));

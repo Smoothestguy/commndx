@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
     const stored = v.draft ? { [`subject_${v.lang}`]: v.draft.subject, [`preheader_${v.lang}`]: v.draft.preheader, [`body_${v.lang}`]: v.draft.body } : undefined;
     const vars = sampleVars(v.key, v.lang, textNumber());
     if (vars.link) vars.link = String(vars.link).replace('https://fairfieldrg.com', publicSiteUrl());
-    const sent = await sendTemplateEmail(db, v.key, v.lang, to, vars, sampleExtras(v.key, v.lang), { stored, subjectPrefix: '[TEST] ' });
+    const sent = await sendTemplateEmail(db, v.key, v.lang, to, vars, sampleExtras(v.key, v.lang), { stored, subjectPrefix: '[TEST] ', test: true });
     if (!sent.ok) { console.error('[email-template-test] send failed:', sent.error); return json({ error: 'The test could not be sent' }, 502); }
     return json({ sent: true, to, id: sent.id, subject: sent.subject });
   } catch (e) {

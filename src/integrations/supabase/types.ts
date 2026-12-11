@@ -16028,7 +16028,12 @@ export type Database = {
         Returns: Json
       }
       onboarding_sms_consent: {
-        Args: { p_personnel_id: string; p_record?: boolean; p_token: string }
+        Args: {
+          p_devices?: string[]
+          p_personnel_id: string
+          p_record?: boolean
+          p_token: string
+        }
         Returns: Json
       }
       personnel_consent_request_recipients: {

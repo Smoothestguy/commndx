@@ -5,7 +5,7 @@ import { sendTemplateEmail } from '../_shared/emailSend.ts';
 import { normalizeContact, codeMessage, hashCode, CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS_PER_HOUR } from '../_shared/contactVerification.ts';
 
 const context = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('onboarding'), token: z.string().min(8).max(200) }),
+  z.object({ kind: z.literal('onboarding'), token: z.string().min(8).max(200), devices: z.array(z.string().max(200)).max(20).optional() }),
   z.object({ kind: z.literal('registration'), invite_token: z.string().max(200).optional() }),
   z.object({ kind: z.literal('apply'), posting_id: z.string().uuid(), posting_token: z.string().max(200).optional(), agency_token: z.string().uuid().optional() }),
 ]);
@@ -15,7 +15,8 @@ const schema = z.discriminatedUnion('action', [
 ]);
 
 async function contextValid(db: ReturnType<typeof service>, c: z.infer<typeof context>) {
-  if (c.kind === 'onboarding') { const r = await db.rpc('onboarding_link_channel', { p_token: c.token }); return !r.error && !!r.data; }
+  // Onboarding: the link alone is not enough; this device must have entered the code sent to the contact on file.
+  if (c.kind === 'onboarding') { const r = await db.rpc('onboarding_link_open', { p_token: c.token, p_devices: c.devices ?? [] }); return !r.error && r.data?.status === 'valid'; }
   if (c.kind === 'registration') return true; // public registration portal; protected by per-contact limits
   let q = db.from('job_postings').select('id').eq('id', c.posting_id).eq('is_open', true);
   if (c.agency_token) { const v = await db.from('vendors').select('id').eq('signup_token', c.agency_token).eq('status', 'active').maybeSingle(); if (!v.data) return false; }

@@ -7,7 +7,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { isNoEmail } from "../_shared/noEmail.ts";
 import { contentFor } from "../_shared/emailTemplates.ts";
-import { loadTemplate, sendTemplateEmail } from "../_shared/emailSend.ts";
+import { loadTemplate, sendTemplateEmail, UNSUBSCRIBED } from "../_shared/emailSend.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -314,12 +314,15 @@ Deno.serve(async (req) => {
           { first_name: a.first_name, position: facts.title, pay: facts.pay, report_date: facts.start, city_state: facts.location, link },
           {}, { stored: customEmail ?? savedInvite });
         const subject = sent.subject;
-        result.email_status = sent.ok ? "sent" : "failed";
-        if (!sent.ok) {
+        // Someone who turned job-opening emails off is skipped, not counted as a failure or logged as contacted.
+        const unsubscribed = sent.error === UNSUBSCRIBED;
+        result.email_status = sent.ok ? "sent" : unsubscribed ? "skipped" : "failed";
+        if (unsubscribed) result.reason = "unsubscribed from job emails";
+        else if (!sent.ok) {
           result.reason = sent.error ?? "email failed";
           console.error("[send-workforce-invites] Email delivery failed:", result.reason);
         }
-        const { error: emailLogError } = await service.from("applicant_messages").insert({
+        const { error: emailLogError } = unsubscribed ? { error: null } : await service.from("applicant_messages").insert({
           applicant_id: a.id,
           job_posting_id: body.job_posting_id ?? null,
           channel: "email",

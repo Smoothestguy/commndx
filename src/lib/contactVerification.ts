@@ -2,7 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 export type ContactType = "email" | "phone";
 export type VerificationContext =
-  | { kind: "onboarding"; token: string }
+  | { kind: "onboarding"; token: string; devices?: string[] }
   | { kind: "registration"; invite_token?: string }
   | { kind: "apply"; posting_id: string; posting_token?: string; agency_token?: string };
 
