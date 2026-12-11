@@ -17,6 +17,7 @@ import { callAssignmentLink as call, siteStamp } from "@/lib/assignmentLink";
 import { CHECKIN_TEXT, CantMakeIt, CheckinCards, type WorkerCheckin } from "@/components/checkin/WorkerCheckinCards";
 import { clockLabel, type MapApp } from "../../supabase/functions/_shared/arrival";
 import { StartRouteCard, type RouteArrival } from "@/components/checkin/StartRouteCard";
+import { TravelLinkCard, type LinkTravel } from "@/components/travel/TravelLinkCard";
 
 // Arrival page behind the personal link in the assignment message. The link alone shows the site, city and report
 // time. After the code on this phone: POC, "Start route" (leaving now: the time, one optional location point, an ETA
@@ -25,7 +26,7 @@ import { StartRouteCard, type RouteArrival } from "@/components/checkin/StartRou
 // An arrival is not a clock-in.
 type Arrival = RouteArrival & { in_geofence: boolean | null; needs_review: boolean; has_fence: boolean };
 type Base = { ok: true; location: { name: string; city?: string }; report_at: string | null; zone: string };
-type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null };
+type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null; travel?: LinkTravel; punch_path?: string | null };
 type Locked = Base & LinkLock;
 
 const TEXT = {
@@ -34,7 +35,7 @@ const TEXT = {
     arrive: "I've arrived", early: "You can confirm your arrival on the day of your shift.", late: "This arrival link has closed. Tell your crew lead you are on site.",
     signTitle: "Confirm your arrival", sign: "Sign with your finger", clear: "Clear", confirm: "Confirm arrival", cancel: "Back",
     offSite: "You don't appear to be at the site. Tell us why, and the office will review it.", noGps: "We couldn't read your location. Tell us why, and the office will review it.", reason: "Reason", reading: "Reading your location…",
-    arrived: (t: string) => `Arrived ${t} ✓`, arrivedNote: "This is not a clock-in. Clock in and out the usual way.", review: "The office will review this arrival.",
+    arrived: (t: string) => `Arrived ${t} ✓`, arrivedNote: "This is not a clock-in. Clock in and out the usual way.", clockIn: "Clock in now?", review: "The office will review this arrival.",
     expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Text us at", retry: "Try again",
   },
   es: {
@@ -42,7 +43,7 @@ const TEXT = {
     arrive: "Ya llegué", early: "Podrás confirmar tu llegada el día de tu turno.", late: "Este enlace de llegada ya cerró. Avisa a tu jefe de cuadrilla que estás en el sitio.",
     signTitle: "Confirma tu llegada", sign: "Firma con tu dedo", clear: "Borrar", confirm: "Confirmar llegada", cancel: "Atrás",
     offSite: "Parece que no estás en el sitio. Dinos por qué y la oficina lo revisará.", noGps: "No pudimos leer tu ubicación. Dinos por qué y la oficina lo revisará.", reason: "Motivo", reading: "Leyendo tu ubicación…",
-    arrived: (t: string) => `Llegaste ${t} ✓`, arrivedNote: "Esto no es registrar tu entrada. Registra tu entrada y salida como siempre.", review: "La oficina revisará esta llegada.",
+    arrived: (t: string) => `Llegaste ${t} ✓`, arrivedNote: "Esto no es registrar tu entrada. Registra tu entrada y salida como siempre.", clockIn: "¿Registrar tu entrada ahora?", review: "La oficina revisará esta llegada.",
     expired: "Este enlace ya no está activo.", notFound: "No encontramos este enlace.", problem: "Algo salió mal. Inténtalo de nuevo.", call: "¿Preguntas? Envíanos un mensaje al", retry: "Intentar de nuevo",
   },
 } as const;
@@ -63,6 +64,7 @@ export default function ArrivalLink() {
   const locked = isLocked(q.data) ? (q.data as Locked) : null;
   const info = q.data && !isLocked(q.data) ? (q.data as Info) : undefined;
   const setArrival = (a?: Arrival) => { if (a) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, arrival: a } : old)); };
+  const setTravel = (tr?: LinkTravel) => { if (tr) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, travel: tr } : old)); };
 
   const a = info?.arrival;
   const [declined, setDeclined] = useState(false);
@@ -85,7 +87,7 @@ export default function ArrivalLink() {
   };
   const arrive = useMutation({
     mutationFn: () => call({ action: "arrived", token, ...(pos ?? {}), reason: reason.trim() || undefined, signature_png_base64: pad.current?.toDataURL() ?? "" }),
-    onSuccess: (d: any) => { setArrival(d?.arrival); setStep("idle"); },
+    onSuccess: (d: any) => { setArrival(d?.arrival); setTravel(d?.travel); setStep("idle"); },
     onError: (e: any) => { if (e?.message === "reason_required") setNeedReason(e.payload?.has_gps ? "off" : "nogps"); },
   });
 
@@ -149,6 +151,8 @@ export default function ArrivalLink() {
           <p className="flex items-center gap-2 text-lg font-semibold"><CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-500" />{t.arrived(time(a.arrived_at))}</p>
           {a.needs_review && <p className="text-sm text-muted-foreground">{t.review}</p>}
           <p className="text-sm text-muted-foreground">{t.arrivedNote}</p>
+          {/* Arriving does not clock anyone in; this only opens their own usual clock-in page. */}
+          {info.punch_path && <Button asChild variant="outline" className="mt-2 h-12 w-full text-base font-semibold"><a href={info.punch_path} data-testid="clock-in-now">{t.clockIn}</a></Button>}
         </CardContent></Card>
       ) : (
         <>
@@ -183,6 +187,7 @@ export default function ArrivalLink() {
           <CantMakeIt token={token} lang={lang} onDone={() => setDeclined(true)} />
         </>
       )}
+      {!declined && info.travel && <TravelLinkCard token={token} lang={lang} zone={info.zone} travel={info.travel} onTravel={setTravel} />}
     </>,
   );
 }

@@ -28,6 +28,7 @@ import { LocationTaskOrders } from '@/components/project-hub/LocationTaskOrders'
 import { LocationStaffing } from '@/components/project-hub/LocationStaffing';
 import { CheckinPanel } from '@/components/project-hub/CheckinPanel';
 import { ArrivalPanel } from '@/components/project-hub/ArrivalPanel';
+import { TravelPanel } from '@/components/travel/TravelPanel';
 import { ProjectLocationsTab } from '@/components/project-hub/ProjectLocationsTab';
 import { LocationLodging } from '@/components/project-hub/LocationLodging';
 import { LocationAssets } from '@/components/project-hub/LocationAssets';
@@ -122,13 +123,14 @@ export default function LocationDetail() {
       <div className="overflow-x-auto -mx-1 px-1"><TabsList className="h-auto w-max justify-start gap-1">{tabs.map(t=><TabsTrigger value={t} key={t} className="min-h-10 whitespace-nowrap">{labels[t]}</TabsTrigger>)}</TabsList></div>
     </Tabs>
     <section className="py-4" aria-label={labels[tab]}>
-      {tab==='roster' && <><CheckinPanel locationId={location.id}/><ArrivalPanel locationId={location.id} timezone={location.timezone}/>{crew}</>}
+      {tab==='roster' && <><CheckinPanel locationId={location.id}/><ArrivalPanel locationId={location.id} timezone={location.timezone}/><TravelPanel locationId={location.id} timezone={location.timezone}/>{crew}</>}
       {tab==='positions' && <div className="space-y-6">
         <LocationTaskOrders inline projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>
         <section aria-label="Authorization and demobilization" className="space-y-2"><h2 className="font-semibold">Authorization &amp; demobe</h2><LocationAuthorizationPanel projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>{location.demobe_date&&<p className="text-sm">Demobe {formatLocalDate(location.demobe_date)}</p>}</section>
         {mobile&&canWrite&&location.status!=='closed'&&<Button variant="outline" onClick={()=>setCloseOpen(true)}><Lock className="h-4 w-4 mr-1"/>Close out location</Button>}
       </div>}
       {tab==='time' && <div className="space-y-3">
+        <TravelPanel locationId={location.id} timezone={location.timezone}/>
         <div className="flex flex-wrap items-center gap-2"><div role="tablist" aria-label="Time view" className="inline-flex max-w-full overflow-x-auto rounded-md border p-0.5">{attViews.map(v=><Button key={v} role="tab" aria-selected={attView===v} size="sm" variant={attView===v?'secondary':'ghost'} className="whitespace-nowrap" onClick={()=>setAttView(v)}>{attLabels[v]}</Button>)}</div>{canWrite&&attView!=='sheets'&&<BulkLogTimesDialog projectId={projectId} location={location}/>}</div>
         {attView==='day' && <LocationDayAttendance projectId={projectId} locationId={location.id} timezone={location.timezone} canWrite={canWrite}/>}
         {attView==='detail' && <><div className="flex items-center gap-2"><label htmlFor="location-week" className="text-sm">Week of</label><Input id="location-week" type="date" className="w-44" value={week} onChange={e=>{if(e.target.value)setWeek(e.target.value);}}/></div><VisitsCard projectId={projectId} locations={scoped} crews={[]} from={week} to={addDays(week,6)} canEdit={canWrite} defaultView="timesheet" locationScopeId={location.id} unframed/></>}

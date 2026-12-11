@@ -37,6 +37,7 @@ import {
 import { useVendors } from "@/integrations/supabase/hooks/useVendors";
 import { useExpenseCategories } from "@/integrations/supabase/hooks/useExpenseCategories";
 import { useAddVendorBill } from "@/integrations/supabase/hooks/useVendorBills";
+import { travelBillLine } from "@/lib/travelPay";
 import { useCompanySettings } from "@/integrations/supabase/hooks/useCompanySettings";
 import { useQuickBooksConfig } from "@/integrations/supabase/hooks/useQuickBooks";
 import { TimeEntryWithDetails } from "@/integrations/supabase/hooks/useTimeEntries";
@@ -262,6 +263,16 @@ export function CreateVendorBillFromTimeDialog({
     try {
       const createdBillIds: string[] = [];
 
+      // Approved travel time (opt-in commute tracking) for these people, not yet on a bill or a payment.
+      // It goes on the bill as its own "Travel time" line under the Travel Time category, apart from contract labor.
+      const lastDay = selectedEntries.map((e) => e.entry_date).sort().slice(-1)[0];
+      const { data: travelRows } = await (supabase as any).from("travel_trips")
+        .select("id, personnel_id, payable_minutes, pay:travel_trip_pay(rate, amount)")
+        .in("personnel_id", selectedSummaries.map((x) => x.personnelId)).eq("status", "approved").is("vendor_bill_id", null).is("payment_id", null)
+        .lte("work_date", lastDay ?? billDate);
+      const travelCategoryId = categories.find((c: any) => c.name === "Travel Time")?.id ?? null;
+      const travelFor = (personnelId: string) => travelBillLine(((travelRows ?? []) as any[]).filter((t) => t.personnel_id === personnelId));
+
       // Create individual bills for each personnel
       for (const summary of selectedSummaries) {
         // Get or create vendor for this personnel
@@ -301,16 +312,20 @@ export function CreateVendorBillFromTimeDialog({
           });
         }
 
+        const travel = travelFor(summary.personnelId);
+        if (travel) lineItems.push({ description: `${summary.personnelName} - Travel time`, quantity: travel.hours, unit_cost: travel.rate, total: travel.amount, project_id: projectId || null, category_id: travelCategoryId || categoryId || null });
+        const billTotal = summary.totalCost + (travel?.amount ?? 0);
+
         const result = await addBill.mutateAsync({
           bill: {
             vendor_id: vendorId,
             vendor_name: vendorName,
             bill_date: billDate,
             due_date: dueDate,
-            subtotal: summary.totalCost,
+            subtotal: billTotal,
             tax_rate: 0, // No tax on vendor bills
             tax_amount: 0,
-            total: summary.totalCost,
+            total: billTotal,
             status: "open",
             notes: customNote 
               ? `${customNote}\n\nLabor bill for ${projectInfo?.name || 'project'} - ${summary.personnelName} - ${format(parseLocalDate(billDate), "MMM d, yyyy")}`
@@ -323,6 +338,8 @@ export function CreateVendorBillFromTimeDialog({
 
         if (result?.id) {
           createdBillIds.push(result.id);
+          // Each trip goes on one bill only.
+          if (travel) await supabase.functions.invoke("travel-pay", { body: { action: "mark_billed", trip_ids: travel.ids, vendor_bill_id: result.id } }).catch(() => undefined);
 
           // Auto-sync to QuickBooks if connected
           if (qbConfig?.is_connected) {

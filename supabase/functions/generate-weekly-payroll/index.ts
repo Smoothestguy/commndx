@@ -364,6 +364,36 @@ Deno.serve(async (req) => {
         console.log(`Added ${reimbursements.length} reimbursements ($${totalReimbursement.toFixed(2)}) to payment`);
       }
 
+      // Approved travel time (opt-in commute tracking) is paid as its own payment under the "Travel Time" category,
+      // never mixed into worked hours. Only trips staff approved and that are not yet on a payment or an agency bill.
+      try {
+        const { data: trips } = await supabase.from("travel_trips").select("id, payable_minutes, project_id, pay:travel_trip_pay(rate, amount)")
+          .eq("personnel_id", paymentData.personnelId).eq("status", "approved").lte("work_date", endDate).is("payment_id", null).is("vendor_bill_id", null);
+        // deno-lint-ignore no-explicit-any
+        const one = (t: any) => (Array.isArray(t.pay) ? t.pay[0] : t.pay) as { rate: number; amount: number } | null;
+        // deno-lint-ignore no-explicit-any
+        const due = (trips ?? []).filter((t: any) => (one(t)?.amount ?? 0) > 0);
+        if (due.length) {
+          // deno-lint-ignore no-explicit-any
+          const amount = Math.round(due.reduce((n: number, t: any) => n + Number(one(t)!.amount), 0) * 100) / 100;
+          // deno-lint-ignore no-explicit-any
+          const hours = Math.round(due.reduce((n: number, t: any) => n + (t.payable_minutes ?? 0), 0) / 60 * 100) / 100;
+          const { data: cat } = await supabase.from("expense_categories").select("id").eq("name", "Travel Time").maybeSingle();
+          const { data: travelPayment, error: travelError } = await supabase.from("personnel_payments").insert({
+            personnel_id: paymentData.personnelId, personnel_name: paymentData.personnelName, payment_date: paymentDateStr, gross_amount: amount,
+            category_id: cat?.id ?? laborCategoryId, payment_type: "regular", pay_period_start: startDate, pay_period_end: endDate,
+            regular_hours: hours, overtime_hours: 0, hourly_rate: hours > 0 ? Math.round((amount / hours) * 100) / 100 : 0,
+            notes: `Travel time for ${startDate} to ${endDate} (${due.length} approved trip${due.length === 1 ? "" : "s"})`,
+          }).select("id").single();
+          if (travelError) console.error("Error creating travel payment:", travelError);
+          else {
+            // deno-lint-ignore no-explicit-any
+            const { error: stampError } = await supabase.from("travel_trips").update({ payment_id: travelPayment.id }).in("id", due.map((t: any) => t.id)).is("payment_id", null);
+            if (stampError) console.error("Error linking travel trips:", stampError);
+          }
+        }
+      } catch (e) { console.error("Travel time skipped:", e); }
+
       paymentsCreated++;
     }
 

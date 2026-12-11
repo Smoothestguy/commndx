@@ -575,3 +575,12 @@
 - [x] Owner simplification: live GPS tracking, the automatic ETA and the routing lookup removed. Arrival page reuses the shared first-day buttons (typed arrival time); roster shows "On my way · ETA" and "Arrived ✓". Checked with made-up people at 390/1280, removed afterwards.
 - [x] Final arrival link: Start route records leaving (time + one optional point), map app preference (Google/Apple/Waze), estimated adjustable ETA, commute saved per person per site, leave-by reminder under the per-site check-in switch, roster Left / Running late / Not left yet / Arrived. Checked with made-up people, a pretend clock and no real sends.
 - [ ] Not exercised: leave-by text (only the email path ran in the test), quiet-hours fallback, a real phone opening Waze/Apple Maps, later-day trips in the browser.
+
+# Opt-in travel pay (2026-12-11)
+- [x] Worker switch (off by default, EN/ES, shown only when the home estimate is over the threshold) on the arrival page and the worker profile; off stops new trips, recorded trips stay
+- [x] Two taps each way: Start route → I've arrived; after clock-out "Heading home?" → "I'm home"; an unfinished trip closes itself after 4 hours, flagged, never paid automatically; "Clock in now?" after arriving opens the usual punch page
+- [x] Settings → Travel pay (admin, off until set): threshold, pay basis, rate, daily cap, overrides per project or site
+- [x] Travel lines on the site Roster and Time tabs: Pending → approve / adjust minutes / reject; flags (over 1.5× estimate, over 10 miles from home, overlaps clock, no end, missing point)
+- [x] Approved travel goes out as its own "Travel Time" line on agency bills made from time and as its own payment in weekly payroll
+- [ ] Not exercised: creating a real agency bill or running weekly payroll with approved travel (rules unit-tested only); the worker profile card with a real worker sign-in; the return-trip link after a real clock-out on the punch page; a manager (non-admin) account; a fresh security scan
+- [ ] Gaps: people with no home location on file never see the switch; the return-trip link after clock-out needs an arrival link to have been sent; travel is not on the customer sheets or the weekly timesheet grid (it is its own list); QuickBooks category mapping for "Travel Time" is the owner's to set

@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
+import { arrivePath } from '../_shared/travelRun.ts';
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -21,6 +22,16 @@ Deno.serve(async req => {
     const { data: rows, error } = await db.from('personnel_location_trail').select('in_at,out_at').eq('location_id', token.location_id).eq('personnel_id', token.personnel_id).gte('in_at', new Date(requested - 2 * 86400000).toISOString()).order('in_at', { ascending: false });
     if (error) return json({ error: 'History unavailable' }, 400);
     const row = rows?.find(r => r.in_at && date(r.in_at) === day);
-    return json({ in_at: row?.in_at ?? null, out_at: row?.out_at ?? null, timezone });
+    // After clock-out, a worker who opted in to travel pay is pointed to their own arrival page for the return trip.
+    // Only a path to their existing personal link is returned (never minted here), and only on their remembered phone.
+    let return_path: string | null = null;
+    try {
+      const me = await db.from('personnel').select('travel_tracking').eq('id', token.personnel_id).maybeSingle();
+      if (me.data?.travel_tracking) {
+        const asg = await db.from('location_assignments').select('id').eq('location_id', token.location_id).eq('personnel_id', token.personnel_id).eq('status', 'active').order('assigned_at', { ascending: false }).limit(1);
+        if (asg.data?.[0]) return_path = await arrivePath(db, asg.data[0].id);
+      }
+    } catch { /* the punch history still answers */ }
+    return json({ in_at: row?.in_at ?? null, out_at: row?.out_at ?? null, timezone, return_path });
   } catch { return json({ error: 'History unavailable' }, 400); }
 });

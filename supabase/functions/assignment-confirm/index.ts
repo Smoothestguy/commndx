@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
     const [asg, loc, person] = await Promise.all([
       db.from('location_assignments').select('id,status,unassigned_at,role_label,shift_choice').eq('id', c.location_assignment_id).maybeSingle(),
       db.from('project_locations').select('id,name,address,city,state,zip,timezone,status,project_id,day_shift_start,night_shift_start,day_shift_end,night_shift_end,lat,lng,geofence_radius_m,poc_name,poc_phone').eq('id', c.location_id).maybeSingle(),
-      db.from('personnel').select('id,first_name,last_name,phone,email,shirt_size,pants_waist,pants_length,boot_size,own_ppe,map_app,home_lat,home_lng').eq('id', c.personnel_id).maybeSingle(),
+      db.from('personnel').select('id,first_name,last_name,phone,email,shirt_size,pants_waist,pants_length,boot_size,own_ppe,map_app,home_lat,home_lng,travel_tracking').eq('id', c.personnel_id).maybeSingle(),
     ]);
     if (asg.error) throw asg.error; if (loc.error) throw loc.error; if (person.error) throw person.error;
     if (!asg.data || !loc.data || !person.data) return json({ error: 'not_found' }, 404);

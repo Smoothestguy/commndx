@@ -60,6 +60,15 @@ export default function SitePunch({ demo }: { demo?: SitePunchDemo } = {}) {
   const [pending, setPending] = useState<PunchIntent | null>(() => !demo && token ? readPunch(token) : null);
   const [error, setError] = useState<string | null>(null);
   const [logoFailed,setLogoFailed]=useState(false);
+  // After clock-out, a worker who opted in to travel pay gets a link to their own arrival page for the return trip.
+  const [returnPath, setReturnPath] = useState<string | null>(null);
+  useEffect(() => {
+    if (demo || !token || done?.action !== "out" || !navigator.onLine) { setReturnPath(null); return; }
+    let stop = false;
+    supabase.functions.invoke('site-punch-history', { body: { token, at: done.at, devices: punchDevices() } })
+      .then(({ data }) => { if (!stop && typeof data?.return_path === 'string' && data.return_path.startsWith('/arrive/')) setReturnPath(data.return_path); }).catch(() => undefined);
+    return () => { stop = true; };
+  }, [done, token, demo]);
   const tapping = useRef(false);
   const blocked = useRef(false);
   const [rejection, setRejection] = useState<Rejection | null>(null);
@@ -249,6 +258,7 @@ export default function SitePunch({ demo }: { demo?: SitePunchDemo } = {}) {
             {done.early && <p className="text-warning">{tr("Early check-in — pending supervisor approval", "Entrada temprana — pendiente de aprobación del supervisor")}</p>}
             {done.offsite && <p className="text-warning">{tr("Recorded as off-site — supervisor will review", "Registrado fuera del sitio — el supervisor lo revisará")}</p>}
             {done.action === "out" && <p className="text-lg text-muted-foreground">{tr("Total today shows on your supervisor's board.", "El total de hoy aparece en el tablero de tu supervisor.")}</p>}
+            {done.action === "out" && returnPath && <a href={returnPath} data-testid="return-travel" className="mt-2 inline-flex min-h-12 w-full items-center justify-center rounded-md border border-primary px-4 text-base font-semibold text-primary">{tr("Heading home? Track return travel", "¿Vas a casa? Registra el viaje de regreso")}</a>}
           </div> : <div className="space-y-2">
             <h1 className="text-4xl font-bold">{tr(`Hi ${info.first_name}!`, `¡Hola ${info.first_name}!`)}</h1>
             <p className="text-2xl font-semibold">{info.location_name}</p>

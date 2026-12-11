@@ -7600,6 +7600,9 @@ export type Database = {
           tax_ein: string | null
           terms_accepted_at: string | null
           terms_version: string | null
+          travel_consent_version: string | null
+          travel_tracking: boolean
+          travel_tracking_at: string | null
           updated_at: string | null
           user_id: string | null
           vendor_id: string | null
@@ -7712,6 +7715,9 @@ export type Database = {
           tax_ein?: string | null
           terms_accepted_at?: string | null
           terms_version?: string | null
+          travel_consent_version?: string | null
+          travel_tracking?: boolean
+          travel_tracking_at?: string | null
           updated_at?: string | null
           user_id?: string | null
           vendor_id?: string | null
@@ -7823,6 +7829,9 @@ export type Database = {
           tax_ein?: string | null
           terms_accepted_at?: string | null
           terms_version?: string | null
+          travel_consent_version?: string | null
+          travel_tracking?: boolean
+          travel_tracking_at?: string | null
           updated_at?: string | null
           user_id?: string | null
           vendor_id?: string | null
@@ -13519,6 +13528,235 @@ export type Database = {
           path?: string
         }
         Relationships: []
+      }
+      travel_pay_rules: {
+        Row: {
+          created_at: string
+          daily_cap_hours: number | null
+          enabled: boolean
+          id: string
+          location_id: string | null
+          pay_basis: string
+          project_id: string | null
+          rate_source: string
+          scope: string
+          threshold_minutes: number
+          travel_rate: number | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          daily_cap_hours?: number | null
+          enabled?: boolean
+          id?: string
+          location_id?: string | null
+          pay_basis?: string
+          project_id?: string | null
+          rate_source?: string
+          scope: string
+          threshold_minutes?: number
+          travel_rate?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          daily_cap_hours?: number | null
+          enabled?: boolean
+          id?: string
+          location_id?: string | null
+          pay_basis?: string
+          project_id?: string | null
+          rate_source?: string
+          scope?: string
+          threshold_minutes?: number
+          travel_rate?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "travel_pay_rules_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "travel_pay_rules_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      travel_trip_pay: {
+        Row: {
+          amount: number
+          created_at: string
+          pay_basis: string
+          rate: number
+          rate_source: string
+          threshold_minutes: number
+          trip_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          pay_basis: string
+          rate: number
+          rate_source: string
+          threshold_minutes: number
+          trip_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          pay_basis?: string
+          rate?: number
+          rate_source?: string
+          threshold_minutes?: number
+          trip_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "travel_trip_pay_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: true
+            referencedRelation: "travel_trips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      travel_trips: {
+        Row: {
+          approved_minutes: number | null
+          auto_closed: boolean
+          created_at: string
+          departed_accuracy_m: number | null
+          departed_at: string
+          departed_lat: number | null
+          departed_lng: number | null
+          direction: string
+          ended_accuracy_m: number | null
+          ended_at: string | null
+          ended_lat: number | null
+          ended_lng: number | null
+          estimate_minutes: number | null
+          flags: string[]
+          id: string
+          location_assignment_id: string
+          location_id: string
+          minutes: number | null
+          payable_minutes: number | null
+          payment_id: string | null
+          personnel_id: string
+          project_id: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          updated_at: string
+          vendor_bill_id: string | null
+          work_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          approved_minutes?: number | null
+          auto_closed?: boolean
+          created_at?: string
+          departed_accuracy_m?: number | null
+          departed_at: string
+          departed_lat?: number | null
+          departed_lng?: number | null
+          direction: string
+          ended_accuracy_m?: number | null
+          ended_at?: string | null
+          ended_lat?: number | null
+          ended_lng?: number | null
+          estimate_minutes?: number | null
+          flags?: string[]
+          id?: string
+          location_assignment_id: string
+          location_id: string
+          minutes?: number | null
+          payable_minutes?: number | null
+          payment_id?: string | null
+          personnel_id: string
+          project_id?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          updated_at?: string
+          vendor_bill_id?: string | null
+          work_date: string
+        }
+        Update: {
+          approved_minutes?: number | null
+          auto_closed?: boolean
+          created_at?: string
+          departed_accuracy_m?: number | null
+          departed_at?: string
+          departed_lat?: number | null
+          departed_lng?: number | null
+          direction?: string
+          ended_accuracy_m?: number | null
+          ended_at?: string | null
+          ended_lat?: number | null
+          ended_lng?: number | null
+          estimate_minutes?: number | null
+          flags?: string[]
+          id?: string
+          location_assignment_id?: string
+          location_id?: string
+          minutes?: number | null
+          payable_minutes?: number | null
+          payment_id?: string | null
+          personnel_id?: string
+          project_id?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          updated_at?: string
+          vendor_bill_id?: string | null
+          work_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "travel_trips_location_assignment_id_fkey"
+            columns: ["location_assignment_id"]
+            isOneToOne: false
+            referencedRelation: "location_assignments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "travel_trips_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "travel_trips_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "travel_trips_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       typing_indicators: {
         Row: {

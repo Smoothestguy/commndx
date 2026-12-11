@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Settings, Bell, Mail, Smartphone, Briefcase, DollarSign, UserPlus, Landmark, ChevronRight } from "lucide-react";
 import { DeleteAccountSection } from "@/components/settings/DeleteAccountSection";
 import { MySizesCard } from "@/components/portal/MySizesCard";
+import { MyTravelPayCard } from "@/components/travel/MyTravelPayCard";
 import { usePublicLang } from "@/lib/publicLang";
 
 export default function PortalSettings() {
@@ -54,6 +55,8 @@ export default function PortalSettings() {
         </div>
 
         {personnel?.id && <MySizesCard key={`${(personnel as { shirt_size?: string | null }).shirt_size ?? ""}:${(personnel as { boot_size?: string | null }).boot_size ?? ""}`} shirt={(personnel as { shirt_size?: string | null }).shirt_size} boot={(personnel as { boot_size?: string | null }).boot_size} lang={portalLang} />}
+
+        {personnel?.id && <MyTravelPayCard lang={portalLang} />}
 
         <Card>
           <CardHeader>

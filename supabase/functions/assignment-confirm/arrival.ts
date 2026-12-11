@@ -11,6 +11,7 @@ import { MAP_APPS, arrivalAllowed, clampEta, commuteFromTrip, currentTrip, estim
 import { shiftAt } from '../_shared/rosterRules.ts';
 import { addDay, dayAt } from '../_shared/reconciliation.ts';
 import { savedCommute } from '../_shared/arrivalTrip.ts';
+import { closeTrip, openTrip, openTripFor, setTracking, travelState } from '../_shared/travelRun.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const gps = { lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100000).optional() };
@@ -22,8 +23,12 @@ export const arrivalActions = [
   z.object({ action: z.literal('arrival_check'), token, devices: Devices, ...gps }),
   z.object({ action: z.literal('arrived'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy,
     reason: z.string().trim().max(300).optional(), signature_png_base64: z.string().min(100).max(280000) }),
+  // Opt-in travel pay: the worker's own switch, and the return trip (leaving the site, then "I'm home").
+  z.object({ action: z.literal('travel_opt'), token, devices: Devices, on: z.boolean() }),
+  z.object({ action: z.literal('travel_return_start'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy }),
+  z.object({ action: z.literal('travel_home'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy }),
 ] as const;
-export const isArrivalAction = (a: string) => a.startsWith('arrival_') || a === 'arrived';
+export const isArrivalAction = (a: string) => a.startsWith('arrival_') || a.startsWith('travel_') || a === 'arrived';
 
 // deno-lint-ignore no-explicit-any
 type Db = any; type Row = Record<string, any>;
@@ -73,12 +78,15 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('[arrival] late notice failed', n.error.code); }
   };
 
+  const travel = (arrivedAt = row?.arrived_at ?? null) => travelState(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, arrivedAt, now });
   if (v.action === 'arrival_get') {
+    // "Clock in now?" after arriving: the person's own existing punch link, when they have one. Nothing is minted here.
+    const punch = await db.from('site_checkin_tokens').select('id').eq('personnel_id', x.person.id).eq('location_id', x.loc.id).gt('expires_at', nowIso).order('created_at', { ascending: false }).limit(1);
     const address = [x.loc.address, [x.loc.city, [x.loc.state, x.loc.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
     return json({ ...base, first_name: x.person.first_name, role: x.asg.role_label,
       poc: x.loc.poc_name || x.loc.poc_phone ? { name: x.loc.poc_name ?? null, phone: x.loc.poc_phone ?? null } : null,
       route: routeUrls({ ...site, address }), map_app: (MAP_APPS as readonly string[]).includes(x.person.map_app) ? x.person.map_app : null, arrival: state(row),
-      checkin: x.checkinOut });
+      checkin: x.checkinOut, travel: await travel(), punch_path: punch.data?.[0]?.id ? `/punch/${punch.data[0].id}` : null });
   }
 
   if (v.action === 'arrival_map_app') {
@@ -88,6 +96,28 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   }
 
   const pos = typeof v.lat === 'number' && typeof v.lng === 'number' ? { lat: v.lat, lng: v.lng } : null;
+  const tap = pos ? { ...pos, accuracy: v.accuracy as number | undefined } : null;
+
+  if (v.action === 'travel_opt') {
+    // Turning it on needs the offer (travel pay on at this site and a commute over the threshold); off is always allowed.
+    const cur = await travel();
+    if (v.on && !cur.offered) return json({ error: 'not_available' }, 409);
+    if (!!x.person.travel_tracking !== v.on) { await setTracking(db, x.person, v.on, 'worker link'); x.person.travel_tracking = v.on; }
+    return json({ ok: true, travel: await travel() });
+  }
+  if (v.action === 'travel_return_start') {
+    const cur = await travel();
+    if (cur.open_return) return json({ ok: true, travel: cur });
+    if (!cur.can_return) return json({ error: 'not_available' }, 409);
+    await openTrip(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, workDate: today, direction: 'from_work', at: nowIso, pos: tap });
+    return json({ ok: true, travel: await travel() });
+  }
+  if (v.action === 'travel_home') {
+    const open = await openTripFor(db, x.c.location_assignment_id, 'from_work');
+    if (!open) return json({ error: 'not_available' }, 409);
+    await closeTrip(db, open, { person: x.person, at: nowIso, pos: tap });
+    return json({ ok: true, travel: await travel() });
+  }
   const f = fence(site, pos);
 
   if (v.action === 'arrival_check') return json({ ok: true, in_geofence: f.inside, has_fence: f.has });
@@ -104,6 +134,8 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     const old = await db.from('assignment_arrivals').update({ departed_at: null, departed_lat: null, departed_lng: null, departed_accuracy_m: null, eta_at: null, eta_source: null, eta_confirmed_at: null, leave_by_at: null, updated_at: nowIso })
       .eq('location_assignment_id', x.c.location_assignment_id).lt('work_date', workDate).not('departed_at', 'is', null);
     if (old.error) console.error('[arrival] old trip cleanup failed', old.error.code);
+    // Opted in for travel pay: the same tap opens the trip to work (its own record, kept for pay).
+    try { await openTrip(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, workDate, direction: 'to_work', at: nowIso, pos: tap }); } catch (e) { console.error('[arrival] travel trip open failed', (e as Error).message); }
     await lateNotice();
     return json({ ok: true, arrival: state(row) });
   }
@@ -139,6 +171,7 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     const cu = await db.from('location_assignments').update({ commute_minutes: commute, commute_updated_at: nowIso }).eq('id', x.c.location_assignment_id);
     if (cu.error) console.error('[arrival] commute save failed', cu.error.code);
   }
+  try { const trip = await openTripFor(db, x.c.location_assignment_id, 'to_work', workDate); if (trip) await closeTrip(db, trip, { person: x.person, at: nowIso, pos: tap }); } catch (e) { console.error('[arrival] travel trip close failed', (e as Error).message); }
   // Counts as the first-day check-in, so the no-show steps stop. Nothing is written to visits, punches or time entries.
   if (x.checkin?.status === 'booked') {
     const u = await db.from('assignment_checkins').update({ status: 'checked_in', checked_in_at: nowIso, checked_in_via: 'link', updated_at: nowIso }).eq('id', x.checkin.id).eq('status', 'booked');
@@ -154,5 +187,5 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
       link_url: `/projects/${x.loc.project_id}/locations/${x.loc.id}?tab=crew`, related_id: row!.id, group_key: `arrival_review_${row!.id}` }));
     if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('[arrival] staff alert failed', n.error.code); }
   }
-  return json({ ok: true, arrival: state(row) });
+  return json({ ok: true, arrival: state(row), travel: await travel(nowIso) });
 }

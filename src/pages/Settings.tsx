@@ -47,6 +47,7 @@ import { SigninProvidersCard } from "@/components/settings/SigninProvidersCard";
 import { ModulesCard } from '@/components/settings/ModulesCard';
 import { AutoTextsCard } from '@/components/settings/AutoTextsCard';
 import { RecruitingDigestToggle } from '@/components/settings/RecruitingDigestToggle';
+import { TravelPaySettings } from '@/components/travel/TravelPaySettings';
 import { BiometricReviewCard } from '@/components/settings/BiometricReviewCard';
 
 
@@ -521,6 +522,7 @@ export default function Settings() {
           </div>
 
           {/* Company Settings - Full Width (Admin Only) */}
+          {role === "admin" && <TravelPaySettings />}
           {role === "admin" && <CompanySettingsForm />}
 
           {/* Documentation */}

@@ -1,0 +1,1 @@
+GRANT SELECT (travel_tracking, travel_tracking_at, travel_consent_version) ON public.personnel TO authenticated;
