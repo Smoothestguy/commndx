@@ -126,7 +126,6 @@ export default function StaffingApplications() {
   const navigate = useNavigate();
   const [search, setSearch] = useSessionState("applicant-pool:search", "");
   const [projectFilter, setProjectFilter] = useSessionState("applicant-pool:projectFilter", "all");
-  const [statusFilter, setStatusFilter] = useSessionState("applicant-pool:statusFilter", "all");
   const [experienceFilter, setExperienceFilter] = useSessionState("applicant-pool:experienceFilter", "all");
   const [postingFilter, setPostingFilter] = useSessionState("applicant-pool:postingFilter", "all");
   const [showDetailDialog, setShowDetailDialog] = useState(false);
@@ -156,10 +155,13 @@ export default function StaffingApplications() {
   const [invitePosting, setInvitePosting] = useState<any | null>(null);
   
   const { data: projects } = useProjects();
-  const { data: applications, isLoading } = useApplications({
-    status: statusFilter !== "all" ? statusFilter : undefined,
-    projectId: projectFilter !== "all" ? projectFilter : undefined,
-  });
+  // One list for every tab and project: the status tabs and the project filter work on it in the browser,
+  // so a status change shows at once and their counts always agree.
+  const { data: allApplications, isLoading } = useApplications();
+  const applications = useMemo(
+    () => projectFilter === "all" ? allApplications : allApplications?.filter((app) => app.job_postings?.project_task_orders?.project_id === projectFilter),
+    [allApplications, projectFilter],
+  );
   // Selection is an id; the record comes from the live list so the open dialog and the row always agree.
   const [selectedApp, setSelectedApp] = useSelectedRecord<Application>(applications);
   const { data: taskOrders } = useTaskOrders();
@@ -240,43 +242,12 @@ export default function StaffingApplications() {
     return jobPostings.filter(p => postingIdsWithApps.has(p.id));
   }, [jobPostings, applications]);
 
-  // Identify applicants who have NEVER been approved (across all their applications)
-  // These are "new" applicants whose applications should appear in the main list
-  const neverApprovedApplicantIds = useMemo(() => {
-    if (!applications) return new Set<string>();
-    
-    // Group applications by applicant
-    const applicantApplications = new Map<string, Application[]>();
-    for (const app of applications) {
-      const existing = applicantApplications.get(app.applicant_id) || [];
-      existing.push(app);
-      applicantApplications.set(app.applicant_id, existing);
-    }
-    
-    // Find applicants who have never had an approved application
-    const neverApproved = new Set<string>();
-    for (const [applicantId, apps] of applicantApplications) {
-      const hasApproval = apps.some(a => a.status === 'approved');
-      if (!hasApproval) {
-        neverApproved.add(applicantId);
-      }
-    }
-    
-    return neverApproved;
-  }, [applications]);
-
   // Filter applications by search, experience, and job posting
-  // Main list shows ALL applications from applicants who have NEVER been approved
+  // Which tab a person is in (and folding a second application under their approved one) is decided in the table.
   const filteredApplications = useMemo(() => {
     return applications?.filter((app) => {
       const applicant = app.applicants;
       if (!applicant) return false;
-      
-      // Always show approved applications
-      // For non-approved applications, only show if the applicant has never been approved before
-      if (app.status !== 'approved' && !neverApprovedApplicantIds.has(app.applicant_id)) {
-        return false;
-      }
       
       // Job posting filter
       if (postingFilter !== "all" && app.job_posting_id !== postingFilter) {
@@ -310,12 +281,12 @@ export default function StaffingApplications() {
       
       return true;
     });
-  }, [applications, search, experienceFilter, postingFilter, formTemplates, neverApprovedApplicantIds]);
+  }, [applications, search, experienceFilter, postingFilter, formTemplates]);
 
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, projectFilter, statusFilter, experienceFilter, postingFilter]);
+  }, [search, projectFilter, experienceFilter, postingFilter]);
 
   const copyApplicationLink = (token: string) => {
     navigator.clipboard.writeText(buildApplyUrl(token, "direct"));
@@ -661,18 +632,6 @@ export default function StaffingApplications() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full sm:w-[150px]">
-                <SelectValue placeholder="All Statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="submitted">Submitted</SelectItem>
-                <SelectItem value="reviewing">Reviewing</SelectItem>
-                <SelectItem value="approved">Approved</SelectItem>
-                <SelectItem value="rejected">Rejected</SelectItem>
-              </SelectContent>
-            </Select>
             <Select value={postingFilter} onValueChange={setPostingFilter}>
               <SelectTrigger className="w-full sm:w-[280px]">
                 <SelectValue placeholder="All Job Postings" />
@@ -792,6 +751,8 @@ export default function StaffingApplications() {
         <CardContent className="p-0">
           <ApplicationsTable
             applications={filteredApplications ?? []}
+            statusTabs="applicant-pool"
+            foldScope={allApplications}
         isLoading={isLoading}
         selectable
         selectedIds={selectedIds}

@@ -5,6 +5,10 @@ import { HireCancelledError } from "@/lib/hireMatch";
 import { ApplicantTagBadges, ApplicantNoteLine } from "@/components/staffing/ApplicantMetaInline";
 import { useApplicantCertSummary } from "@/hooks/useApplicantCertSummary";
 import { useMemo, useState } from "react";
+import { useSessionState } from "@/hooks/useSessionState";
+import { APP_TABS, ONBOARDING_LABEL, alsoAppliedLabel, awaitsDecision, foldUnderApproved, tabCounts, tabOf, type AppTab, type OnboardingStage } from "@/lib/applicationTabs";
+import { useOnboardingProgress } from "@/integrations/supabase/hooks/useOnboardingProgress";
+import { BulkDecisionButtons } from "./BulkDecisionButtons";
 import { useApplicantDuplicates } from '@/hooks/useApplicantDuplicates';
 import { useUserRole } from '@/hooks/useUserRole';
 import { ApplicantMergeDialog, type MergeCandidate } from './ApplicantMergeDialog';
@@ -88,7 +92,20 @@ interface ApplicationsTableProps {
   extraColumns?: EnhancedColumn<Application>[];
   /** Shortlist mode: opens sorted by score (date sort stays available) and shows the triage filter chips. */
   triage?: boolean;
+  /** Status tabs with live counts (New · Needs info · Approved · Not selected); the value is the key the chosen tab is remembered under. */
+  statusTabs?: string;
+  /** Every application the page loaded, before its own filters: decides who is already approved, so a page filter cannot put them back in New. */
+  foldScope?: Application[];
 }
+
+const ONBOARDING_TONE: Record<OnboardingStage, string> = {
+  complete: "border-green-600/50 text-green-700 dark:text-green-400",
+  in_progress: "border-blue-500/50 text-blue-700 dark:text-blue-400",
+  sent: "border-amber-500/60 text-amber-700 dark:text-amber-400",
+  not_sent: "border-border text-muted-foreground",
+  revoked: "border-destructive/50 text-destructive",
+};
+const NO_FOLD = { hidden: new Set<string>(), alsoApplied: new Map<string, Application[]>() };
 
 const MOBILE_PAGE = 30;
 
@@ -107,7 +124,22 @@ export function ApplicationsTable({
   bulkActions,
   extraColumns = [],
   triage = false,
+  statusTabs,
+  foldScope,
 }: ApplicationsTableProps) {
+  const [tabState, setTabState] = useSessionState<AppTab>(`applications-tab:${statusTabs ?? "off"}`, "new");
+  const tab: AppTab = APP_TABS.some(t => t.value === tabState) ? tabState : "new";
+  const [unfinishedOnly, setUnfinishedOnly] = useState(false);
+  const { data: onboarding } = useOnboardingProgress(!!statusTabs);
+  const fold = useMemo(() => statusTabs ? foldUnderApproved(foldScope ?? rawApplications) : NO_FOLD, [statusTabs, foldScope, rawApplications]);
+  const stageOf = (app: Application): OnboardingStage | null => app.status === "approved" ? onboarding?.get(app.applicant_id) ?? null : null;
+  const onboardingChip = (app: Application) => { const st = stageOf(app); return st ? <Badge variant="outline" className={cn("whitespace-nowrap", ONBOARDING_TONE[st])}>{ONBOARDING_LABEL[st]}</Badge> : null; };
+  const alsoApplied = (app: Application) => {
+    const more = fold.alsoApplied.get(app.id);
+    if (!more?.length) return null;
+    const text = more.map(o => alsoAppliedLabel(app, o) + (o.job_posting_id !== app.job_posting_id && o.job_postings?.project_task_orders?.title ? ` (${o.job_postings.project_task_orders.title})` : "")).join(" · ");
+    return <span className="block truncate text-xs text-muted-foreground" title={`${text}. Kept here instead of the New tab because this person is already approved.`}>{text}</span>;
+  };
   const [stateFilter, setStateFilter] = useState('all');
   const [triageKeys, setTriageKeys] = useState<Set<TriageFilterKey>>(new Set());
   const [mobileSort, setMobileSort] = useState<'score' | 'latest'>(triage ? 'score' : 'latest');
@@ -125,7 +157,8 @@ export function ApplicationsTable({
     for (const a of rawApplications) { const k = followUpOf(a, hiredApplicantIds); if (k && a.applicants?.status !== 'archived') counts[k] += 1; }
     return counts;
   }, [rawApplications, hiredApplicantIds]);
-  const followChips = () => FOLLOW_UP_FILTERS.some(f => followCounts[f.key] > 0 || followKeys.has(f.key)) ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="Follow-up filters">{FOLLOW_UP_FILTERS.filter(f => followCounts[f.key] > 0 || followKeys.has(f.key)).map(f => <Button key={f.key} size="sm" variant={followKeys.has(f.key) ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={followKeys.has(f.key)} onClick={() => setFollowKeys(prev => { const next = new Set(prev); if (next.has(f.key)) next.delete(f.key); else next.add(f.key); return next; })}>{f.label} ({followCounts[f.key]})</Button>)}</div> : null;
+  const followFilters = FOLLOW_UP_FILTERS.filter(f => (followCounts[f.key] > 0 || followKeys.has(f.key)) && (!statusTabs || (f.key === 'not_hired' ? tab === 'approved' : tab === 'needs_info')));
+  const followChips = () => followFilters.length > 0 ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="Follow-up filters">{followFilters.map(f => <Button key={f.key} size="sm" variant={followKeys.has(f.key) ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={followKeys.has(f.key)} onClick={() => setFollowKeys(prev => { const next = new Set(prev); if (next.has(f.key)) next.delete(f.key); else next.add(f.key); return next; })}>{f.label} ({followCounts[f.key]})</Button>)}</div> : null;
   const followUpCell = (app: Application, canAct: boolean) => {
     const kind = followUpOf(app, hiredApplicantIds);
     if (!kind) return null;
@@ -155,7 +188,15 @@ export function ApplicationsTable({
   const [localSelected, setLocalSelected] = useState<Set<string>>(new Set());
   const selection = selectedIds ?? localSelected;
   const setSelection = onSelectionChange ?? setLocalSelected;
-  const applications = useMemo(() => rawApplications.filter(a => a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter) && (!triage || matchesAllTriage(a, triageKeys)) && [...followKeys].every(k => followUpOf(a, hiredApplicantIds) === k)).slice().sort((a,b)=> mobileSort === 'score' ? ((b.score ?? -1) - (a.score ?? -1)) || submissionTime(b).localeCompare(submissionTime(a)) : submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,stateFilter,triage,triageKeys,followKeys,hiredApplicantIds,mobileSort]);
+  const beforeTabs = useMemo(() => rawApplications.filter(a => !fold.hidden.has(a.id) && a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter) && (!triage || matchesAllTriage(a, triageKeys)) && [...followKeys].every(k => followUpOf(a, hiredApplicantIds) === k)).slice().sort((a,b)=> mobileSort === 'score' ? ((b.score ?? -1) - (a.score ?? -1)) || submissionTime(b).localeCompare(submissionTime(a)) : submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,fold,stateFilter,triage,triageKeys,followKeys,hiredApplicantIds,mobileSort]);
+  const counts = useMemo(() => tabCounts(beforeTabs), [beforeTabs]);
+  const inTab = useMemo(() => statusTabs ? beforeTabs.filter(a => tabOf(a.status) === tab) : beforeTabs, [beforeTabs, statusTabs, tab]);
+  const unfinishedCount = useMemo(() => statusTabs && tab === 'approved' ? inTab.filter(a => onboarding?.get(a.applicant_id) !== 'complete').length : 0, [inTab, statusTabs, tab, onboarding]);
+  const applications = useMemo(() => statusTabs && tab === 'approved' && unfinishedOnly ? inTab.filter(a => onboarding?.get(a.applicant_id) !== 'complete') : inTab, [inTab, statusTabs, tab, unfinishedOnly, onboarding]);
+  const changeTab = (next: string) => { setTabState(next as AppTab); setFollowKeys(new Set()); setSelection(new Set()); setMobileShown(MOBILE_PAGE); };
+  const tabFilters = statusTabs ? APP_TABS.map(t => ({ ...t, count: counts[t.value] })) : undefined;
+  const unfinishedChip = statusTabs && tab === 'approved' ? <Button size="sm" variant={unfinishedOnly ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={unfinishedOnly} onClick={() => setUnfinishedOnly(v => !v)}>Onboarding not finished ({unfinishedCount})</Button> : null;
+  const decisionButtons = (rows: Application[], clear: () => void) => statusTabs && (isAdmin || isManager) ? <BulkDecisionButtons rows={rows} clear={clear} /> : null;
   const isMobile = useIsMobile();
   const certSummary = useApplicantCertSummary(applications.map((a) => a.applicant_id));
   const resolveLocation = useApplicantLocations(applications.map((app) => app.applicants));
@@ -279,6 +320,10 @@ export function ApplicationsTable({
         <StatusPill value={app.status} />
       ),
     },
+    ...(statusTabs && tab === "approved" ? [
+      { key: "onboarding", header: "Onboarding", frozen: true, sortable: true, filterable: true, width: 200, getValue: (app: Application) => { const st = stageOf(app); return st ? ONBOARDING_LABEL[st] : "No worker record"; }, render: (app: Application) => onboardingChip(app) },
+      { key: "also_applied", header: "Also applied", frozen: true, sortable: false, filterable: false, width: 220, getValue: (app: Application) => String(fold.alsoApplied.get(app.id)?.length ?? ""), render: (app: Application) => alsoApplied(app) },
+    ] as EnhancedColumn<Application>[] : []),
     {
       key: "contacted",
       header: "Contacted",
@@ -326,7 +371,7 @@ export function ApplicationsTable({
       filterable: false,
       render: (app: Application) => (
         <div className="flex items-center justify-end gap-1">
-          {app.status === "submitted" && (
+          {(statusTabs ? awaitsDecision(app.status) : app.status === "submitted") && (
             <>
               <Button
                 variant="ghost"
@@ -399,9 +444,12 @@ export function ApplicationsTable({
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">{triage ? <><Button variant={mobileSort==='score'?'secondary':'outline'} size="sm" onClick={()=>setMobileSort('score')}>Best score</Button><Button variant={mobileSort==='latest'?'secondary':'outline'} size="sm" onClick={()=>setMobileSort('latest')}>Latest</Button></> : <Button variant="secondary" size="sm">Latest</Button>}<RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/></div>
+        {tabFilters && <div role="tablist" aria-label="Application status" className="flex gap-1 overflow-x-auto rounded-full bg-muted p-1">{tabFilters.map(f => <button key={f.value} type="button" role="tab" aria-selected={tab === f.value} onClick={() => changeTab(f.value)} className={cn("min-h-[40px] flex-1 rounded-full px-3 text-sm font-medium whitespace-nowrap", tab === f.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>{f.label}<span className="ml-1 tabular-nums text-muted-foreground">{f.count}</span></button>)}</div>}
         {triageChips}
         {followChips()}
-        {selection.size>0 && <div role="region" aria-label="Applicant bulk actions" className="flex flex-wrap items-center gap-2"><span>{selection.size} selected</span>{bulkActions?.(applications.filter(a=>selection.has(a.id)),()=>setSelection(new Set()))}{(()=>{const candidates=[...new Map(applications.filter(a=>selection.has(a.id)&&a.applicants).map(a=>[a.applicant_id,a.applicants as MergeCandidate])).values()];return canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))?<Button variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>:null;})()}<Button variant="ghost" onClick={()=>setSelection(new Set())}>Clear selection</Button></div>}
+        {unfinishedChip}
+        {statusTabs && applications.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">Nobody here right now.</p>}
+        {selection.size>0 && <div role="region" aria-label="Applicant bulk actions" className="flex flex-wrap items-center gap-2"><span>{selection.size} selected</span>{decisionButtons(applications.filter(a=>selection.has(a.id)),()=>setSelection(new Set()))}{bulkActions?.(applications.filter(a=>selection.has(a.id)),()=>setSelection(new Set()))}{(()=>{const candidates=[...new Map(applications.filter(a=>selection.has(a.id)&&a.applicants).map(a=>[a.applicant_id,a.applicants as MergeCandidate])).values()];return canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))?<Button variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>:null;})()}<Button variant="ghost" onClick={()=>setSelection(new Set())}>Clear selection</Button></div>}
         {applications.slice(0, mobileShown).map((app) => {
           const fieldTypeMap = getFieldTypeMap(app);
           return (
@@ -417,7 +465,8 @@ export function ApplicationsTable({
               fieldTypeMap={fieldTypeMap}
               certs={certSummary[app.applicant_id]}
               possibleDuplicate={groupsFor(app.applicant_id).length > 0}
-              followUp={followUpCell(app, isAdmin||isManager)}
+              followUp={<span className="flex flex-col items-start gap-1">{followUpCell(app, isAdmin||isManager)}{onboardingChip(app)}{alsoApplied(app)}</span>}
+              quickDecision={!!statusTabs && awaitsDecision(app.status)}
               extraFields={extraColumns.length>0?<details><summary>Application answers</summary><dl className="space-y-2">{extraColumns.map(c=><div key={String(c.key)}><dt>{c.header}</dt><dd>{c.render?.(app)}</dd></div>)}</dl></details>:undefined}
               selected={selection.has(app.id)} onSelect={selectable && (isAdmin||isManager) ? ()=>{const next=new Set(selection);if(next.has(app.id))next.delete(app.id);else next.add(app.id);setSelection(next);} : undefined}
             />
@@ -436,12 +485,13 @@ export function ApplicationsTable({
       columns={columns}
       onRowClick={onViewApplication}
       defaultSortKey={triage ? "score" : "submitted"} defaultSortDirection="desc" latestSortKey="submitted" latestSortOnMount={!triage}
-      toolbar={<><RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>{triageChips}{followChips()}</>}
+      quickFilters={tabFilters} quickFilter={tab} onQuickFilterChange={changeTab}
+      toolbar={<><RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>{triageChips}{followChips()}{unfinishedChip}</>}
       selectable={selectable}
       selectedIds={selection}
       onSelectionChange={setSelection}
       exportName="applicant-pool"
-      bulkActions={(rows,clear)=>{const candidates=[...new Map(rows.filter(r=>r.applicants).map(r=>[r.applicant_id,r.applicants as MergeCandidate])).values()];return <>{bulkActions?.(rows,clear)}{canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))&&<Button size="sm" variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>}</>;}}
+      bulkActions={(rows,clear)=>{const candidates=[...new Map(rows.filter(r=>r.applicants).map(r=>[r.applicant_id,r.applicants as MergeCandidate])).values()];return <>{decisionButtons(rows,clear)}{bulkActions?.(rows,clear)}{canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))&&<Button size="sm" variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>}</>;}}
       attention={app => !app.applicants?.phone ? "Missing phone" : null}
     /><ApplicantMergeDialog candidates={mergePair} onClose={()=>setMergePair(null)} onMerged={()=>setSelection(new Set())}/></>
   );

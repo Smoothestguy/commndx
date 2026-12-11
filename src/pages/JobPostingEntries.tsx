@@ -34,7 +34,8 @@ import { PostingEntriesTable } from "@/components/staffing/PostingEntriesTable";
 import { ApplicationDetailDialog } from "@/components/staffing/ApplicationDetailDialog";
 import { PositionShortlist } from "@/components/staffing/PositionShortlist";
 import { StaleCleanupDialog } from "@/components/staffing/StaleCleanupDialog";
-import { isPending, isStale } from "@/lib/applicationScore";
+import { isStale } from "@/lib/applicationScore";
+import { foldUnderApproved, tabCounts } from "@/lib/applicationTabs";
 import { useUserRole } from "@/hooks/useUserRole";
 import {
   exportApplicationsToCSV,
@@ -47,7 +48,6 @@ export default function JobPostingEntries() {
   const { postingId } = useParams<{ postingId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const [statusFilter, setStatusFilter] = useState<string>("active");
   const [positionFilter, setPositionFilter] = useState<string>("all");
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -68,23 +68,12 @@ export default function JobPostingEntries() {
 
   const { data: taskOrderPositions } = useTaskOrderPositions(taskOrder?.id);
 
-  // Fetch applications for this specific posting
-  // Filter by status - "active" means non-rejected, "all" includes rejected
-  const { data: applications, isLoading } = useApplications({
-    postingId,
-    status: statusFilter === "all" ? undefined : statusFilter === "active" ? undefined : statusFilter,
-  });
+  // Every application for this posting; the table's status tabs split them (New · Needs info · Approved · Not selected).
+  const { data: applications, isLoading } = useApplications({ postingId });
   // Selection is an id; the record comes from the live list so the open dialog and the row always agree.
   const [selectedApp, setSelectedApp] = useSelectedRecord<Application>(applications);
 
-  // Further filter for "active" (non-rejected) applications
-  const filteredByStatus = useMemo(() => {
-    if (!applications) return [];
-    if (statusFilter === "active") {
-      return applications.filter(app => app.status !== "rejected");
-    }
-    return applications;
-  }, [applications, statusFilter]);
+  const filteredByStatus = applications ?? [];
 
   const staleCount = useMemo(
     () => (currentPosting && !currentPosting.is_open ? (applications ?? []).filter((a) => isStale(a)).length : 0),
@@ -104,6 +93,7 @@ export default function JobPostingEntries() {
       return typeof ans?.position_applying_for === "string" && ans.position_applying_for === positionFilter;
     });
   }, [filteredByStatus, positionFilter]);
+  const postingCounts = useMemo(() => tabCounts(filteredApplications.filter((a) => !foldUnderApproved(applications ?? []).hidden.has(a.id))), [filteredApplications, applications]);
 
 
   const handleExportCSV = () => {
@@ -245,16 +235,16 @@ export default function JobPostingEntries() {
                 <p className="text-xs text-muted-foreground">Total Entries</p>
               </div>
               <div className="text-center">
-                <p className="text-2xl font-bold text-green-600">
-                  {filteredApplications.filter((a) => a.status === "approved").length}
-                </p>
-                <p className="text-xs text-muted-foreground">Approved</p>
+                <p className="text-2xl font-bold text-yellow-600">{postingCounts.new}</p>
+                <p className="text-xs text-muted-foreground">New</p>
               </div>
               <div className="text-center">
-                <p className="text-2xl font-bold text-yellow-600">
-                  {filteredApplications.filter((a) => isPending(a.status)).length}
-                </p>
-                <p className="text-xs text-muted-foreground">Pending</p>
+                <p className="text-2xl font-bold">{postingCounts.needs_info}</p>
+                <p className="text-xs text-muted-foreground">Needs info</p>
+              </div>
+              <div className="text-center">
+                <p className="text-2xl font-bold text-green-600">{postingCounts.approved}</p>
+                <p className="text-xs text-muted-foreground">Approved</p>
               </div>
             </div>
             <div className="flex gap-2 flex-wrap">
@@ -273,19 +263,6 @@ export default function JobPostingEntries() {
                   </SelectContent>
                 </Select>
               )}
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[150px]">
-                  <SelectValue placeholder="All Statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Active (Hide Rejected)</SelectItem>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="submitted">Submitted</SelectItem>
-                  <SelectItem value="reviewing">Reviewing</SelectItem>
-                  <SelectItem value="approved">Approved</SelectItem>
-                  <SelectItem value="rejected">Rejected</SelectItem>
-                </SelectContent>
-              </Select>
               {selectedIds.size > 0 && (
                 <Button
                   variant="ghost"
@@ -300,7 +277,7 @@ export default function JobPostingEntries() {
         </CardContent>
       </Card>
 
-      {taskOrderPositions && taskOrderPositions.length > 0 && statusFilter !== "all" && (
+      {taskOrderPositions && taskOrderPositions.length > 0 && (
         <Card>
           <CardContent className="pt-6">
             <PositionShortlist
@@ -326,6 +303,7 @@ export default function JobPostingEntries() {
             formFields={formFields}
             isLoading={isLoading}
             triage
+            statusTabs="posting-entries"
             selectable
             selectedIds={selectedIds}
             onSelectionChange={setSelectedIds}

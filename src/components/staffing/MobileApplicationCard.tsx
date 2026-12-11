@@ -79,6 +79,8 @@ interface MobileApplicationCardProps {
   extraFields?: React.ReactNode;
   /** Follow-up badge and its one-tap action (Create worker / Remind). */
   followUp?: React.ReactNode;
+  /** Offer Approve / Reject for every application still waiting on a decision, not only brand-new ones. */
+  quickDecision?: boolean;
 }
 
 export function MobileApplicationCard({
@@ -95,6 +97,7 @@ export function MobileApplicationCard({
   selected, onSelect,
   extraFields,
   followUp,
+  quickDecision,
 }: MobileApplicationCardProps) {
   const handleClick = () => {
     onView(application);
@@ -143,7 +146,7 @@ export function MobileApplicationCard({
                       <Eye className="mr-2 h-4 w-4" />
                       View Details
                     </DropdownMenuItem>
-                    {application.status === "submitted" && (
+                    {(quickDecision || application.status === "submitted") && (
                       <>
                         <DropdownMenuItem 
                           onClick={() => onApprove(application)}
