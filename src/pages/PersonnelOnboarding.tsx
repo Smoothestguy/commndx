@@ -1295,6 +1295,7 @@ const PersonnelOnboarding = () => {
                     <ContactVerificationStep
                       key={`${formData.email}|${formData.phone}`}
                       context={{ kind: "onboarding", token, devices: readDevices() }}
+                      step={8}
                       email={formData.email}
                       phone={formData.phone || ""}
                       need={contactsNeedingCode(linkChannel ?? "email", { email: pd.email, phone: pd.phone }, { email: formData.email, phone: formData.phone })}

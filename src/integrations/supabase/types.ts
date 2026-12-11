@@ -7402,6 +7402,55 @@ export type Database = {
           },
         ]
       }
+      onboarding_code_failures: {
+        Row: {
+          contact_type: string | null
+          created_at: string
+          detail: string | null
+          id: string
+          notified_at: string | null
+          personnel_id: string | null
+          reason: string
+          step: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          contact_type?: string | null
+          created_at?: string
+          detail?: string | null
+          id?: string
+          notified_at?: string | null
+          personnel_id?: string | null
+          reason: string
+          step?: number | null
+        }
+        Update: {
+          contact_type?: string | null
+          created_at?: string
+          detail?: string | null
+          id?: string
+          notified_at?: string | null
+          personnel_id?: string | null
+          reason?: string
+          step?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "onboarding_code_failures_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "onboarding_code_failures_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       onboarding_delivery_alert_keys: {
         Row: {
           created_at: string

@@ -14,13 +14,15 @@ interface Props {
   need: { email: boolean; phone: boolean; emailProven?: boolean; phoneProven?: boolean };
   value: ContactVerificationValue;
   onChange: (v: ContactVerificationValue) => void;
+  /** Onboarding step this sits on (kept with a failed code send). */
+  step?: number;
 }
 
 /** Every needed contact is either verified or explicitly skipped — never a hard block. */
 export const verificationResolved = (need: Props["need"], v: ContactVerificationValue) =>
   (!need.email || !!v.email.proof || !!v.email.skipped) && (!need.phone || !!v.phone.proof || !!v.phone.skipped);
 
-export function ContactVerificationStep({ context, email, phone, need, value, onChange }: Props) {
+export function ContactVerificationStep({ context, email, phone, need, value, onChange, step }: Props) {
   const [open, setOpen] = useState<ContactType | null>(null);
   const row = (type: ContactType) => {
     const contact = type === "email" ? email : phone;
@@ -51,7 +53,7 @@ export function ContactVerificationStep({ context, email, phone, need, value, on
       {row("phone")}
       {open && (
         <ContactCodeDialog
-          open={!!open} onOpenChange={(o) => !o && setOpen(null)} context={context} contactType={open}
+          open={!!open} onOpenChange={(o) => !o && setOpen(null)} context={context} contactType={open} step={step}
           contact={open === "email" ? email : phone}
           onVerified={(proof) => onChange({ ...value, [open]: { proof } })}
           onSkip={() => onChange({ ...value, [open]: { skipped: true } })}

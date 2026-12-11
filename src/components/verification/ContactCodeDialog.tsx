@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
-import { sendContactCode, verifyContactCode, type ContactType, type VerificationContext } from "@/lib/contactVerification";
+import { sendContactCode, sendText, verifyContactCode, type ContactType, type VerificationContext } from "@/lib/contactVerification";
 import { FLOW_TEXT } from "@/lib/applyFlow";
 
 interface Props {
@@ -22,6 +22,8 @@ interface Props {
   onSendFailed?: (reason: string) => void;
   /** Show every string in this one language (apply flow). Without it the dialog stays bilingual. */
   lang?: "en" | "es";
+  /** Onboarding step the dialog was opened from, kept with a failed send so staff know where the person is. */
+  step?: number;
 }
 
 const reasonText: Record<string, string> = {
@@ -30,31 +32,33 @@ const reasonText: Record<string, string> = {
   too_many_attempts: "Too many tries. Send a new code. / Demasiados intentos. Envía un código nuevo.",
   rate_limited: "Too many codes sent. Try again later or tap “I can't get the code”. / Demasiados códigos enviados.",
   unavailable: "We couldn't send a code right now. / No pudimos enviar un código ahora.",
-  error: "We couldn't reach the server. / No pudimos conectar con el servidor.",
   invalid: "Send a new code. / Envía un código nuevo.",
 };
 
-export function ContactCodeDialog({ open, onOpenChange, context, contactType, contact, intro, onVerified, onSkip, skipLabel, onSendFailed, lang }: Props) {
+export function ContactCodeDialog({ open, onOpenChange, context, contactType, contact, intro, onVerified, onSkip, skipLabel, onSendFailed, lang, step }: Props) {
   const one = lang ? FLOW_TEXT[lang] : null;
-  const reasons = one ? one.codeReasons : reasonText;
+  const sendWords = sendText(lang);
+  const reasons: Record<string, string> = { ...(one ? one.codeReasons : reasonText), ...sendWords };
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // A failed send keeps the dialog open with its reason and one button: Try again, or Reload when the page is stale.
+  const [sendFailed, setSendFailed] = useState<string | null>(null);
   const sentFor = useRef<string | null>(null);
 
   const send = async () => {
-    setBusy(true); setMessage(null); setCode("");
-    const r = await sendContactCode(context, contactType, contact, lang ?? "en");
+    setBusy(true); setMessage(null); setSendFailed(null); setCode("");
+    const r = await sendContactCode(context, contactType, contact, lang ?? "en", { step });
     setBusy(false);
     if (r.sent === true) setVerificationId(r.verification_id);
-    else { const reason = (r as { reason: string }).reason; setVerificationId(null); setMessage(reasons[reason] ?? reasons.error); onSendFailed?.(reason); }
+    else { const reason = (r as { reason: string }).reason; setVerificationId(null); setMessage(reasons[reason] ?? reasons.error); setSendFailed(reason); onSendFailed?.(reason); }
   };
 
   useEffect(() => {
     const key = `${contactType}:${contact}`;
     if (open && sentFor.current !== key) { sentFor.current = key; void send(); }
-    if (!open) { sentFor.current = null; setVerificationId(null); setCode(""); setMessage(null); }
+    if (!open) { sentFor.current = null; setVerificationId(null); setCode(""); setMessage(null); setSendFailed(null); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, contactType, contact]);
 
@@ -76,7 +80,7 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
         <DialogHeader>
           <DialogTitle>{one ? one.codeTitle : "Enter your code / Ingresa tu código"}</DialogTitle>
           <DialogDescription>
-            {intro ?? (one ? one.codeSentTo(where, contact) : `We sent a 6-digit code to your ${where}: ${contact}`)}
+            {sendFailed ? null : intro ?? (one ? one.codeSentTo(where, contact) : `We sent a 6-digit code to your ${where}: ${contact}`)}
           </DialogDescription>
         </DialogHeader>
         <Input
@@ -86,6 +90,11 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
           className="text-center text-2xl tracking-[0.5em] h-14" aria-label={one ? one.codeLabel : "Verification code"}
         />
         {message && <p className="text-sm text-destructive" role="alert">{message}</p>}
+        {sendFailed && !busy && sendFailed !== "link_inactive" && (
+          <Button onClick={sendFailed === "link_locked" ? () => window.location.reload() : send} className="h-12 w-full text-base" data-testid="code-try-again">
+            {sendFailed === "link_locked" ? sendWords.reload : sendWords.tryAgain}
+          </Button>
+        )}
         <DialogFooter className="flex-col gap-2 sm:flex-col">
           <Button onClick={verify} disabled={busy || !verificationId || code.length !== 6} className="w-full">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : one ? one.codeConfirm : "Confirm / Confirmar"}

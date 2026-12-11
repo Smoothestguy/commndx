@@ -2,7 +2,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
 import { sendTemplateEmail } from '../_shared/emailSend.ts';
-import { normalizeContact, codeMessage, hashCode, CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS_PER_HOUR } from '../_shared/contactVerification.ts';
+import { normalizeContact, codeMessage, hashCode, CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS_PER_HOUR, linkRefusal, needsStaffNotice, NOTICE_WINDOW_MS } from '../_shared/contactVerification.ts';
 
 const context = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('onboarding'), token: z.string().min(8).max(200), devices: z.array(z.string().max(200)).max(20).optional() }),
@@ -10,18 +10,47 @@ const context = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('apply'), posting_id: z.string().uuid(), posting_token: z.string().max(200).optional(), agency_token: z.string().uuid().optional() }),
 ]);
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('send'), context, contact_type: z.enum(['email', 'phone']), contact: z.string().min(3).max(255), lang: z.enum(['en', 'es']).optional() }),
+  z.object({ action: z.literal('send'), context, contact_type: z.enum(['email', 'phone']), contact: z.string().min(3).max(255), lang: z.enum(['en', 'es']).optional(), step: z.number().int().min(1).max(20).optional() }),
   z.object({ action: z.literal('verify'), verification_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }),
 ]);
 
-async function contextValid(db: ReturnType<typeof service>, c: z.infer<typeof context>) {
+/** null = the request may go on; otherwise the reason it is refused. An onboarding refusal is answered in words the page can show. */
+async function contextRefusal(db: ReturnType<typeof service>, c: z.infer<typeof context>): Promise<string | null> {
   // Onboarding: the link alone is not enough; this device must have entered the code sent to the contact on file.
-  if (c.kind === 'onboarding') { const r = await db.rpc('onboarding_link_open', { p_token: c.token, p_devices: c.devices ?? [] }); return !r.error && r.data?.status === 'valid'; }
-  if (c.kind === 'registration') return true; // public registration portal; protected by per-contact limits
+  if (c.kind === 'onboarding') { const r = await db.rpc('onboarding_link_open', { p_token: c.token, p_devices: c.devices ?? [] }); return r.error ? 'link_inactive' : linkRefusal(r.data?.status); }
+  if (c.kind === 'registration') return null; // public registration portal; protected by per-contact limits
   let q = db.from('job_postings').select('id').eq('id', c.posting_id).eq('is_open', true);
-  if (c.agency_token) { const v = await db.from('vendors').select('id').eq('signup_token', c.agency_token).eq('status', 'active').maybeSingle(); if (!v.data) return false; }
-  else if (c.posting_token) q = q.eq('public_token', c.posting_token); else return false;
-  const p = await q.maybeSingle(); return !!p.data;
+  if (c.agency_token) { const v = await db.from('vendors').select('id').eq('signup_token', c.agency_token).eq('status', 'active').maybeSingle(); if (!v.data) return 'refused'; }
+  else if (c.posting_token) q = q.eq('public_token', c.posting_token); else return 'refused';
+  const p = await q.maybeSingle(); return p.data ? null : 'refused';
+}
+
+/**
+ * Every onboarding code that could not be sent is kept (who, step, why, when). The second failure for the same person
+ * within 15 minutes puts one notice in the staff bell so someone can call them. The worker is never contacted here.
+ */
+async function logOnboardingFailure(db: ReturnType<typeof service>, token: string, f: { step?: number; contact_type?: string; reason: string; detail?: string }) {
+  try {
+    const t = await db.from('personnel_onboarding_tokens').select('personnel_id').eq('token', token).maybeSingle();
+    const personnelId = t.data?.personnel_id ?? null;
+    const ins = await db.from('onboarding_code_failures').insert({ personnel_id: personnelId, step: f.step ?? null, contact_type: f.contact_type ?? null, reason: f.reason, detail: f.detail?.slice(0, 300) ?? null }).select('id').single();
+    if (ins.error) { console.error('[contact-verification] failure log failed', ins.error.code); return; }
+    console.error('[contact-verification] onboarding code not sent', JSON.stringify({ personnel_id: personnelId, step: f.step ?? null, reason: f.reason, detail: f.detail ?? null }));
+    if (!personnelId) return;
+    const now = Date.now();
+    const recent = await db.from('onboarding_code_failures').select('created_at, notified_at').eq('personnel_id', personnelId).gte('created_at', new Date(now - 2 * NOTICE_WINDOW_MS).toISOString());
+    if (recent.error || !needsStaffNotice(recent.data ?? [], now)) return;
+    await db.from('onboarding_code_failures').update({ notified_at: new Date(now).toISOString() }).eq('id', ins.data.id);
+    const person = await db.from('personnel').select('first_name, last_name').eq('id', personnelId).maybeSingle();
+    const who = [person.data?.first_name, person.data?.last_name].filter(Boolean).join(' ') || 'A worker';
+    if (who.startsWith('ZZ TEST')) return; // made-up people never reach the staff bell
+    const why: Record<string, string> = { link_locked: 'their page needs a reload', link_inactive: 'their link is no longer active', rate_limited: 'too many codes were requested', unavailable: 'the code could not be delivered', error: 'the server had a problem' };
+    const staff = await db.from('user_roles').select('user_id').in('role', ['admin', 'manager']);
+    const rows = [...new Set((staff.data ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({ user_id, title: `Onboarding problems: ${who}`,
+      message: `${who} could not get a confirmation code twice in 15 minutes${f.step ? ` on step ${f.step}` : ''} (${why[f.reason] ?? f.reason}). Call them to help finish onboarding.`,
+      notification_type: 'onboarding_problem', is_read: false, priority: 'high', link_url: `/personnel/${personnelId}`, related_id: personnelId, group_key: `onboarding_problem_${personnelId}` }));
+    if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('[contact-verification] staff notice failed', n.error.code); }
+  } catch (e) { console.error('[contact-verification] failure log error', (e as Error).message); }
 }
 
 async function deliver(db: ReturnType<typeof service>, type: 'email' | 'phone', to: string, text: string, code: string, lang: 'en' | 'es'): Promise<boolean> {
@@ -44,22 +73,25 @@ async function deliver(db: ReturnType<typeof service>, type: 'email' | 'phone', 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  let failed: ((reason: string, detail?: string) => Promise<void>) | null = null;
   try {
     const parsed = schema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: 'Invalid request' }, 400);
     const v = parsed.data, db = service();
+    if (v.action === 'send' && v.context.kind === 'onboarding') { const token = v.context.token, step = v.step, contact_type = v.contact_type; failed = (reason, detail) => logOnboardingFailure(db, token, { step, contact_type, reason, detail }); }
 
     if (v.action === 'send') {
       const contact = normalizeContact(v.contact_type, v.contact);
       if (!contact) return json({ error: 'Invalid contact' }, 400);
-      if (!(await contextValid(db, v.context))) return json({ error: 'Link unavailable' }, 403);
+      const refusal = await contextRefusal(db, v.context);
+      if (refusal) { if (!failed) return json({ error: 'Link unavailable' }, 403); await failed(refusal); return json({ sent: false, reason: refusal }); }
       const since = new Date(Date.now() - 3600_000).toISOString();
       const recent = await db.from('contact_verification_codes').select('id', { count: 'exact', head: true }).eq('contact_type', v.contact_type).eq('contact', contact).not('send_status', 'in', '(device,sms_link)').gte('created_at', since);
       if (recent.error) throw recent.error;
-      if ((recent.count ?? 0) >= MAX_SENDS_PER_HOUR) return json({ sent: false, reason: 'rate_limited' });
+      if ((recent.count ?? 0) >= MAX_SENDS_PER_HOUR) { await failed?.('rate_limited'); return json({ sent: false, reason: 'rate_limited' }); }
       if (v.contact_type === 'phone') {
         const opt = await db.from('applicants').select('id').eq('phone', contact).eq('sms_opted_out', true).limit(1);
-        if (opt.data?.length) return json({ sent: false, reason: 'unavailable' });
+        if (opt.data?.length) { await failed?.('unavailable', 'texts are turned off for this number'); return json({ sent: false, reason: 'unavailable' }); }
       }
       const id = crypto.randomUUID();
       const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
@@ -67,6 +99,7 @@ Deno.serve(async (req) => {
       if (ins.error) throw ins.error;
       const ok = await deliver(db, v.contact_type, contact, codeMessage(code), code, v.lang ?? 'en');
       await db.from('contact_verification_codes').update({ send_status: ok ? 'sent' : 'failed' }).eq('id', id);
+      if (!ok) await failed?.('unavailable', 'delivery failed');
       return json(ok ? { sent: true, verification_id: id } : { sent: false, reason: 'unavailable' });
     }
 
@@ -83,6 +116,7 @@ Deno.serve(async (req) => {
     return json({ verified: true, proof_id: r.id });
   } catch (e) {
     console.error('contact-verification failed', (e as Error).message);
+    await failed?.('error', (e as Error).message);
     return json({ error: 'Verification unavailable' }, 500);
   }
 });
