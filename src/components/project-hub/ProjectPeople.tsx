@@ -1,25 +1,27 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, MapPin, MapPinOff } from "lucide-react";
+import { ArrowRight, Briefcase, MapPin, MapPinOff } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SizeSummary } from "@/components/personnel/SizeSummary";
-import { postingHref } from "@/hooks/useOpenPostings";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { CHECKIN_LABEL } from "@/lib/checkin";
 import { linkRequestToSite } from "@/lib/linkRequestSite";
+import { applicationsHref, staffingLine } from "@/lib/projectStaffing";
 import { sizesLabel } from "@/lib/sizeCounts";
-import { assignedView, readSegment, recruitingCounts, recruitingView, saveSegment, type PApp, type PAssignment, type PeopleSegment, type PPosting, type PostingRow } from "@/lib/projectPeople";
+import { assignedView, readSegment, recruitingView, saveSegment, type PApp, type PAssignment, type PeopleSegment, type PPosting, type PostingRow } from "@/lib/projectPeople";
 import type { ProjectLocation } from "@/integrations/supabase/hooks/useProjectLocations";
 
 const AssignToSiteDialog = lazy(() => import("@/components/staffing/AssignToSiteDialog").then((m) => ({ default: m.AssignToSiteDialog })));
 
 // Project People tab: Recruiting | Assigned. Recruiting is the postings and applications per site (people already on
 // a site roster are not listed there); Assigned is the current site rosters. Decisions still happen in the
-// Recruiting center; here staff can only link a request to a site and assign an already approved person.
+// Recruiting center; here staff can only link a request to a site (after confirming) and assign an already approved person.
+const chip = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs tabular-nums";
 const pages = async <T,>(run: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> => {
   const out: T[] = [];
   for (let from = 0; ; from += 1000) { const r = await run(from, from + 999); if (r.error) throw r.error; out.push(...(r.data ?? [])); if ((r.data ?? []).length < 1000) return out; }
@@ -57,6 +59,21 @@ function useProjectPeople(projectId: string, siteIds: string[], withRecruiting: 
   });
 }
 
+/** One compact line for the Locations tab and Event overview; opens People → Recruiting. Same query and rules as the tab, so the numbers agree. */
+export function PostingsLine({ projectId, locations, onOpen }: { projectId: string; locations: ProjectLocation[]; onOpen: () => void }) {
+  const siteIds = useMemo(() => locations.map((l) => l.id).sort(), [locations]);
+  const q = useProjectPeople(projectId, siteIds, true);
+  const totals = useMemo(() => recruitingView(q.data?.postings ?? [], q.data?.apps ?? [], q.data?.assignments ?? [], []).totals, [q.data]);
+  if (!q.data || totals.open + totals.fresh + totals.approved === 0) return null;
+  return (
+    <button type="button" onClick={onOpen} data-testid="staffing-line" className="flex min-h-11 w-full items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm hover:bg-muted/50">
+      <Briefcase className="h-4 w-4 shrink-0 text-primary" />
+      <span className="min-w-0 flex-1 break-words">{staffingLine(totals)}</span>
+      <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">People<ArrowRight className="h-4 w-4" /></span>
+    </button>
+  );
+}
+
 const tone: Record<string, string> = { checked_in: "text-success border-success/40", kept: "text-success border-success/40", cant_make_it: "text-destructive border-destructive/40", unassigned_no_checkin: "text-destructive border-destructive/40" };
 
 function PersonRow({ a }: { a: PAssignment }) {
@@ -70,11 +87,12 @@ function PersonRow({ a }: { a: PAssignment }) {
   );
 }
 
-export function ProjectPeopleTab({ projectId, locations, canManage, children }: { projectId: string; locations: ProjectLocation[]; canManage: boolean; children?: ReactNode }) {
+export function ProjectPeopleTab({ projectId, locations, canManage, start, children }: { projectId: string; locations: ProjectLocation[]; canManage: boolean; start?: PeopleSegment; children?: ReactNode }) {
   const qc = useQueryClient();
-  const [segment, setSegment] = useState<PeopleSegment>(() => (canManage ? readSegment() : "assigned"));
+  const [segment, setSegment] = useState<PeopleSegment>(() => (canManage ? start ?? readSegment() : "assigned"));
   const [pick, setPick] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirm, setConfirm] = useState<{ row: PostingRow; siteId: string } | null>(null);
   const [assignFor, setAssignFor] = useState<{ id: string; name: string } | null>(null);
   const siteIds = useMemo(() => locations.map((l) => l.id).sort(), [locations]);
   const order = useMemo(() => locations.map((l) => l.id), [locations]);
@@ -85,12 +103,13 @@ export function ProjectPeopleTab({ projectId, locations, canManage, children }: 
   const activeSites = locations.filter((l) => (l as { status?: string | null }).status !== "closed");
   const choose = (s: PeopleSegment) => { setSegment(s); saveSegment(s); };
   const n = (v: number) => (q.isLoading ? "…" : String(v));
-  const link = async (r: PostingRow) => {
-    const site = pick[r.request_id]; if (!site) return;
-    setSaving(r.request_id);
-    try { await linkRequestToSite(r.request_id, site, qc); toast.success("Linked to site"); }
+  const roster = (id: string | null) => assigned.blocks.find((b) => b.locationId === id);
+  const link = async () => {
+    if (!confirm) return;
+    setSaving(true);
+    try { await linkRequestToSite(confirm.row.request_id, confirm.siteId, qc); toast.success("Linked to site"); }
     catch (e: any) { toast.error(e?.message || "Could not link the site"); }
-    finally { setSaving(null); }
+    finally { setSaving(false); setConfirm(null); }
   };
   const tab = (value: PeopleSegment, label: string, count: number) => (
     <button type="button" role="tab" aria-selected={segment === value} onClick={() => choose(value)} data-testid={`people-${value}`}
@@ -108,34 +127,56 @@ export function ProjectPeopleTab({ projectId, locations, canManage, children }: 
       {q.isError && <p role="alert" className="text-sm text-destructive">People could not load. <Button variant="link" className="h-auto p-0" onClick={() => void q.refetch()}>Retry</Button></p>}
 
       {segment === "recruiting" && canManage && <section aria-label="Postings & applications" className="space-y-3" data-testid="people-recruiting-panel">
-        <h2 className="flex items-center gap-2 text-base font-semibold"><Briefcase className="h-4 w-4 text-primary" />Postings &amp; applications</h2>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="flex items-center gap-2 text-base font-semibold"><Briefcase className="h-4 w-4 text-primary" />Postings &amp; applications</h2>
+          {!q.isLoading && <span className="text-sm text-muted-foreground" data-testid="staffing-totals">{staffingLine(recruiting.totals)}</span>}
+          <Link to={applicationsHref({ project: projectId })} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline sm:ml-auto">All applications for this project →</Link>
+        </div>
         {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !recruiting.blocks.length ? (
           <p className="text-sm text-muted-foreground">No open postings for this project. Start one from a site's Roster tab (Recruit for open slots) or in the <Link to="/staffing/applications" className="text-primary hover:underline">Recruiting center</Link>.</p>
         ) : recruiting.blocks.map((b) => (
           <div key={b.locationId ?? "none"} className={`rounded-md border bg-card ${b.locationId ? "" : "border-warning/40"}`} data-testid="recruiting-block">
-            <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 text-sm font-semibold">
-              {b.locationId ? <MapPin className="h-4 w-4 shrink-0 text-primary" /> : <MapPinOff className="h-4 w-4 shrink-0 text-warning" />}
-              <span className="min-w-0 break-words">{siteName(b.locationId)}</span>
-              <span className="font-normal text-muted-foreground" data-testid="block-counts">{recruitingCounts(b)}</span>
-            </h3>
+            <div className="space-y-1.5 border-b px-3 py-2">
+              <div className="flex items-start gap-2">
+                {b.locationId ? <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> : <MapPinOff className="mt-0.5 h-4 w-4 shrink-0 text-warning" />}
+                {b.locationId
+                  ? <Link to={`/projects/${projectId}/locations/${b.locationId}`} className="min-w-0 flex-1 break-words text-sm font-semibold hover:underline">{siteName(b.locationId)}</Link>
+                  : <h3 className="min-w-0 flex-1 text-sm font-semibold">No site yet</h3>}
+                <Link to={applicationsHref({ project: projectId, location: b.locationId })} className="inline-flex shrink-0 items-center text-sm font-medium text-primary hover:underline" aria-label={`Review applications for ${siteName(b.locationId)}`}>Review →</Link>
+              </div>
+              <p className="flex flex-wrap gap-1.5 text-muted-foreground" data-testid="block-counts">
+                <span className={chip}>{b.open} open {b.open === 1 ? "posting" : "postings"}</span>
+                <span className={`${chip} ${b.fresh ? "border-primary/50 text-foreground" : ""}`}>{b.fresh} new</span>
+                <span className={chip}>{b.needsInfo} needs info</span>
+                <span className={chip}>{b.approved} approved</span>
+                <span className={chip}>{b.pending} pending onboarding</span>
+                {b.locationId && <span className={chip}>On roster: {roster(b.locationId)?.active.length ?? 0} active · {roster(b.locationId)?.pending.length ?? 0} pending</span>}
+              </p>
+              {!b.locationId && <p className="text-xs text-muted-foreground">Approvals on these only reach the project roster until a site is picked. Nothing is linked automatically.</p>}
+            </div>
             <ul className="divide-y">
               {b.postings.map((r) => (
-                <li key={r.id} className="space-y-2 px-3 py-2 text-sm" data-testid="posting-row">
-                  <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-                    <span className="min-w-0 flex-1 basis-56 break-words font-medium">{r.title}</span>
-                    {r.duplicate && <Badge variant="outline" className="border-warning/50 text-warning">Duplicate</Badge>}
-                    {!r.is_open && <Badge variant="outline">Closed</Badge>}
-                    <Link to={postingHref(r.id)} className="inline-flex min-h-9 items-center text-primary hover:underline">Review →</Link>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{recruitingCounts(r)}</p>
-                  {!r.location_id && (activeSites.length ? <div className="flex flex-wrap items-center gap-2">
+                <li key={r.id} data-testid="posting-row">
+                  <Link to={applicationsHref({ posting: r.id })} className="block min-h-11 px-3 py-2 text-sm hover:bg-muted/50 xl:flex xl:items-center xl:gap-3">
+                    <span className="line-clamp-2 min-w-0 break-words font-medium xl:flex-1" title={r.title} data-testid="posting-title">{r.title}</span>
+                    <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-muted-foreground xl:mt-0 xl:shrink-0 xl:justify-end">
+                      <span className={`${chip} max-w-full ${r.location_id ? "" : "border-warning/50 text-warning"}`}><span className="truncate">{siteName(r.location_id)}</span></span>
+                      {r.duplicate && <Badge variant="outline" className="border-warning/50 text-warning">Possible duplicate</Badge>}
+                      {!r.is_open && <Badge variant="outline">Closed</Badge>}
+                      <span className={`${chip} ${r.fresh ? "border-primary/50 text-foreground" : ""}`}>{r.fresh} new</span>
+                      {r.needsInfo > 0 && <span className={chip}>{r.needsInfo} needs info</span>}
+                      <span className={chip}>{r.approved} approved</span>
+                      {r.pending > 0 && <span className={chip}>{r.pending} pending onboarding</span>}
+                    </span>
+                  </Link>
+                  {!r.location_id && (activeSites.length ? <div className="flex items-center gap-2 px-3 pb-3">
                     <Select value={pick[r.request_id] || ""} onValueChange={(v) => setPick((p) => ({ ...p, [r.request_id]: v }))}>
-                      <SelectTrigger aria-label={`Site for ${r.title}`} className="h-11 w-full sm:w-64"><SelectValue placeholder="Pick a site" /></SelectTrigger>
+                      <SelectTrigger aria-label={`Site for ${r.title}`} className="h-11 min-w-0 flex-1 sm:w-64 sm:flex-none"><SelectValue placeholder="Pick a site" /></SelectTrigger>
                       <SelectContent>{activeSites.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
                     </Select>
-                    <Button className="h-11" disabled={!pick[r.request_id] || saving === r.request_id} onClick={() => void link(r)}>{saving === r.request_id ? "Linking…" : "Link to site"}</Button>
-                  </div> : <p className="text-xs text-muted-foreground">Add a site to this project to link this request.</p>)}
-                  {r.unassigned.length > 0 && <ul className="space-y-1 rounded-md bg-muted/40 p-2">
+                    <Button variant="outline" className="h-11 shrink-0" disabled={!pick[r.request_id]} onClick={() => setConfirm({ row: r, siteId: pick[r.request_id] })}>Link to site</Button>
+                  </div> : <p className="px-3 pb-3 text-xs text-muted-foreground">Add a site to this project to link this request.</p>)}
+                  {r.unassigned.length > 0 && <ul className="mx-3 mb-3 space-y-1 rounded-md bg-muted/40 p-2 text-sm">
                     {r.unassigned.map((u) => (
                       <li key={u.applicationId} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="approved-unassigned">
                         <span className="min-w-0 flex-1 basis-40 break-words font-medium">{u.name}</span>
@@ -171,6 +212,21 @@ export function ProjectPeopleTab({ projectId, locations, canManage, children }: 
         </section>
         {children}
       </div>}
+
+      <AlertDialog open={!!confirm} onOpenChange={(v) => { if (!v && !saving) setConfirm(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Link this posting to {confirm ? siteName(confirm.siteId) : "the site"}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              "{confirm?.row.title}" will belong to this site, and new approvals will land on its roster. If people are already approved, you will see who they are and choose whether to add them. Nobody is texted or emailed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={saving} onClick={(e) => { e.preventDefault(); void link(); }}>{saving ? "Linking…" : "Link to site"}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {assignFor && canManage && <Suspense fallback={null}><AssignToSiteDialog open applicationId={assignFor.id} name={assignFor.name} onOpenChange={(v) => { if (!v) { setAssignFor(null); void qc.invalidateQueries({ queryKey: ["project-people"] }); } }} /></Suspense>}
     </div>

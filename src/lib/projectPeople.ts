@@ -18,7 +18,8 @@ export type PAssignment = { id: string; personnel_id: string; location_id: strin
   applicant_id?: string | null; first_name?: string | null; last_name?: string | null; shirt_size?: string | null; boot_size?: string | null; checkin?: string | null };
 
 export type PostingRow = PPosting & { duplicate: boolean; fresh: number; needsInfo: number; approved: number; pending: number; unassigned: { applicationId: string; name: string }[] };
-export type RecruitingBlock = { locationId: string | null; postings: PostingRow[]; fresh: number; needsInfo: number; approved: number; pending: number };
+export type RecruitingBlock = { locationId: string | null; postings: PostingRow[]; open: number; fresh: number; needsInfo: number; approved: number; pending: number };
+export type RecruitingTotals = { open: number; fresh: number; approved: number };
 
 const titleKey = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ");
 const onSite = (a: PAssignment) => a.status === "active" || a.status === "pending";
@@ -26,9 +27,10 @@ const onSite = (a: PAssignment) => a.status === "active" || a.status === "pendin
 /**
  * Recruiting: postings grouped by site (in the given site order, "No site yet" last) with New, Needs info, Approved
  * (approved but on no site of this project) and Pending onboarding counts. Anyone on a site roster is left out; they
- * are under Assigned. `total` counts each person once.
+ * are under Assigned. `total` counts each person once; `totals` feed the one-line summary.
+ * "Possible duplicate" = an open posting whose title equals another open posting's title on this project.
  */
-export function recruitingView(postings: PPosting[], apps: PApp[], assignments: PAssignment[], siteOrder: string[]): { blocks: RecruitingBlock[]; total: number } {
+export function recruitingView(postings: PPosting[], apps: PApp[], assignments: PAssignment[], siteOrder: string[]): { blocks: RecruitingBlock[]; total: number; totals: RecruitingTotals } {
   const placed = assignments.filter(onSite);
   const rosterApplicants = new Map<string, boolean>(); // applicant -> every placement still pending onboarding
   const rosterApps = new Map<string, boolean>();
@@ -36,8 +38,8 @@ export function recruitingView(postings: PPosting[], apps: PApp[], assignments: 
   for (const a of placed) { note(rosterApplicants, a.applicant_id, a.status === "pending"); note(rosterApps, a.source_application_id, a.status === "pending"); }
 
   const sameTitle = new Map<string, number>();
-  for (const p of postings) { const k = `${p.location_id ?? ""}|${titleKey(p.title)}`; sameTitle.set(k, (sameTitle.get(k) ?? 0) + 1); }
-  const rows = new Map<string, PostingRow>(postings.map((p) => [p.id, { ...p, duplicate: (sameTitle.get(`${p.location_id ?? ""}|${titleKey(p.title)}`) ?? 0) > 1, fresh: 0, needsInfo: 0, approved: 0, pending: 0, unassigned: [] }]));
+  for (const p of postings) if (p.is_open) sameTitle.set(titleKey(p.title), (sameTitle.get(titleKey(p.title)) ?? 0) + 1);
+  const rows = new Map<string, PostingRow>(postings.map((p) => [p.id, { ...p, duplicate: p.is_open && (sameTitle.get(titleKey(p.title)) ?? 0) > 1, fresh: 0, needsInfo: 0, approved: 0, pending: 0, unassigned: [] }]));
 
   const live = apps.filter((a) => a.job_posting_id && rows.has(a.job_posting_id));
   const { hidden } = foldUnderApproved(live.map((a) => ({ ...a, job_posting_id: a.job_posting_id })));
@@ -54,15 +56,16 @@ export function recruitingView(postings: PPosting[], apps: PApp[], assignments: 
     people.add(a.applicant_id);
   }
 
-  const shown = [...rows.values()].filter((r) => r.is_open || r.fresh + r.needsInfo + r.approved + r.pending > 0).sort((a, b) => a.title.localeCompare(b.title));
+  const shown = [...rows.values()].filter((r) => r.is_open || r.fresh + r.needsInfo + r.approved + r.pending > 0).sort((a, b) => Number(b.is_open) - Number(a.is_open) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   for (const r of shown) r.unassigned.sort((a, b) => a.name.localeCompare(b.name));
   const order = [...siteOrder, ...new Set(shown.map((r) => r.location_id).filter((id): id is string => !!id && !siteOrder.includes(id))), null];
   const blocks = order.map((locationId) => {
     const list = shown.filter((r) => r.location_id === locationId);
     const sum = (k: "fresh" | "needsInfo" | "approved" | "pending") => list.reduce((n, r) => n + r[k], 0);
-    return { locationId, postings: list, fresh: sum("fresh"), needsInfo: sum("needsInfo"), approved: sum("approved"), pending: sum("pending") };
+    return { locationId, postings: list, open: list.filter((r) => r.is_open).length, fresh: sum("fresh"), needsInfo: sum("needsInfo"), approved: sum("approved"), pending: sum("pending") };
   }).filter((b) => b.postings.length > 0);
-  return { blocks, total: people.size };
+  const all = (k: "open" | "fresh" | "approved") => blocks.reduce((n, b) => n + b[k], 0);
+  return { blocks, total: people.size, totals: { open: all("open"), fresh: all("fresh"), approved: all("approved") } };
 }
 
 export type AssignedBlock = { locationId: string; active: PAssignment[]; pending: PAssignment[] };
@@ -77,6 +80,3 @@ export function assignedView(assignments: PAssignment[], siteOrder: string[]): {
   }).filter((b) => b.active.length + b.pending.length > 0);
   return { blocks, total: new Set(placed.map((a) => a.personnel_id)).size };
 }
-
-export const recruitingCounts = (b: { fresh: number; needsInfo: number; approved: number; pending: number }) =>
-  `${b.fresh} new · ${b.needsInfo} needs info · ${b.approved} approved · ${b.pending} pending onboarding`;

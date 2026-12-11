@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { EventOverview } from '@/components/project-hub/EventOverview';
 import '@/components/project-hub/eventOverview.css';
 import { useProjectTypes } from '@/hooks/useProjectEvent';
@@ -40,8 +40,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { generateProjectReportPDF } from "@/utils/pdfExport";
 import { ProjectHeaderKpis } from "@/components/project-hub/ProjectHeaderKpis";
 import { ProjectOverviewTab } from "@/components/project-hub/ProjectOverviewTab";
-import { ProjectStaffingTab, StaffingLine } from "@/components/project-hub/ProjectStaffing";
-import { ProjectPeopleTab } from "@/components/project-hub/ProjectPeople";
+import { ProjectPeopleTab, PostingsLine } from "@/components/project-hub/ProjectPeople";
 import { ProjectCrewTab } from "@/components/project-hub/ProjectCrewTab";
 import { ProjectFinancialsTab } from "@/components/project-hub/ProjectFinancialsTab";
 import { ProjectTimeEntriesList } from "@/components/project-hub/ProjectTimeEntriesList";
@@ -108,6 +107,10 @@ const ProjectDetail = () => {
       } else setSearchParams(next, { replace: true });
     }
   }, [tabParam, activeTab, searchParams, setSearchParams, id, navigate]);
+
+  // The one-line postings summary opens People on its Recruiting side, without changing the remembered choice.
+  const [peopleStart, setPeopleStart] = useState<"recruiting" | undefined>(tabParam === "staffing" || tabParam === "recruiting" ? "recruiting" : undefined);
+  const openRecruiting = () => { setPeopleStart("recruiting"); setActiveTab("people"); };
 
   // Phones: the tab bar scrolls sideways, and the open tab is brought into view so none looks cut off.
   const tabStrip = useRef<HTMLDivElement>(null);
@@ -311,23 +314,19 @@ const ProjectDetail = () => {
           <TabsList className="w-max">
             <TabsTrigger value="event">Event overview</TabsTrigger>
             <TabsTrigger value="locations">Locations</TabsTrigger>
-            {canArchive && <TabsTrigger value="staffing">Staffing</TabsTrigger>}
             <TabsTrigger value="people">People</TabsTrigger>
             <TabsTrigger value="financials">Financials</TabsTrigger>
             <TabsTrigger value="docs">Docs &amp; Activity</TabsTrigger>
           </TabsList>
         </div>
 
-        <TabsContent value="event" className="space-y-4">{canArchive && <StaffingLine projectId={id} onOpen={() => setActiveTab("staffing")}/>}<EventOverview project={project} locations={locations}/></TabsContent>
+        <TabsContent value="event" className="space-y-4">{canArchive && <PostingsLine projectId={id} locations={locations} onOpen={openRecruiting}/>}<EventOverview project={project} locations={locations}/></TabsContent>
         <TabsContent value="locations">
-          <div className="mb-2 space-y-2">{canArchive && <StaffingLine projectId={id} onOpen={() => setActiveTab("staffing")}/>}<LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
+          <div className="mb-2 space-y-2">{canArchive && <PostingsLine projectId={id} locations={locations} onOpen={openRecruiting}/>}<LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
           <ProjectLocationsTab projectId={id} projectName={project.name} deploymentMode={deploymentMode} />
         </TabsContent>
-        <TabsContent value="staffing">
-          {canArchive ? <ProjectStaffingTab projectId={id} locations={locations} canManage={canArchive}/> : <p className="text-muted-foreground">Staffing is available to managers and administrators.</p>}
-        </TabsContent>
         <TabsContent value="people">
-          <ProjectPeopleTab projectId={id} locations={locations} canManage={canArchive}>
+          <ProjectPeopleTab projectId={id} locations={locations} canManage={canArchive} start={peopleStart}>
             <ProjectPersonnelRosterSection projectId={id}/>
             <CrewsSection projectId={id} crews={crews} canEdit={canArchive}/>
           </ProjectPeopleTab>

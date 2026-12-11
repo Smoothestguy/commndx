@@ -35,10 +35,19 @@ describe("project People tab", () => {
     expect(v.blocks[1].postings[0].fresh).toBe(1);
   });
 
-  test("two postings with the same title on the same site are marked duplicate", () => {
-    const v = recruitingView(postings, [], [], ["L1"]);
-    expect(v.blocks[0].postings.map((p) => p.duplicate)).toEqual([true, true]);
-    expect(v.blocks[1].postings[0].duplicate).toBe(false);
+  test("an open posting with the same title as another open posting on the project is a possible duplicate", () => {
+    const more = [...postings,
+      { id: "p5", title: "Flagger ", is_open: true, request_id: "r5", location_id: "L1" }, // same title on another site of the project
+      { id: "p6", title: "Flagger", is_open: false, request_id: "r6", location_id: null }];
+    const v = recruitingView(more, [app("a1", "p6", "submitted", "x1")], [], ["L1"]);
+    const dup = Object.fromEntries(v.blocks.flatMap((b) => b.postings).map((p) => [p.id, p.duplicate]));
+    expect(dup).toEqual({ p1: true, p2: true, p3: true, p5: true, p6: false }); // closed postings are never flagged
+  });
+
+  test("the summary line counts open postings, new and approved", () => {
+    const v = recruitingView(postings, [app("a1", "p1", "submitted", "x1"), app("a2", "p3", "approved", "x2"), app("a3", "p4", "submitted", "x3")], [], ["L1", "L2"]);
+    expect(v.totals).toEqual({ open: 3, fresh: 2, approved: 1 });
+    expect(v.blocks.map((b) => [b.locationId, b.open])).toEqual([["L1", 2], ["L2", 0], [null, 1]]);
   });
 
   test("Assigned groups by site, active then pending onboarding, and counts each person once", () => {
