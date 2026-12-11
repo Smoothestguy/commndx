@@ -28,7 +28,7 @@ export function AppHeader() {
 
       {/* Right side icons grouped together */}
       <div className="flex items-center gap-1 sm:gap-3 min-w-0">
-        <Button
+        {showNotificationBell && <Button
           variant="ghost"
           size="icon"
           onClick={toggleOpen}
@@ -42,7 +42,7 @@ export function AppHeader() {
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary"></span>
             </span>
           )}
-        </Button>
+        </Button>}
 
         {/* Session Timer - visible for users with user management access */}
         <SessionTimer />

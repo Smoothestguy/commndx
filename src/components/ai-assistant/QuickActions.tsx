@@ -14,42 +14,18 @@ interface QuickActionsProps {
 }
 
 const quickActions = [
-  {
-    icon: Search,
-    label: "Find Invoices",
-    message: "Show me all unpaid invoices",
-  },
-  {
-    icon: FileText,
-    label: "Recent Estimates",
-    message: "List recent estimates",
-  },
-  {
-    icon: TrendingUp,
-    label: "Active Projects",
-    message: "What are the active projects?",
-  },
-  {
-    icon: Users,
-    label: "Find Customer",
-    message: "Search for a customer",
-  },
-  {
-    icon: Package,
-    label: "Open POs",
-    message: "Show open purchase orders",
-  },
-  {
-    icon: Receipt,
-    label: "Pending Bills",
-    message: "Show pending vendor bills",
-  },
+  { icon: Search, label: "Find a person", message: "Find a person. I will give you the name." },
+  { icon: Users, label: "Onboarding problems", message: "Who had onboarding problems in the last 7 days, and what should staff do for each?" },
+  { icon: TrendingUp, label: "Watch log", message: "What did the watcher flag in the last 3 days?" },
+  { icon: Receipt, label: "Hours this week", message: "Who has the most hours this week? Flag anyone over 84." },
+  { icon: Package, label: "Site today", message: "Show today's roster status for a site. I will give you the site name." },
+  { icon: FileText, label: "Postings", message: "List open job postings with their application counts." },
 ];
 
 export function QuickActions({ onAction }: QuickActionsProps) {
   return (
     <div className="p-4 space-y-3">
-      <p className="text-sm text-muted-foreground">Quick actions:</p>
+      <p className="text-sm text-muted-foreground">Try asking:</p>
       <div className="grid grid-cols-2 gap-2">
         {quickActions.map((action, index) => (
           <Button

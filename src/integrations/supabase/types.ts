@@ -299,6 +299,131 @@ export type Database = {
           },
         ]
       }
+      ai_assistant_settings: {
+        Row: {
+          applicant_daily_limit: number
+          applicant_enabled: boolean
+          id: number
+          inbox_summary_enabled: boolean
+          monthly_cap_credits: number
+          staff_daily_limit: number
+          staff_enabled: boolean
+          updated_at: string
+          updated_by: string | null
+          watch_enabled: boolean
+          worker_daily_limit: number
+          worker_enabled: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          applicant_daily_limit?: number
+          applicant_enabled?: boolean
+          id?: number
+          inbox_summary_enabled?: boolean
+          monthly_cap_credits?: number
+          staff_daily_limit?: number
+          staff_enabled?: boolean
+          updated_at?: string
+          updated_by?: string | null
+          watch_enabled?: boolean
+          worker_daily_limit?: number
+          worker_enabled?: boolean
+        }
+        Update: {
+          applicant_daily_limit?: number
+          applicant_enabled?: boolean
+          id?: number
+          inbox_summary_enabled?: boolean
+          monthly_cap_credits?: number
+          staff_daily_limit?: number
+          staff_enabled?: boolean
+          updated_at?: string
+          updated_by?: string | null
+          watch_enabled?: boolean
+          worker_daily_limit?: number
+          worker_enabled?: boolean
+        }
+        Relationships: []
+      }
+      ai_chat_messages: {
+        Row: {
+          chat_id: string
+          content: string
+          created_at: string
+          id: string
+          links: NonNullable<Json>
+          role: string
+        }
+        ComputedFields: never
+        Insert: {
+          chat_id: string
+          content: string
+          created_at?: string
+          id?: string
+          links?: NonNullable<Json>
+          role: string
+        }
+        Update: {
+          chat_id?: string
+          content?: string
+          created_at?: string
+          id?: string
+          links?: NonNullable<Json>
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_chat_messages_chat_id_fkey"
+            columns: ["chat_id"]
+            isOneToOne: false
+            referencedRelation: "ai_chats"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_chats: {
+        Row: {
+          audience: string
+          created_at: string
+          id: string
+          last_message_at: string
+          personnel_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          audience: string
+          created_at?: string
+          id?: string
+          last_message_at?: string
+          personnel_id?: string | null
+          user_id: string
+        }
+        Update: {
+          audience?: string
+          created_at?: string
+          id?: string
+          last_message_at?: string
+          personnel_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_chats_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_chats_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_dev_conversations: {
         Row: {
           created_at: string | null
@@ -359,6 +484,146 @@ export type Database = {
             columns: ["conversation_id"]
             isOneToOne: false
             referencedRelation: "ai_dev_conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_tool_calls: {
+        Row: {
+          args: NonNullable<Json>
+          audience: string
+          chat_id: string | null
+          created_at: string
+          error: string | null
+          id: string
+          ms: number | null
+          ok: boolean
+          row_count: number | null
+          tool: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          args?: NonNullable<Json>
+          audience: string
+          chat_id?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          ms?: number | null
+          ok?: boolean
+          row_count?: number | null
+          tool: string
+          user_id?: string | null
+        }
+        Update: {
+          args?: NonNullable<Json>
+          audience?: string
+          chat_id?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          ms?: number | null
+          ok?: boolean
+          row_count?: number | null
+          tool?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_tool_calls_chat_id_fkey"
+            columns: ["chat_id"]
+            isOneToOne: false
+            referencedRelation: "ai_chats"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_usage_events: {
+        Row: {
+          actor_key: string
+          actor_key2: string | null
+          audience: string
+          cost_credits: number
+          created_at: string
+          id: string
+          input_tokens: number
+          model: string
+          output_tokens: number
+          rounds: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor_key: string
+          actor_key2?: string | null
+          audience: string
+          cost_credits?: number
+          created_at?: string
+          id?: string
+          input_tokens?: number
+          model: string
+          output_tokens?: number
+          rounds?: number
+        }
+        Update: {
+          actor_key?: string
+          actor_key2?: string | null
+          audience?: string
+          cost_credits?: number
+          created_at?: string
+          id?: string
+          input_tokens?: number
+          model?: string
+          output_tokens?: number
+          rounds?: number
+        }
+        Relationships: []
+      }
+      ai_watch_issues: {
+        Row: {
+          created_at: string
+          day: string
+          id: string
+          issue_key: string
+          kind: string
+          link: string | null
+          personnel_id: string | null
+          summary: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          day: string
+          id?: string
+          issue_key: string
+          kind: string
+          link?: string | null
+          personnel_id?: string | null
+          summary: string
+        }
+        Update: {
+          created_at?: string
+          day?: string
+          id?: string
+          issue_key?: string
+          kind?: string
+          link?: string | null
+          personnel_id?: string | null
+          summary?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_watch_issues_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_watch_issues_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
             referencedColumns: ["id"]
           },
         ]
@@ -16039,6 +16304,18 @@ export type Database = {
       agency_portal_week: {
         Args: { p_token: string; p_week_start: string }
         Returns: Json
+      }
+      ai_usage_summary: { Args: Record<PropertyKey, never>; Returns: Json }
+      ai_watch_scan: {
+        Args: { p_test?: boolean }
+        Returns: {
+          issue_key: string
+          kind: string
+          link: string
+          once: boolean
+          personnel_id: string
+          summary: string
+        }[]
       }
       applicant_application_history: {
         Args: { p_phone: string; p_proof: string }

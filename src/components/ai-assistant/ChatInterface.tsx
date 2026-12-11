@@ -14,6 +14,7 @@ import { ChatMessage } from "./ChatMessage";
 import { ChatInput } from "./ChatInput";
 import { QuickActions } from "./QuickActions";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useUserRole } from "@/hooks/useUserRole";
 
 export function ChatInterface() {
   const { user } = useAuth();
@@ -21,6 +22,7 @@ export function ChatInterface() {
     useAIAssistant();
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
+  const { isAdmin, isManager } = useUserRole();
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -30,7 +32,8 @@ export function ChatInterface() {
   }, [messages]);
 
   // Don't show chatbot when user is not authenticated
-  if (!user) {
+  // Admins and managers only (the server checks the same thing on every question).
+  if (!user || !(isAdmin || isManager)) {
     return null;
   }
 
@@ -53,7 +56,7 @@ export function ChatInterface() {
                 <SheetTitle className="text-base font-semibold">
                   AI Assistant
                 </SheetTitle>
-                <p className="text-xs text-muted-foreground">Powered by AI</p>
+                <p className="text-xs text-muted-foreground">Reads and explains. It cannot change or send anything.</p>
               </div>
             </div>
             {messages.length > 0 && (
@@ -62,7 +65,7 @@ export function ChatInterface() {
                 size="icon"
                 onClick={clearHistory}
                 className="h-8 w-8"
-                title="Clear chat history"
+                title="Start a new chat"
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -83,8 +86,7 @@ export function ChatInterface() {
                   How can I help you?
                 </h3>
                 <p className="text-sm text-muted-foreground max-w-[280px] mx-auto">
-                  I can search records, create estimates, find invoices, and
-                  answer questions about your data.
+                  Ask what happened to a person, a site or a record. I look it up, explain it and link to the page.
                 </p>
               </div>
 
@@ -129,7 +131,7 @@ export function ChatInterface() {
         <ChatInput
           onSend={sendMessage}
           isLoading={isLoading}
-          placeholder="Ask me anything..."
+          placeholder="Ask about a person, a site or a problem..."
         />
       </SheetContent>
     </Sheet>

@@ -618,3 +618,7 @@
 - [x] B merges run on 13 owner-named pairs (4 were already merged on 11/23); Urdaneta overlap week left for staff review; Leegor Guevara and P-2555574 untouched
 - [x] C recruiting gate, person types, vendor tabs live
 - [ ] Owner: decide the Luis Urdaneta 11/17-11/21 overlapping hours (89.75 h still on archived P-2600203)
+
+## AI assistant (Claude, three audiences)
+- [x] Staff assistant, worker help, applicant help, Settings, watcher every 30 minutes
+- [ ] Summarize admin@ mail into the bell: waits on the reply.fairfieldrg.com inbox (owner DNS)

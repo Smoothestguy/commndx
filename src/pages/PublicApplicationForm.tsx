@@ -51,6 +51,7 @@ const SignaturePad = onDemand(() => import("@/components/form-builder/SignatureP
 const FormFileUpload = onDemand(() => import("@/components/form-builder/FormFileUpload").then((m) => m.FormFileUpload));
 const ContactCodeDialog = onDemand(() => import("@/components/verification/ContactCodeDialog").then((m) => m.ContactCodeDialog));
 const FinishProfileCard = onDemand(() => import("@/components/profile/FinishProfileCard").then((m) => m.FinishProfileCard));
+const ApplyHelp = onDemand(() => import("@/components/assistant/ApplyHelp").then((m) => m.ApplyHelp));
 const BiometricPhotoStep = onDemand(() => import("@/components/apply/BiometricPhotoStep").then((m) => m.BiometricPhotoStep));
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { usePublicLang, adoptPublicLang } from "@/lib/publicLang";
@@ -1867,6 +1868,7 @@ export default function PublicApplicationForm() {
       />
       <div className="dark relative min-h-[100dvh] bg-[#0e1418] text-foreground [&_.text-destructive]:text-red-400" data-testid="apply-shell" style={{ fontFamily: theme.fontFamily || "inherit" }}>
         <ApplyBackground customUrl={theme.backgroundImage} />
+        <ApplyHelp lang={lang} raised={!!stickyBar} />
         <main className={cn("relative z-10 mx-auto max-w-2xl space-y-5 px-4 py-6", stickyBar && "pb-28 sm:pb-8")}>
           <ApplyBrandHeader lang={lang} languageSelector={languageToggle} />
           <ApplyBandSpacer />

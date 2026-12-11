@@ -1,3 +1,4 @@
+import { WorkerHelpCard } from "@/components/assistant/WorkerHelpCard";
 import { ConfirmContactCard } from "@/components/profile/ConfirmContactCard";
 import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
 import { usePublicLang } from "@/lib/publicLang";
@@ -117,6 +118,7 @@ function LegacyPortalDashboard() {
       <div className="space-y-6">
         {/* Returns on every visit until the profile is complete; "Not now" hides it for this session only. */}
         {personnel?.id && <ConfirmContactCard lang={portalLang} />}
+        {personnel?.id && <WorkerHelpCard lang={portalLang} />}
         {personnel?.id && <FinishProfilePanel auth={{}} cacheKey={`portal:${personnel.id}`} lang={portalLang} dismissKey={`profile-card-dismissed:${personnel.id}`} />}
         <div className="flex items-center gap-4">
           {personnel && (

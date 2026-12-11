@@ -96,18 +96,20 @@ export function TopNavBar({ onMobileMenuToggle }: TopNavBarProps) {
             </Button>
           </Link>
 
-          {/* AI Assistant Toggle */}
-          <Button
+          {/* AI Assistant Toggle (admins and managers) */}
+          {(isAdmin || isManager) && <Button
             variant="ghost"
             size="icon"
             onClick={toggleOpen}
+            title="AI Assistant"
+            aria-label="AI Assistant"
             className="relative text-header-foreground hover:bg-black/10 dark:hover:bg-white/10 h-8 w-8"
           >
             <MessageCircle className="h-4 w-4" />
             {hasUnread && (
               <span className="absolute top-1 right-1 h-2 w-2 bg-green-500 rounded-full animate-pulse" />
             )}
-          </Button>
+          </Button>}
 
           {/* Divider */}
           <div className="h-5 w-px bg-black/20 dark:bg-white/20 mx-1 hidden sm:block" />
