@@ -7836,6 +7836,107 @@ export type Database = {
           },
         ]
       }
+      onboarding_drafts: {
+        Row: {
+          answers: NonNullable<Json>
+          bank_account_encrypted: string | null
+          bank_account_last4: string | null
+          bank_routing_encrypted: string | null
+          bank_routing_last4: string | null
+          created_at: string
+          dd_signature: string | null
+          dd_signed_at: string | null
+          dob_encrypted: string | null
+          ein_encrypted: string | null
+          ein_last4: string | null
+          ica_signature: string | null
+          ica_signed_at: string | null
+          itin_encrypted: string | null
+          itin_last4: string | null
+          personnel_id: string
+          ssn_encrypted: string | null
+          ssn_last4: string | null
+          step: number
+          token_id: string | null
+          updated_at: string
+          w9_signature: string | null
+          w9_signed_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          answers?: NonNullable<Json>
+          bank_account_encrypted?: string | null
+          bank_account_last4?: string | null
+          bank_routing_encrypted?: string | null
+          bank_routing_last4?: string | null
+          created_at?: string
+          dd_signature?: string | null
+          dd_signed_at?: string | null
+          dob_encrypted?: string | null
+          ein_encrypted?: string | null
+          ein_last4?: string | null
+          ica_signature?: string | null
+          ica_signed_at?: string | null
+          itin_encrypted?: string | null
+          itin_last4?: string | null
+          personnel_id: string
+          ssn_encrypted?: string | null
+          ssn_last4?: string | null
+          step?: number
+          token_id?: string | null
+          updated_at?: string
+          w9_signature?: string | null
+          w9_signed_at?: string | null
+        }
+        Update: {
+          answers?: NonNullable<Json>
+          bank_account_encrypted?: string | null
+          bank_account_last4?: string | null
+          bank_routing_encrypted?: string | null
+          bank_routing_last4?: string | null
+          created_at?: string
+          dd_signature?: string | null
+          dd_signed_at?: string | null
+          dob_encrypted?: string | null
+          ein_encrypted?: string | null
+          ein_last4?: string | null
+          ica_signature?: string | null
+          ica_signed_at?: string | null
+          itin_encrypted?: string | null
+          itin_last4?: string | null
+          personnel_id?: string
+          ssn_encrypted?: string | null
+          ssn_last4?: string | null
+          step?: number
+          token_id?: string | null
+          updated_at?: string
+          w9_signature?: string | null
+          w9_signed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "onboarding_drafts_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: true
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "onboarding_drafts_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: true
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "onboarding_drafts_token_id_fkey"
+            columns: ["token_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_onboarding_tokens"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       onboarding_email_deliveries: {
         Row: {
           checked_at: string | null
@@ -16352,6 +16453,10 @@ export type Database = {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean
       }
+      _onboarding_draft_person: {
+        Args: { p_devices: string[]; p_token: string }
+        Returns: string
+      }
       _personnel_merge_card: {
         Args: {
           p: Omit<
@@ -16832,6 +16937,10 @@ export type Database = {
           p_w9_signature?: string
           p_zip?: string
         }
+        Returns: Json
+      }
+      complete_personnel_onboarding_saved: {
+        Args: { p_args: Json; p_devices: string[]; p_use_saved?: string[] }
         Returns: Json
       }
       complete_to_sheet: {
@@ -17509,6 +17618,25 @@ export type Database = {
       normalize_email: { Args: { p: string }; Returns: string }
       normalize_person_name: { Args: { p: string }; Returns: string }
       normalize_phone: { Args: { p: string }; Returns: string }
+      onboarding_draft_clear: {
+        Args: { p_devices: string[]; p_token: string }
+        Returns: Json
+      }
+      onboarding_draft_get: {
+        Args: { p_devices: string[]; p_token: string }
+        Returns: Json
+      }
+      onboarding_draft_save: {
+        Args: {
+          p_answers: Json
+          p_devices: string[]
+          p_secret?: Json
+          p_signatures?: Json
+          p_step: number
+          p_token: string
+        }
+        Returns: Json
+      }
       onboarding_link_channel: { Args: { p_token: string }; Returns: string }
       onboarding_link_open: {
         Args: { p_devices?: string[]; p_token: string }

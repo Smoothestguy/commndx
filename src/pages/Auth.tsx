@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useAuth } from "@/contexts/AuthContext";
 import { SEO } from "@/components/SEO";
+import { APPLY_SHARE_IMAGE } from "@/lib/applyPage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -193,8 +194,9 @@ const Auth = () => {
     <div className="relative flex min-h-screen items-center justify-center bg-background p-4 overflow-hidden">
       <SEO
         title="Sign In"
-        description="Sign in to access Command X business management platform"
-        keywords="sign in, login, authentication"
+        shareTitle="Sign in — Fairfield Response Group"
+        description="Crew sign-in, job applications and site check-in with Fairfield Response Group. Tap to continue."
+        image={APPLY_SHARE_IMAGE}
         noIndex={true}
       />
       {/* Aurora Background Waves */}

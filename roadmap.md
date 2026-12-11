@@ -634,3 +634,8 @@
 # Leave-by text in quiet hours — owner decision
 - [x] Per-site switch (check-in panel) and per-person roster option, both default off; 3-hour and 4 AM limits, one reminder per shift; who/when logged. Pretend-clock runs on a ZZ TEST site passed (off, person on, site on, wait until 4 AM, once per shift); nothing sent, fixtures removed.
 - Not exercised: a real text in quiet hours, a non-manager trying to change a switch, the desktop roster menu.
+
+# Three owner answers (Dec 11)
+- [x] 1 Sign-in page link preview: generic Fairfield Response Group card (same picture as apply links); verify + publish.
+- [x] 2 Onboarding progress saved on the server: draft table + device-checked save/get/clear, encrypted sensitive fields, signatures kept once a step is done, Saved timestamp, Start over, 30-day purge, watcher names the step; test with ZZ TEST records at 390px; publish.
+- [ ] 3 Agency/customer personnel: project notices only while active or pending on that project's/site's roster, enforced in every sender (texts, emails, in-app); tests with made-up records; publish.

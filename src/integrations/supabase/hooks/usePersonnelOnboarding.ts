@@ -203,7 +203,7 @@ export function useCompleteOnboarding() {
       w9Certification,
       icaSignature,
       itin,
-
+      useSaved,
     }: {
       token: string;
       personnelId: string;
@@ -220,6 +220,8 @@ export function useCompleteOnboarding() {
       w9Certification?: boolean;
       icaSignature?: string | null;
       itin?: string;
+      /** Saved values (encrypted numbers, signatures) the server should use for boxes the worker left empty. */
+      useSaved?: string[];
     }) => {
 
       console.log("[Onboarding] Starting onboarding completion for personnel:", personnelId);
@@ -268,7 +270,10 @@ export function useCompleteOnboarding() {
         p_itin: itin || null,
       };
       // The server finishes onboarding only for a device that passed the code step: the link alone is refused.
-      let { data, error } = await (supabase as any).rpc("complete_personnel_onboarding", { ...completionArgs, p_devices: readDevices() });
+      let { data, error } = await (supabase as any).rpc("complete_personnel_onboarding_saved", { p_args: completionArgs, p_devices: readDevices(), p_use_saved: useSaved ?? [] });
+      if (error && ((error as any).code === "PGRST202" || /could not find the function/i.test(String(error.message ?? "")))) {
+        ({ data, error } = await (supabase as any).rpc("complete_personnel_onboarding", { ...completionArgs, p_devices: readDevices() }));
+      }
       // Until the database update that adds the device check is applied, the older call is the only one the server knows.
       if (error && ((error as any).code === "PGRST202" || /could not find the function/i.test(String(error.message ?? "")))) {
         ({ data, error } = await (supabase as any).rpc("complete_personnel_onboarding", completionArgs));

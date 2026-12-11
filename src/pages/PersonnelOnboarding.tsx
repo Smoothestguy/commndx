@@ -2,6 +2,10 @@ import { WaitScreen } from "@/components/link/WaitNotice";
 import { WORKER_SMS_CONSENT_TEXT } from "@/components/portal/TextConsentCard";
 import { BOOT_SIZES, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { readDevices } from "@/lib/linkGate";
+import { useOnboardingDraft } from "@/hooks/useOnboardingDraft";
+import { draftAnswers, draftSecrets, draftSignatures, filledOrSaved, savedLabel, savedToUse } from "@/lib/onboardingDraft";
+import { usePublicLang } from "@/lib/publicLang";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { useParams, useNavigate } from "react-router-dom";
@@ -220,6 +224,7 @@ const normalizeFormData = (raw: unknown): ExtendedOnboardingFormData => {
 const PersonnelOnboarding = () => {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
+  const { lang } = usePublicLang(false);
   
   const { data: validationResult, isLoading, error, refetch: reloadLink } = useOnboardingToken(token);
   const completeOnboarding = useCompleteOnboarding();
@@ -249,6 +254,7 @@ const PersonnelOnboarding = () => {
   const saveSizes = (next: { shirt: string; boot: string }) => { setSizes(next); try { sessionStorage.setItem(`onboarding-sizes-${token}`, JSON.stringify(next)); } catch { /* storage unavailable */ } };
   const restoredFromStorage = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startingOver = useRef(false);
 
   const SIGNATURE_FIELDS = ["direct_deposit_signature", "w9_signature", "ica_signature"] as const;
 
@@ -344,6 +350,7 @@ const PersonnelOnboarding = () => {
   useEffect(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
+      if (startingOver.current) return;
       try {
         const payload = {
           formData: stripSignatures(formData),
@@ -386,6 +393,50 @@ const PersonnelOnboarding = () => {
     }));
     setInitialized(true);
   }, [validationResult?.personnel, initialized]);
+
+  // --- Progress saved on the server: continue on another phone or after a reload (needs the same phone code) ---
+  const draft = useOnboardingDraft(token, !!validationResult?.isValid);
+  const [draftReady, setDraftReady] = useState(false);
+  useEffect(() => {
+    if (!draft.loaded || draftReady || !initialized) return;
+    const d = draft.draft;
+    // Answers typed in this tab are at least as new as the server copy; on a new phone the server copy fills the form.
+    if (d && !restoredFromStorage.current) {
+      const a = isRecord(d.answers) ? d.answers : {};
+      setFormData((prev) => normalizeFormData({ ...prev, ...a, date_of_birth: d.dob || prev.date_of_birth }));
+      setCurrentStep(clampStep(d.step));
+      setAgreedToTerms(a.agreedToTerms === true);
+      if (isRecord(a.sizes)) saveSizes({ shirt: toSafeString(a.sizes.shirt), boot: toSafeString(a.sizes.boot) });
+      if (typeof a.smsConsent === "boolean") setSmsConsent(a.smsConsent);
+      toast.info("Your saved progress has been restored.", { duration: 4000 });
+    }
+    setDraftReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.loaded, draft.draft, draftReady, initialized]);
+  const plainAnswers = () => draftAnswers(formData as unknown as Record<string, unknown>, { agreedToTerms, sizes, smsConsent });
+  const saveDraft = draft.save;
+  useEffect(() => {
+    if (!draftReady || startingOver.current) return;
+    const timer = setTimeout(() => { void saveDraft(clampStep(currentStep), plainAnswers()); }, 1500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftReady, formData, currentStep, agreedToTerms, sizes, smsConsent, saveDraft]);
+  // A finished step sends its sensitive values (encrypted on the server) and its signature, so they are not redone.
+  const saveStepNow = (step: number) => {
+    if (!draftReady || startingOver.current) return;
+    void saveDraft(clampStep(step), plainAnswers(), draftSecrets(formData as unknown as Record<string, unknown>), draftSignatures(formData as unknown as Record<string, unknown>));
+  };
+  const ssnOk = filledOrSaved(formData.ssn_full, formData.ssn_full?.length === 9, draft.saved.ssn);
+  const itinOk = filledOrSaved(formData.itin, !!formData.itin && formData.itin.length === 9 && formData.itin.startsWith("9"), draft.saved.itin);
+  const signedDd = !!formData.direct_deposit_signature || !!draft.signed.dd;
+  const signedW9 = !!formData.w9_signature || !!draft.signed.w9;
+  const signedIca = !!formData.ica_signature || !!draft.signed.ica;
+  const startOver = async () => {
+    startingOver.current = true;
+    if (!(await draft.clear())) { startingOver.current = false; toast.error("We couldn't start over. Please try again."); return; }
+    try { sessionStorage.removeItem(storageKey); sessionStorage.removeItem(`onboarding-sizes-${token}`); } catch { /* storage unavailable */ }
+    window.location.reload();
+  };
 
   const updateField = (field: keyof ExtendedOnboardingFormData, value: string | boolean | CitizenshipStatus | ImmigrationStatus | undefined | null) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -457,7 +508,7 @@ const PersonnelOnboarding = () => {
         // Citizenship-specific requirements
         if (formData.citizenship_status === "us_citizen") {
           // US Citizen: SSN + Government ID + SSN Card required
-          const hasSSN = formData.ssn_full && formData.ssn_full.length === 9;
+          const hasSSN = ssnOk;
           const hasGovtId = !!getDocumentByType("government_id");
           const hasSSNCard = !!getDocumentByType("ssn_card");
           return hasSSN && hasGovtId && isDocumentVerified("government_id") && hasSSNCard;
@@ -468,12 +519,12 @@ const PersonnelOnboarding = () => {
           // For visa, work_permit, green_card: SSN required
           // For other: ITIN required
           if (formData.immigration_status === "other") {
-            const hasITIN = formData.itin && formData.itin.length === 9 && formData.itin.startsWith("9");
+            const hasITIN = itinOk;
             // Work authorization document is optional
             return hasITIN;
           } else {
             // Visa, Work Permit, Green Card all need SSN
-            const hasSSN = formData.ssn_full && formData.ssn_full.length === 9;
+            const hasSSN = ssnOk;
             if (!hasSSN) return false;
 
             switch (formData.immigration_status) {
@@ -498,25 +549,25 @@ const PersonnelOnboarding = () => {
         return (
           formData.bank_name.trim() !== "" &&
           formData.bank_account_type !== "" &&
-          formData.bank_routing_number.length === 9 &&
-          formData.bank_account_number.length >= 4 &&
-          !!formData.direct_deposit_signature
+          filledOrSaved(formData.bank_routing_number, formData.bank_routing_number.length === 9, draft.saved.routing) &&
+          filledOrSaved(formData.bank_account_number, formData.bank_account_number.length >= 4, draft.saved.account) &&
+          signedDd
         );
       }
       case 5: {
         // W-9: classification, certification, and signature required
         const needsEIN = formData.tax_classification && !["individual"].includes(formData.tax_classification);
-        const hasEIN = !needsEIN || (formData.tax_ein && formData.tax_ein.length >= 9);
+        const hasEIN = !needsEIN || filledOrSaved(formData.tax_ein, !!formData.tax_ein && formData.tax_ein.length >= 9, draft.saved.ein);
         return (
           formData.tax_classification !== "" &&
           formData.w9_certification &&
-          !!formData.w9_signature &&
+          signedW9 &&
           hasEIN
         );
       }
       case 6: {
         // ICA: signature required
-        return !!formData.ica_signature;
+        return signedIca;
       }
       case 7:
         return (
@@ -537,6 +588,7 @@ const PersonnelOnboarding = () => {
 
   const handleNext = () => {
     if (currentStep < STEPS.length && canProceed()) {
+      saveStepNow(currentStep + 1);
       setCurrentStep((prev) => clampStep(prev + 1));
     }
   };
@@ -584,9 +636,9 @@ const PersonnelOnboarding = () => {
     // Guard against sessionStorage restore stripping signatures:
     // re-validate every required signature and bounce the user back to re-sign.
     const missingSignatureStep = (() => {
-      if (!formData.direct_deposit_signature) return 4;
-      if (!formData.w9_signature) return 5;
-      if (!formData.ica_signature) return 6;
+      if (!signedDd) return 4;
+      if (!signedW9) return 5;
+      if (!signedIca) return 6;
       return null;
     })();
     if (missingSignatureStep !== null) {
@@ -649,7 +701,7 @@ const PersonnelOnboarding = () => {
         w9Certification: formData.w9_certification,
         icaSignature: formData.ica_signature,
         itin: formData.itin,
-
+        useSaved: savedToUse(formData as unknown as Record<string, unknown>, draft.saved, draft.signed),
       });
       
       // Clear saved progress on successful submit
@@ -770,6 +822,20 @@ const PersonnelOnboarding = () => {
     }
   };
 
+  // What is already saved for this step, so the worker knows an empty box or signature pad is fine.
+  const es = lang === "es";
+  const keep = es ? "Déjalo vacío para conservarlo, o escríbelo de nuevo para cambiarlo." : "Leave it empty to keep it, or type it again to change it.";
+  const sig = (at: string | undefined) => (es ? `Tu firma ya está guardada (${savedLabel(at, "es").replace("Guardado ", "")}). Firma otra vez solo si quieres cambiarla.` : `Your signature is already saved (${savedLabel(at, "en").replace("Saved ", "")}). Sign again only if you want to replace it.`);
+  const savedNotes: string[] = [];
+  if (currentStep === 3 && draft.saved.ssn && !formData.ssn_full) savedNotes.push(`${es ? "Tu Seguro Social que termina en" : "Your Social Security Number ending in"} ${draft.saved.ssn} ${es ? "está guardado" : "is saved"}. ${keep}`);
+  if (currentStep === 3 && draft.saved.itin && !formData.itin) savedNotes.push(`${es ? "Tu ITIN que termina en" : "Your ITIN ending in"} ${draft.saved.itin} ${es ? "está guardado" : "is saved"}. ${keep}`);
+  if (currentStep === 4 && draft.saved.routing && !formData.bank_routing_number) savedNotes.push(`${es ? "Tu número de ruta que termina en" : "Your routing number ending in"} ${draft.saved.routing} ${es ? "está guardado" : "is saved"}. ${keep}`);
+  if (currentStep === 4 && draft.saved.account && !formData.bank_account_number) savedNotes.push(`${es ? "Tu número de cuenta que termina en" : "Your account number ending in"} ${draft.saved.account} ${es ? "está guardado" : "is saved"}. ${keep}`);
+  if (currentStep === 4 && draft.signed.dd && !formData.direct_deposit_signature) savedNotes.push(sig(draft.signed.dd));
+  if (currentStep === 5 && draft.saved.ein && !formData.tax_ein) savedNotes.push(`${es ? "Tu EIN que termina en" : "Your EIN ending in"} ${draft.saved.ein} ${es ? "está guardado" : "is saved"}. ${keep}`);
+  if (currentStep === 5 && draft.signed.w9 && !formData.w9_signature) savedNotes.push(sig(draft.signed.w9));
+  if (currentStep === 6 && draft.signed.ica && !formData.ica_signature) savedNotes.push(sig(draft.signed.ica));
+
   // Main form
   return (
     <div className="min-h-screen bg-background py-8 px-4">
@@ -823,6 +889,26 @@ const PersonnelOnboarding = () => {
             })}
           </div>
           <Progress value={progress} className="h-2" />
+          <div className="mt-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="draft-status">
+            <span aria-live="polite" data-testid="draft-saved">
+              {draft.failed ? (lang === "es" ? "No se pudo guardar. Se intentará de nuevo." : "Couldn't save just now. We'll keep trying.")
+                : draft.savedAt ? savedLabel(draft.savedAt, lang)
+                : (lang === "es" ? "Tus respuestas se guardan mientras avanzas." : "Your answers are saved as you go.")}
+            </span>
+            <AlertDialog>
+              <AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-11 px-2 underline">{lang === "es" ? "Empezar de nuevo" : "Start over"}</Button></AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{lang === "es" ? "¿Empezar de nuevo?" : "Start over?"}</AlertDialogTitle>
+                  <AlertDialogDescription>{lang === "es" ? "Se borrarán las respuestas y firmas guardadas de este registro. Tendrás que llenarlo otra vez." : "This erases the answers and signatures saved for this onboarding. You will fill it in again from the start."}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{lang === "es" ? "Cancelar" : "Cancel"}</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => { void startOver(); }}>{lang === "es" ? "Empezar de nuevo" : "Start over"}</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         </div>
 
         {/* Form Card */}
@@ -838,6 +924,11 @@ const PersonnelOnboarding = () => {
             <CardDescription>{getStepDescription()}</CardDescription>
           </CardHeader>
           <CardContent>
+            {savedNotes.length > 0 && (
+              <ul className="mb-4 space-y-1 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm" data-testid="saved-notes">
+                {savedNotes.map((n) => <li key={n}>{n}</li>)}
+              </ul>
+            )}
             {/* Step 1: Personal Info */}
             {currentStep === 1 && (
               <div className="space-y-4">
@@ -1338,7 +1429,7 @@ const PersonnelOnboarding = () => {
                   <h3 className="font-medium">Work Authorization</h3>
                   <div className="grid grid-cols-2 gap-2 text-sm">
                     <span className="text-muted-foreground">SSN:</span>
-                    <span>***-**-{formData.ssn_full?.slice(-4) || "****"}</span>
+                    <span>***-**-{formData.ssn_full?.slice(-4) || draft.saved.ssn || "****"}</span>
                     <span className="text-muted-foreground">Citizenship:</span>
                     <span>{formData.citizenship_status ? CITIZENSHIP_LABELS[formData.citizenship_status] : "Not provided"}</span>
                     {formData.immigration_status && (
@@ -1360,11 +1451,11 @@ const PersonnelOnboarding = () => {
                     <span className="text-muted-foreground">Account Type:</span>
                     <span className="capitalize">{formData.bank_account_type}</span>
                     <span className="text-muted-foreground">Routing Number:</span>
-                    <span>****{formData.bank_routing_number.slice(-4)}</span>
+                    <span>****{formData.bank_routing_number.slice(-4) || draft.saved.routing || ""}</span>
                     <span className="text-muted-foreground">Account Number:</span>
-                    <span>****{formData.bank_account_number.slice(-4)}</span>
+                    <span>****{formData.bank_account_number.slice(-4) || draft.saved.account || ""}</span>
                     <span className="text-muted-foreground">Signed:</span>
-                    <span>{formData.direct_deposit_signature ? "Yes" : "No"}</span>
+                    <span>{signedDd ? "Yes" : "No"}</span>
                   </div>
                 </div>
 
@@ -1382,7 +1473,7 @@ const PersonnelOnboarding = () => {
                     <span className="text-muted-foreground">Certified:</span>
                     <span>{formData.w9_certification ? "Yes" : "No"}</span>
                     <span className="text-muted-foreground">Signed:</span>
-                    <span>{formData.w9_signature ? "Yes" : "No"}</span>
+                    <span>{signedW9 ? "Yes" : "No"}</span>
                   </div>
                 </div>
 
@@ -1390,7 +1481,7 @@ const PersonnelOnboarding = () => {
                   <h3 className="font-medium">Independent Contractor Agreement</h3>
                   <div className="grid grid-cols-2 gap-2 text-sm">
                     <span className="text-muted-foreground">Signed:</span>
-                    <span>{formData.ica_signature ? "Yes" : "No"}</span>
+                    <span>{signedIca ? "Yes" : "No"}</span>
                   </div>
                 </div>
 
