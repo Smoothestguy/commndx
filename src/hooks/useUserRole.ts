@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -68,99 +68,112 @@ function loadRoleLookups(userId: string, timeoutMs: number): Promise<[Wrapped, W
   return promise;
 }
 
+export interface RoleState { userId: string | null; role: AppRole | null; isVendor: boolean; isPersonnel: boolean; loading: boolean; hasError: boolean }
+const IDLE: RoleState = { userId: null, role: null, isVendor: false, isPersonnel: false, loading: true, hasError: false };
+const SIGNED_OUT: RoleState = { ...IDLE, loading: false };
+
+/** Reads the three wrapped lookups into one state. `hasError` means the answer is unknown, not "no role". */
+export function roleStateFrom(userId: string, [roleWrapped, vendorWrapped, personnelWrapped]: [Wrapped, Wrapped, Wrapped]): RoleState {
+  const roleRes = roleWrapped.value as RoleQueryResult | null;
+  const vendorRes = vendorWrapped.value as IdQueryResult | null;
+  const personnelRes = personnelWrapped.value as IdQueryResult | null;
+  const roleFailed = roleWrapped.timedOut || !!roleWrapped.error || !roleRes || (!!roleRes.error && roleRes.error.code !== "PGRST116");
+  const vendorFailed = vendorWrapped.timedOut || !!vendorWrapped.error || !vendorRes || !!vendorRes.error;
+  const personnelFailed = personnelWrapped.timedOut || !!personnelWrapped.error || !personnelRes || !!personnelRes.error;
+  return {
+    userId, loading: false, hasError: roleFailed || vendorFailed || personnelFailed,
+    role: roleFailed ? null : roleRes?.data?.role ?? null,
+    isVendor: !vendorFailed && !!vendorRes?.data, isPersonnel: !personnelFailed && !!personnelRes?.data,
+  };
+}
+
+/** Wait before the next automatic retry: 2s, 4s, 8s … capped at 30s. */
+export const roleRetryDelayMs = (attempt: number) => Math.min(30_000, 2_000 * 2 ** Math.max(0, attempt));
+
+/**
+ * What the layout (home, bottom bar, menus) should show. Display only, never access.
+ * A failed or unfinished lookup uses the last-known role; with none remembered it stays "unknown",
+ * so an admin is never shown the worker home because the backend did not answer.
+ */
+export function layoutRole(state: Pick<RoleState, "loading" | "hasError" | "role">, cached: AppRole | null): { role: AppRole | null; known: boolean } {
+  if (!state.loading && !state.hasError) return { role: state.role, known: true };
+  return { role: cached, known: !!cached };
+}
+
+// One shared answer for every component, so a retry that succeeds updates the whole screen at once.
+let state: RoleState = IDLE;
+let attempt = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let generation = 0;
+const listeners = new Set<() => void>();
+const emit = (next: RoleState) => { state = next; listeners.forEach((l) => l()); };
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+const snapshot = () => state;
+
+async function load(userId: string, timeoutMs = 15_000) {
+  const mine = ++generation;
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  const wrapped = await loadRoleLookups(userId, timeoutMs);
+  if (mine !== generation) return;
+  const next = roleStateFrom(userId, wrapped);
+  if (next.hasError) {
+    console.error("[useUserRole] role lookup failed; retrying", wrapped.map((w) => w.error ?? (w.value as { error?: unknown } | null)?.error ?? null));
+    roleLookups.delete(userId);
+    retryTimer = setTimeout(() => void load(userId), roleRetryDelayMs(attempt++));
+  } else {
+    attempt = 0;
+    try {
+      const key = ROLE_CACHE_PREFIX + userId;
+      if (next.role) localStorage.setItem(key, next.role); else localStorage.removeItem(key);
+    } catch { /* storage unavailable */ }
+  }
+  emit(next);
+}
+
+/** Ask again now (Retry button, or the connection came back). */
+export function retryUserRole() {
+  if (!state.userId) return;
+  roleLookups.delete(state.userId);
+  attempt = 0;
+  void load(state.userId);
+}
+
+function setRoleUser(userId: string | null) {
+  if (userId === state.userId && (userId === null ? !state.loading : true)) return;
+  generation++;
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  attempt = 0;
+  if (!userId) { emit(SIGNED_OUT); return; }
+  emit({ ...IDLE, userId });
+  void load(userId);
+}
+
+if (typeof window !== "undefined") window.addEventListener("online", () => { if (state.hasError) retryUserRole(); });
+
 export function useUserRole() {
   const { user, loading: authLoading } = useAuth();
-  const [role, setRole] = useState<AppRole | null>(null);
-  const [isVendor, setIsVendor] = useState(false);
-  const [isPersonnel, setIsPersonnel] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [hasError, setHasError] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-
-    if (authLoading) {
-      return;
-    }
-
-    async function fetchUserRole() {
-      if (!user) {
-        setRole(null);
-        setIsVendor(false);
-        setIsPersonnel(false);
-        setHasError(false);
-        setLoading(false);
-        return;
-      }
-
-      // Longer ceiling so slow-but-successful queries aren't nuked at 5s.
-      const TIMEOUT_MS = 15000;
-      let sawError = false;
-
-      const [roleWrapped, vendorWrapped, personnelWrapped] = await loadRoleLookups(user.id, TIMEOUT_MS);
-
-      if (!mounted) return;
-
-      // Role
-      const roleRes = roleWrapped.value as RoleQueryResult | null;
-      if (roleWrapped.timedOut) {
-        console.error("[useUserRole] user_roles query timed out", roleWrapped.error);
-        sawError = true;
-      } else if (roleRes?.error && roleRes.error.code !== "PGRST116") {
-        console.error("[useUserRole] user_roles query error:", roleRes.error);
-        sawError = true;
-      }
-      setRole(roleRes?.data?.role ?? null);
-      if (!roleWrapped.timedOut && !roleRes?.error) {
-        try {
-          const key = ROLE_CACHE_PREFIX + user.id;
-          if (roleRes?.data?.role) localStorage.setItem(key, roleRes.data.role); else localStorage.removeItem(key);
-        } catch { /* storage unavailable */ }
-      }
-
-      // Vendor
-      const vendorRes = vendorWrapped.value as IdQueryResult | null;
-      if (vendorWrapped.timedOut) {
-        console.error("[useUserRole] vendors query timed out", vendorWrapped.error);
-        sawError = true;
-      } else if (vendorRes?.error) {
-        console.error("[useUserRole] vendors query error:", vendorRes.error);
-        sawError = true;
-      }
-      setIsVendor(!!vendorRes?.data);
-
-      // Personnel
-      const personnelRes = personnelWrapped.value as IdQueryResult | null;
-      if (personnelWrapped.timedOut) {
-        console.error("[useUserRole] personnel query timed out", personnelWrapped.error);
-        sawError = true;
-      } else if (personnelRes?.error) {
-        console.error("[useUserRole] personnel query error:", personnelRes.error);
-        sawError = true;
-      }
-      setIsPersonnel(!!personnelRes?.data);
-
-      setHasError(sawError);
-      setLoading(false);
-    }
-
-    fetchUserRole();
-
-    return () => {
-      mounted = false;
-    };
-  }, [user, authLoading]);
-
+  const userId = user?.id ?? null;
+  useEffect(() => { if (!authLoading) setRoleUser(userId); }, [userId, authLoading]);
+  const current = useSyncExternalStore(subscribe, snapshot, snapshot);
+  // Before the effect above has run for this user, the shared answer may belong to nobody or to the previous user.
+  const s: RoleState = authLoading || current.userId !== userId ? (authLoading || userId ? { ...IDLE, userId } : SIGNED_OUT) : current;
+  const { role } = s;
+  const nav = layoutRole(s, readCachedNavRole(userId));
   return {
     role,
-    loading,
-    hasError,
+    loading: s.loading,
+    hasError: s.hasError,
+    /** Layout only (home, bottom bar, menus). Never use for access. */
+    navRole: nav.role,
+    /** False while the role is unknown and nothing was remembered: show a neutral screen, never the worker one. */
+    navKnown: nav.known,
+    retry: retryUserRole,
     isAdmin: role === "admin",
     isManager: role === "manager",
     isUser: role === "user",
     isAccounting: role === "accounting",
     isCustomerOps: role === "customer_ops",
-    isPersonnel,
-    isVendor,
+    isPersonnel: s.isPersonnel,
+    isVendor: s.isVendor,
   };
 }

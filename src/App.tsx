@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { RouteSkeleton } from "@/components/layout/RouteSkeleton";
 
 import { Toaster } from "@/components/ui/toaster";
@@ -14,6 +14,7 @@ import {
   Route,
   Navigate,
   BrowserRouter,
+  useLocation,
 } from "react-router-dom";
 
 // Detect if running in Electron - HashRouter is required for file:// protocol
@@ -185,6 +186,7 @@ const ApplicationFormTemplates = lazy(() => import("./pages/ApplicationFormTempl
 const ApplicationFormBuilder = lazy(() => import("./pages/ApplicationFormBuilder"));
 const PersonnelOnboarding = lazy(() => import("./pages/PersonnelOnboarding"));
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ConnectionBar } from "./components/ConnectionBar";
 const OnboardingComplete = lazy(() => import("./pages/OnboardingComplete"));
 const AdminNotifications = lazy(() => import("./pages/AdminNotifications"));
 const SessionHistory = lazy(() => import("./pages/SessionHistory"));
@@ -223,6 +225,12 @@ const NativeStatusBarManager = () => {
   return null;
 };
 
+// One crashed page must not take the whole app down: show a Reload card, and clear it when the user navigates away.
+const RouteErrorBoundary = ({ children }: { children: ReactNode }) => {
+  const { pathname } = useLocation();
+  return <ErrorBoundary resetKey={pathname} actionLabel="Reload" fallbackTitle="This page couldn't load" fallbackMessage="The connection may have dropped. Reload to try again — nothing you saved is lost.">{children}</ErrorBoundary>;
+};
+
 const App = () => {
   // No authenticated providers or background reads/writes on the standalone demo.
   if (window.location.pathname === '/punch/demo') return <ThemeProvider><TooltipProvider><BrowserRouter><Suspense fallback={<RouteSkeleton />}><Routes><Route path="/punch/demo" element={<SitePunchDemo />} /></Routes></Suspense></BrowserRouter></TooltipProvider></ThemeProvider>;
@@ -245,7 +253,8 @@ const App = () => {
                 <AIAssistantProvider>
                   <MessageDrawerProvider>
                   <RateCrewHost />
-                  <Suspense fallback={<RouteSkeleton />}><Routes>
+                  <ConnectionBar />
+                  <RouteErrorBoundary><Suspense fallback={<RouteSkeleton />}><Routes>
                     <Route path="/auth" element={<Auth />} />
                     <Route path="/auth/callback" element={<AuthCallback />} />
                     <Route
@@ -839,7 +848,7 @@ const App = () => {
                     />
 
                     <Route path="*" element={<NotFound />} />
-                  </Routes></Suspense>
+                  </Routes></Suspense></RouteErrorBoundary>
 
                   <ChatInterface />
                   <UpdateNotification />

@@ -20,7 +20,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { useUserRole, readCachedNavRole } from "@/hooks/useUserRole";
+import { useUserRole } from "@/hooks/useUserRole";
 import { useAuth } from "@/contexts/AuthContext";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTotalUnreadCount } from "@/integrations/supabase/hooks/useConversations";
@@ -53,8 +53,8 @@ export function AppSidebar() {
   const { user } = useAuth();
   const live = useUserRole();
   // Until roles load, render the last-known role's menu (display only) or a skeleton — never a wrong cut-down menu.
-  const navRole = live.loading ? readCachedNavRole(user?.id) : live.role;
-  const rolePending = live.loading && !navRole;
+  const navRole = live.navRole;
+  const rolePending = !live.navKnown;
   const isAdmin = navRole === "admin", isManager = navRole === "manager", isAccounting = navRole === "accounting";
   const { data: unreadCount = 0 } = useTotalUnreadCount();
   const { state } = useSidebar();

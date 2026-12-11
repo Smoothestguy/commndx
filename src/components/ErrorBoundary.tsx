@@ -8,6 +8,9 @@ interface ErrorBoundaryProps {
   fallbackTitle?: string;
   fallbackMessage?: string;
   onBeforeRetry?: () => void;
+  /** Changing this (e.g. the route path) clears a caught error so the next page can render. */
+  resetKey?: string;
+  actionLabel?: string;
 }
 
 interface ErrorBoundaryState {
@@ -20,6 +23,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { hasError: true, error };
+  }
+
+  componentDidUpdate(prev: ErrorBoundaryProps) {
+    if (this.state.hasError && prev.resetKey !== this.props.resetKey) this.setState({ hasError: false, error: null });
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -65,7 +72,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               </details>
             )}
             <Button onClick={this.handleReload} className="w-full">
-              Try Again
+              {this.props.actionLabel ?? "Try Again"}
             </Button>
           </CardContent>
         </Card>

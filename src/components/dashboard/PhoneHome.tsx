@@ -14,9 +14,10 @@ import { phoneDefaultSite } from '@/lib/mobileOperations';
 import { PhoneToday } from './PhoneToday';
 function clock(at:string,zone:string){return localTime(at,zone).replace(':','');}
 export function PhoneHome(){
- const {isAdmin,isManager,loading}=useUserRole();
- if(loading)return <p className="p-6">Loading your day…</p>;
- return isAdmin||isManager?<ManagerHome/>:<WorkerHome/>;
+ const {navRole,navKnown,hasError,retry}=useUserRole();
+ // Layout only. An unknown role never falls back to the worker home.
+ if(!navKnown)return hasError?<p role="alert" className="p-6">We can't reach the server right now. Trying again… <Button variant="link" className="h-auto p-0" onClick={retry}>Retry</Button></p>:<p className="p-6">Loading your day…</p>;
+ return navRole==='admin'||navRole==='manager'?<ManagerHome/>:<WorkerHome/>;
 }
 function ManagerHome(){return <PhoneToday/>;}
 function WorkerHome(){

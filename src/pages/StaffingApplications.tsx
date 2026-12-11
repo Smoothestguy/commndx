@@ -80,6 +80,7 @@ import {
 import { useToggleApplicationContacted } from "@/integrations/supabase/hooks/useApplicationNotes";
 import { useApplicationFormTemplates } from "@/integrations/supabase/hooks/useApplicationFormTemplates";
 import { toast } from "sonner";
+import { NeedsSiteList } from "@/components/staffing/NeedsSiteList";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
 import { TablePagination } from "@/components/shared/TablePagination";
 import { ApplicationDetailDialog } from "@/components/staffing/ApplicationDetailDialog";
@@ -409,6 +410,7 @@ export default function StaffingApplications() {
         </div>
       </div>
 
+      <NeedsSiteList />
       <CompanyRecruitingMetricsCard />
       <StaleApplicationsCard />
 
