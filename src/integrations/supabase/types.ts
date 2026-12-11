@@ -1613,6 +1613,126 @@ export type Database = {
           },
         ]
       }
+      assignment_arrivals: {
+        Row: {
+          arrived_accuracy_m: number | null
+          arrived_at: string | null
+          arrived_lat: number | null
+          arrived_lng: number | null
+          created_at: string
+          distance_m: number | null
+          eta_at: string | null
+          eta_computed_at: string | null
+          id: string
+          in_geofence: boolean | null
+          last_accuracy_m: number | null
+          last_lat: number | null
+          last_lng: number | null
+          last_position_at: string | null
+          location_assignment_id: string
+          location_id: string
+          needs_review: boolean
+          off_site_reason: string | null
+          personnel_id: string
+          report_at: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          share_consent_at: string | null
+          share_consent_version: string | null
+          share_declined_at: string | null
+          signature_path: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          arrived_accuracy_m?: number | null
+          arrived_at?: string | null
+          arrived_lat?: number | null
+          arrived_lng?: number | null
+          created_at?: string
+          distance_m?: number | null
+          eta_at?: string | null
+          eta_computed_at?: string | null
+          id?: string
+          in_geofence?: boolean | null
+          last_accuracy_m?: number | null
+          last_lat?: number | null
+          last_lng?: number | null
+          last_position_at?: string | null
+          location_assignment_id: string
+          location_id: string
+          needs_review?: boolean
+          off_site_reason?: string | null
+          personnel_id: string
+          report_at?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          share_consent_at?: string | null
+          share_consent_version?: string | null
+          share_declined_at?: string | null
+          signature_path?: string | null
+          updated_at?: string
+        }
+        Update: {
+          arrived_accuracy_m?: number | null
+          arrived_at?: string | null
+          arrived_lat?: number | null
+          arrived_lng?: number | null
+          created_at?: string
+          distance_m?: number | null
+          eta_at?: string | null
+          eta_computed_at?: string | null
+          id?: string
+          in_geofence?: boolean | null
+          last_accuracy_m?: number | null
+          last_lat?: number | null
+          last_lng?: number | null
+          last_position_at?: string | null
+          location_assignment_id?: string
+          location_id?: string
+          needs_review?: boolean
+          off_site_reason?: string | null
+          personnel_id?: string
+          report_at?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          share_consent_at?: string | null
+          share_consent_version?: string | null
+          share_declined_at?: string | null
+          signature_path?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assignment_arrivals_location_assignment_id_fkey"
+            columns: ["location_assignment_id"]
+            isOneToOne: true
+            referencedRelation: "location_assignments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_arrivals_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "project_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_arrivals_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assignment_arrivals_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assignment_checkins: {
         Row: {
           call_list_at: string | null

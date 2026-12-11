@@ -27,6 +27,7 @@ import { useNavigationValue } from '@/hooks/useNavigationValue';
 import { LocationTaskOrders } from '@/components/project-hub/LocationTaskOrders';
 import { LocationStaffing } from '@/components/project-hub/LocationStaffing';
 import { CheckinPanel } from '@/components/project-hub/CheckinPanel';
+import { ArrivalPanel } from '@/components/project-hub/ArrivalPanel';
 import { ProjectLocationsTab } from '@/components/project-hub/ProjectLocationsTab';
 import { LocationLodging } from '@/components/project-hub/LocationLodging';
 import { LocationAssets } from '@/components/project-hub/LocationAssets';
@@ -121,7 +122,7 @@ export default function LocationDetail() {
       <div className="overflow-x-auto -mx-1 px-1"><TabsList className="h-auto w-max justify-start gap-1">{tabs.map(t=><TabsTrigger value={t} key={t} className="min-h-10 whitespace-nowrap">{labels[t]}</TabsTrigger>)}</TabsList></div>
     </Tabs>
     <section className="py-4" aria-label={labels[tab]}>
-      {tab==='roster' && <><CheckinPanel locationId={location.id}/>{crew}</>}
+      {tab==='roster' && <><CheckinPanel locationId={location.id}/><ArrivalPanel locationId={location.id} timezone={location.timezone}/>{crew}</>}
       {tab==='positions' && <div className="space-y-6">
         <LocationTaskOrders inline projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>
         <section aria-label="Authorization and demobilization" className="space-y-2"><h2 className="font-semibold">Authorization &amp; demobe</h2><LocationAuthorizationPanel projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>{location.demobe_date&&<p className="text-sm">Demobe {formatLocalDate(location.demobe_date)}</p>}</section>

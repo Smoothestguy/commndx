@@ -8,6 +8,7 @@ import { sha256Hex } from '../_shared/applyShortcuts.ts';
 import { locationZone, localStamp } from '../_shared/locationTime.ts';
 import { cleanGear, confirmStatus, shiftOptions } from '../_shared/assignmentConfirm.ts';
 import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
+import { arrivalActions, handleArrival, isArrivalAction } from './arrival.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const schema = z.discriminatedUnion('action', [
@@ -25,6 +26,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('checkin'), token, devices: Devices, needs_ride: z.boolean().nullable().optional(), needs_lodging: z.boolean().nullable().optional() }),
   z.object({ action: z.literal('on_my_way'), token, devices: Devices, eta_minutes: z.number().int().min(0).max(600) }),
   z.object({ action: z.literal('request_back'), token, devices: Devices }),
+  ...arrivalActions,
 ]);
 
 Deno.serve(async (req) => {
@@ -43,7 +45,7 @@ Deno.serve(async (req) => {
 
     const [asg, loc, person] = await Promise.all([
       db.from('location_assignments').select('id,status,unassigned_at,role_label,shift_choice').eq('id', c.location_assignment_id).maybeSingle(),
-      db.from('project_locations').select('id,name,address,city,state,zip,timezone,status,project_id,day_shift_start,night_shift_start,day_shift_end,night_shift_end').eq('id', c.location_id).maybeSingle(),
+      db.from('project_locations').select('id,name,address,city,state,zip,timezone,status,project_id,day_shift_start,night_shift_start,day_shift_end,night_shift_end,lat,lng,geofence_radius_m,poc_name,poc_phone').eq('id', c.location_id).maybeSingle(),
       db.from('personnel').select('id,first_name,last_name,phone,email,shirt_size,pants_waist,pants_length,boot_size,own_ppe').eq('id', c.personnel_id).maybeSingle(),
     ]);
     if (asg.error) throw asg.error; if (loc.error) throw loc.error; if (person.error) throw person.error;
@@ -61,6 +63,8 @@ Deno.serve(async (req) => {
     // ...and for someone unassigned for not checking in, who can ask to be put back.
     if (ended && !c.declined_at && !missed) return json({ error: 'expired' }, 410);
     const zone = locationZone(loc.data, project.data ?? {});
+    // Day-one arrival link: same token, its own page and record (never a clock-in).
+    if (isArrivalAction(v.action)) return await handleArrival(db, v, { c, asg: asg.data, loc: loc.data, person: person.data, checkin, zone, ended });
 
     const report = c.report_at ? localStamp(c.report_at, zone) : null;
     const contacts = contactsOf(person.data.phone, person.data.email);
@@ -172,7 +176,7 @@ Deno.serve(async (req) => {
 
     // decline: tell staff, and free the slot only when the person never worked a day at this site
     // (worked days keep their assignment period; staff end it from the day list).
-    const reason = (v.reason ?? '').trim();
+    const reason = ((v as { reason?: string }).reason ?? '').trim();
     const worked = await db.from('personnel_location_trail').select('visit_personnel_id').eq('location_id', c.location_id).eq('personnel_id', c.personnel_id).limit(1);
     if (worked.error) throw worked.error;
     const freed = !worked.data?.length;

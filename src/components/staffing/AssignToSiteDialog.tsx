@@ -134,8 +134,9 @@ export function AssignToSiteDialog({ applicationId, name, others = [], open, onO
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">On now</h3>
                   {data.current!.map((c) => (
                     <div key={c.assignment_id} className="rounded-md border p-2">
-                      <div className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 break-words text-sm">{siteLabel(c.name, 60)}{c.status === "pending" && <Badge variant="outline" className="ml-2 text-[10px] font-normal">pending</Badge>}</span>
+                      <div className="flex flex-wrap items-center gap-x-2">
+                        <span className="min-w-0 flex-1 basis-40 break-words text-sm">{siteLabel(c.name, 60)}{c.status === "pending" && <Badge variant="outline" className="ml-2 text-[10px] font-normal">pending</Badge>}</span>
+                        {confirmRemove?.assignment_id !== c.assignment_id && data.personnel_id && <Button variant="ghost" className="h-11 shrink-0 sm:h-9" disabled={busy} onClick={() => setNextStep({ locationId: c.location_id, personnelIds: [data.personnel_id!] })}>Send next step</Button>}
                         {confirmRemove?.assignment_id !== c.assignment_id && <Button variant="ghost" className="h-11 shrink-0 text-destructive sm:h-9" disabled={busy} onClick={() => setConfirmRemove(c)}>Unassign…</Button>}
                       </div>
                       {confirmRemove?.assignment_id === c.assignment_id && (

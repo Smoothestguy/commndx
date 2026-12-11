@@ -564,10 +564,11 @@
 - [x] Assign to site from the card menu and Application Details (admin/manager): posting's site, same project, other projects (confirm); approved only; no texts or emails
 - [ ] Not exercised: a real assignment or unassignment pressed in the browser on a committed record (rule proven in a rolled-back run; buttons proven against a stand-in answer); a read-only staff account in the browser
 
-# Send next step after Assign to site (2026-12-11)
-- [x] After assigning: preview per message type and language, editable wording, Send or Skip; onboarding link / confirm link with report time and check-in deadline / punch link
-- [x] Channel line per person (text, email, not allowed); opt-outs, quiet hours, email-off and assignment-messages-off respected; several people at once from the desktop list
-- [x] Every send logged in message history and the audit trail with the staff member
-- [ ] Not exercised: a real text or email leaving (test runs contact no one); Spanish wording on a saved record; a manager (non-admin) account
-- [ ] Gaps: no email wording yet for "job already started" or for a booking on a site without first-day check-in (text only there); texts held by quiet hours are not queued; worker_messages is not yet shown on the worker profile (Phase 16 D)
-
+# Send next step + day-one arrival link (2026-12-11)
+- [x] After assigning: preview per message type and language, editable wording, Send or Skip; never automatic; several people at once from the desktop list; reopen from Assign to site → On now → Send next step
+- [x] Owner decision: the message is an arrival confirmation, not clock-in. No street address and no punch link; site, city, date, report time with zone and one personal link. Not onboarded: onboarding link first, arrival link after
+- [x] Arrival page (/arrive/…): code on this phone first; site, report time, POC, Start route (Apple/Google by device, address never printed), opt-in location with ETA (Mapbox, day one only, page open only, latest position only), "I've arrived" with GPS + signature, off-site reason flagged for review
+- [x] Arrival stored separately from clock in/out; counts as first-day check-in; roster shows Not started / On the way · ETA / Running late · ETA / Arrived ✓ (in geofence)
+- [ ] Not exercised: a real text or email leaving; Spanish page on a saved record; iPhone Safari (Apple Maps hand-off, location prompt); a manager (non-admin) account
+- [ ] Owner decision pending: ad-hoc rate limit for the arrival page (the platform has no standard one)
+- [ ] Gaps: email only goes out for onboarding and for sites with first-day check-in; texts held by quiet hours are not queued; Roster → Text site details still sends the address and punch link (unchanged); worker_messages not yet on the worker profile

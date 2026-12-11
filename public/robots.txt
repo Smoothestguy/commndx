@@ -3,11 +3,17 @@ Allow: /
 Disallow: /auth
 Disallow: /accept-invitation
 Disallow: /approve-estimate
+Disallow: /arrive
+Disallow: /confirm
 
 User-agent: Googlebot
 Allow: /
+Disallow: /arrive
+Disallow: /confirm
 
 User-agent: Bingbot
 Allow: /
+Disallow: /arrive
+Disallow: /confirm
 
 Sitemap: https://yourapp.lovable.app/sitemap.xml

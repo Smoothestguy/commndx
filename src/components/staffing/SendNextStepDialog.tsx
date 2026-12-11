@@ -68,14 +68,14 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
       <DialogContent className="max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6" data-testid="next-step-dialog">
         <DialogHeader className="text-left">
           <DialogTitle>Send next step</DialogTitle>
-          <DialogDescription>The assignment is saved. Nothing goes out unless you press Send. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
+          <DialogDescription>The assignment is saved. Nothing goes out unless you press Send. No street address or clock-in link is sent: people get one personal link. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
         </DialogHeader>
 
         {preview.isLoading ? <div className="space-y-2">{[0, 1].map((k) => <Skeleton key={k} className="h-24 w-full" />)}</div>
           : preview.error ? <p role="alert" className="text-sm text-destructive">The message could not be prepared. <Button variant="link" className="h-auto p-0" onClick={() => void preview.refetch()}>Retry</Button></p>
           : (
             <div className="space-y-4">
-              {preview.data?.quiet && <p className="flex items-start gap-2 rounded-md border p-2 text-xs text-muted-foreground"><Moon className="mt-0.5 h-3.5 w-3.5 shrink-0" />Quiet hours at the site (9 PM–7 AM): texts are held. Send the text later from Roster → Text site details.</p>}
+              {preview.data?.quiet && <p className="flex items-start gap-2 rounded-md border p-2 text-xs text-muted-foreground"><Moon className="mt-0.5 h-3.5 w-3.5 shrink-0" />Quiet hours at the site (9 PM–7 AM): texts are held. Open Assign to site again after 7 AM and use “Send next step” next to their site.</p>}
               {preview.data?.test_site && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Test site: nothing can be sent from it.</p>}
               {groups.map((g) => {
                 const value = texts[g.key] ?? g.text;
@@ -83,7 +83,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                 return (
                   <section key={g.key} aria-label={STAGE_LABEL[g.stage]} className="space-y-2 rounded-md border p-3" data-testid="next-step-group">
                     <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">{STAGE_LABEL[g.stage]}<Badge variant="outline" className="text-[10px] font-normal">{g.lang === "es" ? "Español" : "English"}</Badge></h3>
-                    <Textarea aria-label={`Text message (${g.lang === "es" ? "Spanish" : "English"})`} value={value} rows={g.stage === "onboarding" ? 4 : 6} maxLength={NEXT_STEP_MAX} onChange={(e) => setTexts((t) => ({ ...t, [g.key]: e.target.value }))} className="text-sm" />
+                    <Textarea aria-label={`Text message (${g.lang === "es" ? "Spanish" : "English"})`} value={value} rows={4} maxLength={NEXT_STEP_MAX} onChange={(e) => setTexts((t) => ({ ...t, [g.key]: e.target.value }))} className="text-sm" />
                     <p className="text-xs text-muted-foreground">{LINK} becomes each person's own private link. {value.length}/{NEXT_STEP_MAX}{value !== g.text && <Button variant="link" className="ml-2 h-auto p-0 text-xs" onClick={() => setTexts((t) => ({ ...t, [g.key]: g.text }))}>Reset wording</Button>}</p>
                     {problems[g.key] && <p role="alert" className="text-xs text-destructive">{problems[g.key]}</p>}
                     {anyEmail && <p className="text-xs text-muted-foreground">The email uses the wording saved in Settings → Emails ({g.stage === "onboarding" ? "Onboarding link" : "Booked on a site"}).</p>}

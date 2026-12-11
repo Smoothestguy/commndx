@@ -1,13 +1,16 @@
 // "Send next step" behind the existing Text site details endpoint (send-site-assignment-sms, action "next_step").
 // Preview shows staff the exact wording per message type and who can be reached how; Send goes out only when staff
-// press it. Links are minted here, per person, through the existing mechanisms: the onboarding link sender, the
-// assignment confirm link and the personal punch link. Nothing is sent automatically, and a site named "ZZ TEST…"
-// can only be used with an admin "sink" run, which contacts no one.
+// press it. Links are minted here, per person, through the existing mechanisms: the onboarding link sender, or the
+// assignment's personal token opened as the day-one arrival page (/arrive/…). No street address and no punch link
+// are ever sent. Nothing is sent automatically, and a site named "ZZ TEST…" can only be used with an admin "sink"
+// run, which contacts no one.
 import { z } from 'npm:zod@3';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { shiftAt, workerShift } from './rosterRules.ts';
 import { locationZone } from './locationTime.ts';
-import { checkinTimeline, inQuietHours, mayGetSignInTexts } from './checkin.ts';
+import { checkinTimeline, inQuietHours } from './checkin.ts';
+import { nextReportAt } from './arrival.ts';
+import { dayAt, addDay } from './reconciliation.ts';
 import { sendText, toE164, siteUrl } from './twilioSend.ts';
 import { sendTemplateEmail, personLanguage, publicSiteUrl } from './emailSend.ts';
 import { confirmToken, TEST_SITE_PREFIX } from './checkinRun.ts';
@@ -31,7 +34,7 @@ const Body = z.discriminatedUnion('mode', [
 
 type Plan = {
   person: Row; assignment: Row; stage: Stage; lang: StepLang; text: string; key: string; channels: ReturnType<typeof stepChannels>;
-  startAt: number | null; deadlineAt: number | null; checkin: Row | null; timeline: ReturnType<typeof checkinTimeline> | null; startDate: string | null;
+  startAt: number | null; reportAt: number | null; deadlineAt: number | null; checkin: Row | null; timeline: ReturnType<typeof checkinTimeline> | null; startDate: string | null;
 };
 
 async function plan(db: Db, locationId: string, ids: string[], now: number) {
@@ -66,36 +69,33 @@ async function plan(db: Db, locationId: string, ids: string[], now: number) {
     const startDate: string | null = a.report_date ?? loc.mobe_date ?? null;
     const myStart = String(workerShift(a.shift_choice) === 'night' ? nightStart : dayStart).slice(0, 5);
     const startAt = startDate ? shiftAt(startDate, myStart, zone) : null;
-    const stage = nextStage({ onboarded, startAt, now });
+    const stage = nextStage({ onboarded });
+    // Day one for someone joining a job already running is their next shift start.
+    const today = dayAt(nowIso, zone);
+    const reportAt = stage === 'arrival' ? nextReportAt(startAt, shiftAt(today, myStart, zone), shiftAt(addDay(today), myStart, zone), now) : startAt != null && now < startAt ? startAt : null;
     const lang = await personLanguage(db, { personnelId: id });
     const rows = checkins.filter((c) => c.location_assignment_id === a.id);
     const checkin = rows.find((c) => c.start_date === startDate) ?? null;
     let deadlineAt: number | null = null, timeline: Plan['timeline'] = null;
-    if (stage === 'before_start' && loc.checkin_enabled && startAt != null) {
+    if (stage === 'arrival' && loc.checkin_enabled && startAt != null && now < startAt) {
       if (checkin) deadlineAt = checkin.status === 'booked' ? Date.parse(checkin.deadline_at) : null;
       else {
         timeline = checkinTimeline(startAt, now, { open: loc.checkin_open_hours, remind: loc.checkin_remind_hours, final: loc.checkin_final_hours, deadline: loc.checkin_deadline_hours });
         deadlineAt = timeline.required ? timeline.deadlineAt : null;
       }
     }
-    const text = defaultStepText(stage, lang, {
-      site: loc.name, city: stage === 'onboarding' ? city : null, address: stage === 'onboarding' ? null : address,
-      start: startAt != null && now < startAt ? whenLabel(startAt, zone, lang) : null,
-      deadline: deadlineAt != null ? whenLabel(deadlineAt, zone, lang) : null, poc: stage === 'onboarding' ? null : poc,
-    });
+    const text = defaultStepText(stage, lang, { site: loc.name, city, start: reportAt != null ? whenLabel(reportAt, zone, lang) : null });
     const phone = toE164(p.phone);
     const blocked = phone ? must(await db.rpc('sms_blocked_for', { p_type: 'personnel', p_id: id, p_phone: p.phone })) === true : true;
     const pref = prefs.find((x) => x.personnel_id === id);
     const channels = stepChannels({
       hasPhone: !!phone, textBlocked: blocked, textExempt: !!p.worker_text_exempt, quiet,
-      // A punch link is a sign-in text: it waits for the first-day check-in, like the automatic ones.
-      signInHeld: stage === 'started' && !!rows[0] && !mayGetSignInTexts(rows[0].status),
       hasEmail: !isNoEmail(p.email), emailBounced: !!p.email_bounced_at, emailOff: pref?.email_notifications === false,
       // Email wording exists for the onboarding link and for a booking on a site that uses first-day check-in.
-      emailWording: stage === 'onboarding' || (stage === 'before_start' && deadlineAt != null),
+      emailWording: stage === 'onboarding' || (stage === 'arrival' && deadlineAt != null),
       allOff: pref?.assignment_notifications === false,
     });
-    plans.push({ person: p, assignment: a, stage, lang, text, key: groupKey(stage, lang, text), channels, startAt, deadlineAt, checkin, timeline, startDate });
+    plans.push({ person: p, assignment: a, stage, lang, text, key: groupKey(stage, lang, text), channels, startAt, reportAt, deadlineAt, checkin, timeline, startDate });
   }
   return { loc, zone, address, city, quiet, plans, missing, test: String(loc.name).startsWith(TEST_SITE_PREFIX) } as const;
 }
@@ -175,22 +175,23 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
               if (r.ok && typeof d?.token === 'string') link = `${publicSiteUrl()}/onboard/${d.token}`;
             }
           }
-        } else if (x.stage === 'before_start') {
+        } else {
+          // The day-one arrival page opens with the assignment's own personal token (the same one /confirm uses).
           const token = (await confirmToken(a.id)) ?? randomToken(24);
           confirmHash = await sha256Hex(token);
-          link = `${siteUrl()}/confirm/${token}`;
-          // The link opens once its hash is on the assignment's confirmation record.
-          const reportAt = x.startAt != null ? new Date(x.startAt).toISOString() : null;
+          link = `${siteUrl()}/arrive/${token}`;
+          const reportAt = x.reportAt != null ? new Date(x.reportAt).toISOString() : null;
           const row = { location_assignment_id: a.id, location_id: pl.loc.id, personnel_id: pid, token_hash: confirmHash, report_at: reportAt,
             expires_at: confirmationExpiry(now, { demobeDate: pl.loc.demobe_date, reportAt }), sent_at: nowIso, sent_by: staff.id, updated_at: nowIso };
           const prior = await db.from('assignment_confirmations').select('id, send_count, declined_at').eq('location_assignment_id', a.id).maybeSingle();
           const saved = prior.data
             ? await db.from('assignment_confirmations').update({ ...row, send_count: (prior.data.send_count ?? 1) + 1, ...(prior.data.declined_at ? { declined_at: null, decline_reason: null, received_at: null, opened_at: null, shift_choice: null } : {}) }).eq('id', prior.data.id)
             : await db.from('assignment_confirmations').insert(row);
-          if (prior.error || saved.error) { link = null; console.error('[next-step] confirm link save failed', (prior.error ?? saved.error)?.code); }
-        } else {
-          const tok = await db.from('site_checkin_tokens').insert({ personnel_id: pid, location_id: pl.loc.id, report_at: null, created_by: staff.id }).select('id').single();
-          if (tok.data?.id) link = `${siteUrl()}/punch/${tok.data.id}`; else console.error('[next-step] punch link failed', tok.error?.code);
+          // The arrival record (report time for the day-one window). An arrival already recorded is left alone.
+          const arr = await db.from('assignment_arrivals').select('id, arrived_at').eq('location_assignment_id', a.id).maybeSingle();
+          const kept = arr.data ? (arr.data.arrived_at ? { error: null } : await db.from('assignment_arrivals').update({ report_at: reportAt, updated_at: nowIso }).eq('id', arr.data.id))
+            : await db.from('assignment_arrivals').insert({ location_assignment_id: a.id, location_id: pl.loc.id, personnel_id: pid, report_at: reportAt });
+          if (prior.error || saved.error || arr.error || kept.error) { link = null; console.error('[next-step] arrival link save failed', (prior.error ?? saved.error ?? arr.error ?? kept.error)?.code); }
         }
         if (!link) { results.push({ ...out, status: out.email === 'sent' ? 'sent' : 'failed', reason: out.email === 'sent' ? 'Email sent; the text link could not be made' : 'Their link could not be made. Nothing was sent.' }); if (out.email !== 'sent') continue; }
 
@@ -205,14 +206,14 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
           }
         }
         // 3) The email for a booking (the onboarding email went out above).
-        if (link && x.channels.email && email && !emailDone && x.stage === 'before_start' && x.startAt != null && x.deadlineAt != null) {
-          const s = await sendTemplateEmail(db, 'booked', x.lang, email, { first_name: p.first_name, site: pl.loc.name, city_state: pl.city, address: pl.address, position: a.role_label ?? '',
-            report_time: whenLabel(x.startAt, pl.zone, x.lang), deadline: whenLabel(x.deadlineAt, pl.zone, x.lang), link });
+        if (link && x.channels.email && email && !emailDone && x.stage === 'arrival' && x.reportAt != null && x.deadlineAt != null) {
+          const s = await sendTemplateEmail(db, 'booked', x.lang, email, { first_name: p.first_name, site: pl.loc.name, city_state: pl.city, address: '', position: a.role_label ?? '', // no street address in any message
+            report_time: whenLabel(x.reportAt, pl.zone, x.lang), deadline: whenLabel(x.deadlineAt, pl.zone, x.lang), link });
           out.email = s.ok ? 'sent' : 'failed';
           await record({ channel: 'email', to_hint: mailHint(email), subject: s.subject, body: s.text.replace(link, '(private link omitted)'), status: out.email, provider_id: s.id, error: s.error });
         }
         // A booking on a check-in site: open the check-in now so the automatic "booked" message is not sent on top of this one.
-        if (x.stage === 'before_start' && x.timeline && x.startAt != null && x.startDate && (out.text === 'sent' || out.email === 'sent')) {
+        if (x.stage === 'arrival' && x.timeline && x.startAt != null && x.startDate && (out.text === 'sent' || out.email === 'sent')) {
           const t = x.timeline;
           const c = await db.from('assignment_checkins').insert({ location_assignment_id: a.id, location_id: pl.loc.id, personnel_id: pid, start_date: x.startDate, start_at: new Date(x.startAt).toISOString(),
             status: t.required ? 'booked' : 'not_required', opens_at: new Date(t.opensAt).toISOString(), remind_at: t.remindAt ? new Date(t.remindAt).toISOString() : null,

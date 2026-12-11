@@ -7,7 +7,7 @@ import { useUserRole } from "@/hooks/useUserRole";
 import { connectionNotice, dataRetryDelayMs } from "@/lib/connectionState";
 
 // Worker and customer link pages have their own offline handling and languages.
-const PUBLIC_PREFIXES = ["/auth", "/apply", "/punch", "/kiosk", "/i/", "/confirm", "/join", "/customer/", "/agency/", "/sign/", "/timesheet-sign", "/catchup", "/quick-apply", "/onboard", "/work"];
+const PUBLIC_PREFIXES = ["/auth", "/apply", "/punch", "/kiosk", "/i/", "/confirm", "/arrive", "/join", "/customer/", "/agency/", "/sign/", "/timesheet-sign", "/catchup", "/quick-apply", "/onboard", "/work"];
 
 /** Slim bar shown to signed-in staff while the role lookup or on-screen data is failing. Retries on its own with backoff. */
 export function ConnectionBar() {
