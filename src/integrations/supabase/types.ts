@@ -263,9 +263,11 @@ export type Database = {
       agency_invoices: {
         Row: {
           agency_number: string | null
+          approval_email_at: string | null
           decided_at: string | null
           decided_by: string | null
           id: string
+          number: string | null
           shared_note: string | null
           statement: NonNullable<Json>
           status: string
@@ -280,9 +282,11 @@ export type Database = {
         ComputedFields: never
         Insert: {
           agency_number?: string | null
+          approval_email_at?: string | null
           decided_at?: string | null
           decided_by?: string | null
           id?: string
+          number?: string | null
           shared_note?: string | null
           statement: NonNullable<Json>
           status?: string
@@ -296,9 +300,11 @@ export type Database = {
         }
         Update: {
           agency_number?: string | null
+          approval_email_at?: string | null
           decided_at?: string | null
           decided_by?: string | null
           id?: string
+          number?: string | null
           shared_note?: string | null
           statement?: NonNullable<Json>
           status?: string
@@ -889,6 +895,127 @@ export type Database = {
             columns: ["version_id"]
             isOneToOne: true
             referencedRelation: "agency_task_order_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_week_publications: {
+        Row: {
+          id: string
+          published_at: string
+          published_by: string | null
+          task_order_id: string
+          vendor_id: string
+          week_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          published_at?: string
+          published_by?: string | null
+          task_order_id: string
+          vendor_id: string
+          week_start: string
+        }
+        Update: {
+          id?: string
+          published_at?: string
+          published_by?: string | null
+          task_order_id?: string
+          vendor_id?: string
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_week_publications_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_week_publications_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_week_reviews: {
+        Row: {
+          decided_at: string
+          decided_by: string | null
+          hours: number
+          id: string
+          note: string | null
+          personnel_id: string
+          resolution_note: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          task_order_id: string
+          vendor_id: string
+          week_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          decided_at?: string
+          decided_by?: string | null
+          hours?: number
+          id?: string
+          note?: string | null
+          personnel_id: string
+          resolution_note?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status: string
+          task_order_id: string
+          vendor_id: string
+          week_start: string
+        }
+        Update: {
+          decided_at?: string
+          decided_by?: string | null
+          hours?: number
+          id?: string
+          note?: string | null
+          personnel_id?: string
+          resolution_note?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          task_order_id?: string
+          vendor_id?: string
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_week_reviews_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_week_reviews_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_week_reviews_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_week_reviews_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
             referencedColumns: ["id"]
           },
         ]
@@ -16984,6 +17111,10 @@ export type Database = {
         Returns: undefined
       }
       _agency_company_docs: { Args: { p_task_order: string }; Returns: Json }
+      _agency_invoice_rows: {
+        Args: { p_staff: boolean; p_vendor: string }
+        Returns: Json
+      }
       _agency_place: {
         Args: {
           p_active: boolean
@@ -17012,6 +17143,15 @@ export type Database = {
       }
       _agency_to_snapshot: { Args: { p_id: string }; Returns: Json }
       _agency_week: {
+        Args: { p_task_order: string; p_week_start: string }
+        Returns: Json
+      }
+      _agency_week_audit: {
+        Args: { p_action: string; p_meta: Json; p_task_order: string }
+        Returns: undefined
+      }
+      _agency_week_rows: { Args: { p_vendor: string }; Returns: Json }
+      _agency_week_state: {
         Args: { p_task_order: string; p_week_start: string }
         Returns: Json
       }
@@ -17326,6 +17466,16 @@ export type Database = {
         Args: { p_approve: boolean; p_id: string; p_note: string }
         Returns: Json
       }
+      agency_invoice_payment: {
+        Args: {
+          p_amount: number
+          p_date: string
+          p_invoice: string
+          p_method: string
+          p_reference: string
+        }
+        Returns: Json
+      }
       agency_invoice_submit: {
         Args: {
           p_number: string
@@ -17333,6 +17483,14 @@ export type Database = {
           p_total: number
           p_week_start: string
         }
+        Returns: Json
+      }
+      agency_invoice_tracker_portal: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      agency_invoice_tracker_staff: {
+        Args: { p_vendor: string }
         Returns: Json
       }
       agency_invoices_portal: { Args: { p_task_order: string }; Returns: Json }
@@ -17464,6 +17622,29 @@ export type Database = {
         Returns: Json
       }
       agency_vendor_for: { Args: { _user: string }; Returns: string }
+      agency_week_publish: {
+        Args: { p_publish: boolean; p_task_order: string; p_week_start: string }
+        Returns: Json
+      }
+      agency_week_resolve: {
+        Args: {
+          p_note: string
+          p_personnel: string
+          p_task_order: string
+          p_week_start: string
+        }
+        Returns: Json
+      }
+      agency_week_review: {
+        Args: {
+          p_action: string
+          p_note: string
+          p_personnel: string
+          p_task_order: string
+          p_week_start: string
+        }
+        Returns: Json
+      }
       agency_week_staff: {
         Args: { p_task_order: string; p_week_start: string }
         Returns: Json

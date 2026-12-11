@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { addDays, money, otLine, weekDays, type WeekStatement } from '@/lib/agencyTaskOrder';
+import type { ReactNode } from 'react';
+import { addDays, money, otLine, weekDays, type WeekLine, type WeekStatement } from '@/lib/agencyTaskOrder';
 import { formatLocalDate } from '@/lib/dateUtils';
 
 export function WeekPicker({ weekStart, onChange, max }: { weekStart: string; onChange: (w: string) => void; max: string }) {
@@ -15,7 +16,7 @@ export function WeekPicker({ weekStart, onChange, max }: { weekStart: string; on
 }
 
 /** One week of an agency task order at the agency rate: hours per day and what they add up to. Hours only, never punch times. */
-export function WeekStatementView({ week: w }: { week: WeekStatement }) {
+export function WeekStatementView({ week: w, lineExtra }: { week: Omit<WeekStatement, 'lines'> & { lines: WeekLine[] }; lineExtra?: (line: WeekLine) => ReactNode }) {
   const days = weekDays(w.week_start);
   const worked = w.lines.filter((l) => l.hours > 0 || l.pending_hours > 0);
   if (!worked.length) return <p className="text-sm text-muted-foreground" data-testid="week-empty">No hours recorded for this week.</p>;
@@ -35,6 +36,7 @@ export function WeekStatementView({ week: w }: { week: WeekStatement }) {
             {l.per_diem > 0 ? ` · per diem ${l.days_worked} ${l.days_worked === 1 ? 'day' : 'days'} ${money(l.per_diem)}` : ''}{l.lodging > 0 ? ` · lodging ${money(l.lodging)}` : ''}
             {l.pending_hours > 0 ? ` · ${l.pending_hours} hours not approved yet (not counted)` : ''}
           </p>
+          {lineExtra?.(l)}
         </li>
       ))}</ul>
       <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border bg-muted/40 p-3 text-sm">

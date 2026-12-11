@@ -1,84 +1,137 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { InvoiceTracker, TrackerWeeks } from '@/components/agency-portal/InvoiceTracker';
+import { LineReviewStatus, NoteAction } from '@/components/agency-portal/LineReview';
 import { WeekPicker, WeekStatementView } from '@/components/agency-portal/WeekStatementView';
-import { useAgencyInvoicesStaff, useAgencyWeekStaff, useDecideAgencyInvoice, type StaffInvoice, type StaffTaskOrder } from '@/hooks/useAgencyPortal';
-import { INVOICE_LABEL, mondayOf, money } from '@/lib/agencyTaskOrder';
-import { formatLocalDate } from '@/lib/dateUtils';
+import { sendAgencyApprovalEmail, useAgencyTrackerStaff, useAgencyWeekStaff, useDecideAgencyInvoice, usePublishAgencyWeek, useRecordAgencyPayment, useResolveAgencyDispute, type StaffTaskOrder } from '@/hooks/useAgencyPortal';
+import type { ReviewedLine, TrackerInvoice } from '@/lib/agencyInvoices';
+import { addDays, mondayOf, money } from '@/lib/agencyTaskOrder';
+import { weekRangeUS } from '@/lib/emailTemplates';
+import { useQueryClient } from '@tanstack/react-query';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const fail = (e: unknown) => toast.error((e as Error).message);
 
-function InvoiceRow({ inv, vendorId, canApprove }: { inv: StaffInvoice; vendorId: string; canApprove: boolean }) {
-  const decide = useDecideAgencyInvoice(vendorId);
-  const [open, setOpen] = useState(inv.status === 'submitted');
-  const [declining, setDeclining] = useState(false), [note, setNote] = useState('');
-  const changed = inv.status === 'submitted' && inv.current_total !== null && Number(inv.current_total) !== Number(inv.total);
-  const fail = (e: unknown) => toast.error((e as Error).message);
+function PaymentForm({ inv, vendorId, onDone }: { inv: TrackerInvoice; vendorId: string; onDone: () => void }) {
+  const pay = useRecordAgencyPayment(vendorId);
+  const [date, setDate] = useState(today()), [amount, setAmount] = useState(String(inv.balance)), [reference, setReference] = useState(''), [method, setMethod] = useState('Check');
+  const n = Number(amount), ok = Number.isFinite(n) && n > 0 && n <= Number(inv.balance) && !!date;
   return (
-    <li className="space-y-2 p-3 text-sm" data-testid="agency-invoice-row">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0"><p className="break-words font-medium">{inv.task_order_number} · week of {formatLocalDate(inv.week_start, 'MMM d, yyyy')} · {money(inv.total)}</p>
-          <p className="break-words text-muted-foreground">{[inv.location_name, inv.agency_number ? `agency invoice ${inv.agency_number}` : null, `submitted ${new Date(inv.submitted_at).toLocaleDateString()}`].filter(Boolean).join(' · ')}</p></div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={inv.status === 'submitted' ? 'default' : 'secondary'}>{INVOICE_LABEL[inv.status]}</Badge>
-          <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setOpen(!open)}>{open ? 'Hide statement' : 'Show statement'}</Button>
-        </div>
-      </div>
-      {inv.vendor_bill_id && <p>Vendor bill <Link className="text-primary underline underline-offset-4" to={`/vendor-bills/${inv.vendor_bill_id}`}>{inv.vendor_bill_number}</Link> was created (open, not paid). Map and sync it from Vendor Bills as usual.</p>}
-      {inv.status === 'declined' && inv.shared_note && <p className="break-words text-muted-foreground">Note sent to the agency: {inv.shared_note}</p>}
-      {open && <WeekStatementView week={inv.statement} />}
-      {changed && <p role="alert" className="rounded-md border border-destructive/50 p-2 text-destructive">The approved hours changed after this was submitted: the statement is now {money(inv.current_total)}. Decline it so the agency can submit again.</p>}
-      {inv.status === 'submitted' && (canApprove ? (declining ? (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); decide.mutate({ id: inv.id, approve: false, note }, { onSuccess: () => toast.success('Invoice declined'), onError: fail }); }}>
-          <div className="min-w-0 flex-1 basis-56 space-y-1"><Label htmlFor={`inv-note-${inv.id}`}>Note for the agency (they will see this)</Label><Input id={`inv-note-${inv.id}`} value={note} required minLength={2} maxLength={500} onChange={(e) => setNote(e.target.value)} /></div>
-          <Button type="submit" className="min-h-10" disabled={decide.isPending}>Decline invoice</Button><Button type="button" variant="ghost" className="min-h-10" onClick={() => setDeclining(false)}>Cancel</Button>
-        </form>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="min-h-10" disabled={decide.isPending || changed} onClick={() => decide.mutate({ id: inv.id, approve: true, note: '' },
-            { onSuccess: (r) => toast.success(`Approved. Vendor bill ${r.vendor_bill_number ?? ''} created. Nothing was paid.`), onError: fail })}>Approve and create vendor bill</Button>
-          <Button size="sm" variant="outline" className="min-h-10" disabled={decide.isPending} onClick={() => setDeclining(true)}>Decline</Button>
-        </div>
-      )) : <p className="text-muted-foreground">Only an admin can approve agency invoices.</p>)}
-    </li>
+    <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end" data-testid="agency-payment-form" onSubmit={(e) => { e.preventDefault();
+      pay.mutate({ invoiceId: inv.id, date, amount: n, reference, method }, { onSuccess: () => { toast.success('Payment recorded'); onDone(); }, onError: fail }); }}>
+      <div className="space-y-1"><Label htmlFor={`pay-date-${inv.id}`}>Payment date</Label><Input id={`pay-date-${inv.id}`} type="date" value={date} max={today()} required onChange={(e) => setDate(e.target.value)} /></div>
+      <div className="space-y-1"><Label htmlFor={`pay-amount-${inv.id}`}>Amount (balance {money(Number(inv.balance))})</Label><Input id={`pay-amount-${inv.id}`} type="number" inputMode="decimal" step="0.01" min="0.01" max={inv.balance} value={amount} required onChange={(e) => setAmount(e.target.value)} /></div>
+      <div className="space-y-1"><Label htmlFor={`pay-method-${inv.id}`}>Method</Label>
+        <Select value={method} onValueChange={setMethod}><SelectTrigger id={`pay-method-${inv.id}`}><SelectValue /></SelectTrigger>
+          <SelectContent>{['Check', 'ACH', 'Wire', 'Other'].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div>
+      <div className="space-y-1"><Label htmlFor={`pay-ref-${inv.id}`}>Reference</Label><Input id={`pay-ref-${inv.id}`} value={reference} maxLength={80} placeholder="Check or transfer number" onChange={(e) => setReference(e.target.value)} /></div>
+      <div className="flex gap-2"><Button type="submit" className="min-h-10" disabled={!ok || pay.isPending}>Record payment</Button><Button type="button" variant="ghost" className="min-h-10" onClick={onDone}>Cancel</Button></div>
+      <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-5">This only records a payment you already made. It is saved on the vendor bill and the agency sees the date, amount and reference.</p>
+    </form>
   );
 }
 
-/** FF side: an agency's weekly statements at the agency rate, and the invoices it submitted. */
+function InvoiceActions({ inv, vendorId, canApprove }: { inv: TrackerInvoice; vendorId: string; canApprove: boolean }) {
+  const decide = useDecideAgencyInvoice(vendorId);
+  const qc = useQueryClient();
+  const [paying, setPaying] = useState(false), [mailing, setMailing] = useState(false);
+  const changed = inv.status === 'submitted' && inv.current_total != null && Number(inv.current_total) !== Number(inv.total);
+  const email = async () => {
+    setMailing(true);
+    try {
+      const r = await sendAgencyApprovalEmail(inv.id);
+      toast.success(r.test ? 'Made-up agency: no email was sent.' : r.already ? 'The approval email was already sent.' : `Approval email sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}.`);
+    } catch (e) { toast.error(`${(e as Error).message}. Use "Send approval email" to try again.`); }
+    finally { setMailing(false); qc.invalidateQueries({ queryKey: ['agency-tracker-staff', vendorId] }); }
+  };
+  return (
+    <div className="space-y-2">
+      {inv.vendor_bill_id && <p>Vendor bill <Link className="text-primary underline underline-offset-4" to={`/vendor-bills/${inv.vendor_bill_id}`}>{inv.vendor_bill_number}</Link>. Map and sync it from Vendor Bills as usual; nothing is paid automatically.</p>}
+      {changed && <p role="alert" className="rounded-md border border-destructive/50 p-2 text-destructive">The approved hours changed after this was submitted: the week is now {money(Number(inv.current_total))}. Decline it so the agency can submit again.</p>}
+      {inv.status === 'submitted' && (canApprove ? (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" className="min-h-10" disabled={decide.isPending || changed} onClick={() => decide.mutate({ id: inv.id, approve: true, note: '' },
+            { onSuccess: (r) => { toast.success(`Approved. Vendor bill ${r.vendor_bill_number ?? ''} created. Nothing was paid.`); void email(); }, onError: fail })}>Approve and create vendor bill</Button>
+          <NoteAction id={`decline-${inv.id}`} label="Decline" submit="Decline invoice" placeholder="Note for the agency (they will see this)" busy={decide.isPending}
+            onSubmit={(note) => decide.mutate({ id: inv.id, approve: false, note }, { onSuccess: () => toast.success('Invoice declined'), onError: fail })} />
+        </div>
+      ) : <p className="text-muted-foreground">Only an admin can approve agency invoices.</p>)}
+      {inv.status === 'approved' && (
+        <div className="flex flex-wrap items-center gap-2">
+          {Number(inv.balance) > 0 && !paying && <Button size="sm" variant="outline" className="min-h-10" onClick={() => setPaying(true)}>Record payment</Button>}
+          {inv.approval_email_at ? <span className="text-muted-foreground">Approval email sent {new Date(inv.approval_email_at).toLocaleString()}</span>
+            : canApprove ? <Button size="sm" variant="outline" className="min-h-10" disabled={mailing} onClick={() => void email()}>{mailing ? 'Sending…' : 'Send approval email'}</Button>
+            : <span className="text-muted-foreground">Approval email not sent yet</span>}
+        </div>
+      )}
+      {paying && <PaymentForm inv={inv} vendorId={vendorId} onDone={() => setPaying(false)} />}
+    </div>
+  );
+}
+
+/** FF side: publish an agency's week, answer its disputes, approve its invoices and track payments. */
 export function AgencyInvoicesCard({ vendorId, orders, canApprove }: { vendorId: string; orders: StaffTaskOrder[]; canApprove: boolean }) {
-  const invoices = useAgencyInvoicesStaff(vendorId);
+  const tracker = useAgencyTrackerStaff(vendorId);
   const issued = orders.filter((o) => o.current_version > 0);
   const thisWeek = mondayOf(today());
   const [orderId, setOrderId] = useState<string | undefined>(issued[0]?.id);
-  const [week, setWeek] = useState(thisWeek);
+  const [week, setWeek] = useState(addDays(thisWeek, -7));
   const statement = useAgencyWeekStaff(orderId, week);
-  const waiting = (invoices.data ?? []).filter((i) => i.status === 'submitted').length;
+  const publish = usePublishAgencyWeek(vendorId), resolve = useResolveAgencyDispute(vendorId);
+  const w = statement.data;
+  const over = week < thisWeek;
   return (
-    <Card data-testid="agency-invoices-card">
-      <CardHeader><CardTitle className="text-lg">Statements and invoices{waiting ? ` · ${waiting} to approve` : ''}</CardTitle>
-        <CardDescription>Approved hours priced at the agency rate, per week. An approved invoice becomes a vendor bill; nothing is paid automatically.</CardDescription></CardHeader>
-      <CardContent className="space-y-4">
-        {invoices.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : invoices.isError ? <p role="alert" className="text-sm text-destructive">Could not load invoices.</p>
-          : !invoices.data?.length ? <p className="text-sm text-muted-foreground">No invoices submitted yet.</p>
-          : <ul className="divide-y rounded-md border">{invoices.data.map((i) => <InvoiceRow key={i.id} inv={i} vendorId={vendorId} canApprove={canApprove} />)}</ul>}
-        {issued.length > 0 && (
-          <div className="space-y-3 rounded-md border p-3" data-testid="agency-statement-viewer">
-            <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
-              <div className="space-y-1"><Label htmlFor="stmt-order">Weekly statement for</Label>
-                <Select value={orderId} onValueChange={setOrderId}><SelectTrigger id="stmt-order"><SelectValue placeholder="Choose a task order" /></SelectTrigger>
-                  <SelectContent>{issued.map((o) => <SelectItem key={o.id} value={o.id}>{o.number} · {o.title}</SelectItem>)}</SelectContent></Select></div>
-              <WeekPicker weekStart={week} onChange={setWeek} max={thisWeek} />
+    <>
+      <Card data-testid="agency-weekly-time">
+        <CardHeader><CardTitle className="text-lg">Weekly time</CardTitle>
+          <CardDescription>Publish a finished week so the agency can approve or dispute each person's time. Correct disputed time on the site's timesheet, then answer the dispute here.</CardDescription></CardHeader>
+        <CardContent className="space-y-4">
+          {tracker.data && <TrackerWeeks weeks={tracker.data.weeks} openLabel="Open" onOpen={(x) => { setOrderId(x.task_order_id); setWeek(x.week_start); }} />}
+          {issued.length === 0 ? <p className="text-sm text-muted-foreground">Issue a task order to publish its weeks.</p> : (
+            <div className="space-y-3 rounded-md border p-3" data-testid="agency-statement-viewer">
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+                <div className="space-y-1"><Label htmlFor="stmt-order">Task order</Label>
+                  <Select value={orderId} onValueChange={setOrderId}><SelectTrigger id="stmt-order"><SelectValue placeholder="Choose a task order" /></SelectTrigger>
+                    <SelectContent>{issued.map((o) => <SelectItem key={o.id} value={o.id}>{o.number} · {o.title}</SelectItem>)}</SelectContent></Select></div>
+                <WeekPicker weekStart={week} onChange={setWeek} max={thisWeek} />
+              </div>
+              {statement.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : statement.isError || !w ? <p role="alert" className="text-sm text-destructive">Could not load the week.</p> : <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span data-testid="agency-week-published">{w.published ? `Published ${w.published_at ? new Date(w.published_at).toLocaleDateString() : ''} · ${w.review.approved} approved · ${w.review.to_review} to review · ${w.review.disputed} disputed · ${w.review.resolved} answered`
+                    : over ? 'Not published. The agency cannot see or invoice this week yet.' : 'The week is not over yet.'}</span>
+                  {w.published ? (!w.invoice && <Button size="sm" variant="outline" className="min-h-10" disabled={publish.isPending} onClick={() => publish.mutate({ taskOrderId: orderId!, weekStart: week, publish: false }, { onSuccess: () => toast.success('Week taken back'), onError: fail })}>Take back</Button>)
+                    : over && <Button size="sm" className="min-h-10" disabled={publish.isPending || w.hours <= 0} onClick={() => publish.mutate({ taskOrderId: orderId!, weekStart: week, publish: true },
+                      { onSuccess: (r) => toast.success(Number(r.pending_hours) > 0 ? `Published. ${r.pending_hours} hours are still waiting for your approval and are not included.` : `Published ${weekRangeUS(week)} to the agency.`), onError: fail })}>Publish week to the agency</Button>}
+                </div>
+                <WeekStatementView week={w} lineExtra={(l) => {
+                  const line = l as ReviewedLine;
+                  if (!w.published) return null;
+                  return (
+                    <LineReviewStatus line={line}>
+                      {line.review.state === 'disputed' && !w.invoice && <NoteAction id={`resolve-${line.personnel_id}`} label="Answer dispute" submit="Mark answered" variant="default" placeholder="What was corrected, or why the time stands (the agency sees this)" busy={resolve.isPending}
+                        onSubmit={(note) => resolve.mutate({ taskOrderId: orderId!, weekStart: week, personnel: line.personnel_id, note }, { onSuccess: () => toast.success('Dispute answered. The agency can now invoice.'), onError: fail })} />}
+                    </LineReviewStatus>
+                  );
+                }} />
+              </>}
             </div>
-            {statement.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : statement.isError || !statement.data ? <p role="alert" className="text-sm text-destructive">Could not load the statement.</p> : <WeekStatementView week={statement.data} />}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          )}
+        </CardContent>
+      </Card>
+      <Card data-testid="agency-invoices-card">
+        <CardHeader><CardTitle className="text-lg">Invoice tracker</CardTitle>
+          <CardDescription>Approving an invoice emails the agency's admins and accounting, and creates an open vendor bill. Record payments here or on the vendor bill; nothing is paid automatically.</CardDescription></CardHeader>
+        <CardContent>
+          {tracker.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : tracker.isError || !tracker.data ? <p role="alert" className="text-sm text-destructive">Could not load invoices.</p>
+            : <InvoiceTracker invoices={tracker.data.invoices} weeks={tracker.data.weeks} side="staff" actions={(i) => <InvoiceActions inv={i} vendorId={vendorId} canApprove={canApprove} />} />}
+        </CardContent>
+      </Card>
+    </>
   );
 }

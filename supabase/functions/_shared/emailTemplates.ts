@@ -6,7 +6,7 @@
 
 export type Lang = 'en' | 'es';
 export const EMAIL_KEYS = ['onboarding_link', 'onboarding_resend', 'onboarding_complete', 'verification_code', 'application_edit', 'workforce_invite', 'portal_invitation',
-  'booked', 'checkin_open', 'checkin_last_call', 'unassigned_notice', 'leave_by'] as const;
+  'booked', 'checkin_open', 'checkin_last_call', 'unassigned_notice', 'leave_by', 'agency_invoice_approved'] as const;
 export type EmailKey = typeof EMAIL_KEYS[number];
 export type EmailContent = { subject: string; preheader: string; body: string };
 export type StoredTemplate = { subject_en: string; preheader_en: string; body_en: string; subject_es: string; preheader_es: string; body_es: string };
@@ -143,6 +143,17 @@ export const EMAIL_DEFS: Record<EmailKey, Def> = {
         body: '# Your worker portal\n\nHi {first_name},\n\nYou are invited to your Fairfield worker portal. There you can:\n\n- See your hours and sites\n- See your pay\n- Send expense reimbursements\n- Choose your notifications\n\n{link}' },
       es: { subject: 'Tu invitación al portal de trabajadores de Fairfield', preheader: 'Activa tu portal para ver tus horas y tu pago.',
         body: '# Tu portal de trabajador\n\nHola {first_name},\n\nTe invitamos a tu portal de trabajador de Fairfield. Ahí puedes:\n\n- Ver tus horas y sitios\n- Ver tu pago\n- Enviar reembolsos de gastos\n- Elegir tus notificaciones\n\n{link}' },
+    },
+  },
+  agency_invoice_approved: {
+    key: 'agency_invoice_approved', name: 'Agency invoice approved', when: 'Sent to the agency’s admins and to FF accounting when an FF admin approves an agency invoice. Only on approval.',
+    sender: 'admin', required: '{link}', fields: ['agency', 'project', 'site', 'week_range', 'invoice_number', 'amount', 'approved_by', 'link', 'text_number'],
+    cta: { en: 'View Approved Report', es: 'Ver informe aprobado' },
+    defaults: {
+      en: { subject: 'Subcontractor Invoice Approved — {agency} ({week_range})', preheader: 'Invoice {invoice_number} was approved.',
+        body: '# Subcontractor invoice approved\n\nThe invoice below was approved.\n\nSubcontractor: {agency}\nProject: {project}\nSite: {site}\nWeek: {week_range}\nInvoice number: {invoice_number}\nApproved by: {approved_by}\n\n{link}' },
+      es: { subject: 'Factura de subcontratista aprobada — {agency} ({week_range})', preheader: 'La factura {invoice_number} fue aprobada.',
+        body: '# Factura de subcontratista aprobada\n\nLa siguiente factura fue aprobada.\n\nSubcontratista: {agency}\nProyecto: {project}\nSitio: {site}\nSemana: {week_range}\nNúmero de factura: {invoice_number}\nAprobada por: {approved_by}\n\n{link}' },
     },
   },
   leave_by: {
@@ -407,11 +418,13 @@ export function sampleVars(key: EmailKey, lang: Lang, textNumber?: string): Vars
     onboarding_link: '/onboard/sample-link', onboarding_resend: '/onboard/sample-link', onboarding_complete: '', verification_code: '',
     application_edit: '/apply/edit/sample-link', workforce_invite: '/apply/sample-link', portal_invitation: '/portal/accept-invite/sample-link',
     booked: '/confirm/sample-link', checkin_open: '/confirm/sample-link', checkin_last_call: '/confirm/sample-link', unassigned_notice: '/confirm/sample-link', leave_by: '/arrive/sample-link',
+    agency_invoice_approved: '/vendor/agency/invoices',
   };
   return {
     first_name: lang === 'es' ? 'María' : 'Alex', project: 'Sample Storm Response', site: 'Sample Site #1001', city_state: 'Tampa, FL',
     position: lang === 'es' ? 'Trabajador general' : 'General Laborer', report_date: formatReportDate('2027-01-11', lang), pay: '$20/hr',
     link: paths[key] ? `https://fairfieldrg.com${paths[key]}` : '', text_number: textNumber || formatPhone(COMPANY_TEXT_E164), code: '123456', expires_minutes: '10',
+    agency: 'Sample Staffing LLC', week_range: weekRangeUS('2026-11-30'), invoice_number: 'AINV-0042', amount: '$3,340.00', approved_by: 'Jordan Lee',
     address: '100 Sample Rd', report_time: lang === 'es' ? 'sáb 12 dic, 0600 ET' : 'Sat Dec 12, 0600 ET', deadline: lang === 'es' ? 'vie 11 dic, 1800 ET' : 'Fri Dec 11, 1800 ET',
   };
 }
@@ -425,4 +438,13 @@ export function formatReportDate(ymd: string | null | undefined, lang: Lang): st
   if (!m) return '';
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
   return new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(d);
+}
+
+/** Monday 'YYYY-MM-DD' -> "11/30/2026 – 12/6/2026" (Monday to Sunday), with no timezone shift. */
+export function weekRangeUS(weekStart: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(weekStart ?? ''));
+  if (!m) return '';
+  const us = (d: Date) => `${d.getUTCMonth() + 1}/${d.getUTCDate()}/${d.getUTCFullYear()}`;
+  const a = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])), b = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 6));
+  return `${us(a)} – ${us(b)}`;
 }
