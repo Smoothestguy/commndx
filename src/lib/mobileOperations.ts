@@ -1,6 +1,6 @@
 export function mobileDestinations(role: string | null | undefined) {
   return role === 'admin' || role === 'manager'
-    ? ['/', 'search', 'add', '/approvals', 'profile']
+    ? ['/', '/projects', 'add', '/staffing/applications', 'menu']
     : ['/', 'search', 'add', '/?mobile=hours', 'profile'];
 }
 export function pendingInboxCount(groups: { joins: unknown[]; shifts: unknown[]; requests: unknown[]; orders: unknown[]; signatures: { count: number }[] }) {

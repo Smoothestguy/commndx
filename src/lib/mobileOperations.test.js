@@ -1,12 +1,13 @@
 import { expect, it } from 'bun:test';
 import { mobileDestinations, pendingInboxCount, fieldPhoneHomeAllowed, phoneDefaultSite } from './mobileOperations';
-it('manager phone has five operational destinations', () => {
-  expect(mobileDestinations('manager')).toEqual(['/', 'search', 'add', '/approvals', 'profile']);
+it('manager phone reaches Projects and Applicants from the bottom bar, the rest from Menu', () => {
+  expect(mobileDestinations('manager')).toEqual(['/', '/projects', 'add', '/staffing/applications', 'menu']);
   expect(mobileDestinations('admin')).toEqual(mobileDestinations('manager'));
 });
 it('field phone never offers manager destinations', () => {
   expect(mobileDestinations('user')).toEqual(['/', 'search', 'add', '/?mobile=hours', 'profile']);
-  expect(mobileDestinations(null)).not.toContain('/approvals');
+  expect(mobileDestinations(null)).not.toContain('/projects');
+  expect(mobileDestinations('user')).not.toContain('/staffing/applications');
 });
 it('inbox count includes every pending item and individual signature nudges', () => {
   expect(pendingInboxCount({joins:[1,2],shifts:[1],requests:[1],orders:[1],signatures:[{count:3}]})).toBe(8);

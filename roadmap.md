@@ -533,3 +533,8 @@
 - [ ] 2 Inbound webhook (signed), private attachments, Email inbox page, threaded replies, unmatched auto-reply
 - [ ] 3 Bulk subdomain sending + one-click unsubscribe (needs Phase 15 opt-out), plain-text parts, company address, ramp-up cap, DMARC report summary, Email health card + alerts
 - [ ] 4 Verify with test sinks, 390/1280, tests, scan, publish
+
+# Urgent phone fix (2026-12-11)
+- [x] Manager bottom bar, Menu sheet, Home tiles, wider Search
+- [x] Phone applicants list: paged cards, counts, server search, detail on open (10.3 MB → 14 KB first load)
+- [ ] Not exercised: pressing Approve / move and site prompts on live people; manager account

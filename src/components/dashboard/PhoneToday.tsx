@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/integrations/supabase/hooks/useProfile';
 import { useMobileApprovals } from '@/hooks/useMobileApprovals';
+import { useNewApplicationsCount } from '@/hooks/usePhoneApplications';
 import { usePhoneToday } from '@/hooks/usePhoneToday';
 import { crewDayPath, type SiteCard } from '@/lib/phoneToday';
 import { localDay } from '@/lib/signinSheets';
@@ -13,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Activity, MapPin, Clock, Users, Tent, Settings, Send, UserPlus, Search, CheckCheck, ChevronRight, AlertTriangle, User } from 'lucide-react';
+import { Activity, MapPin, Clock, Users, Tent, Settings, Send, UserPlus, Search, CheckCheck, ChevronRight, AlertTriangle, User, FolderKanban, UserCheck } from 'lucide-react';
 const PhoneQuickActions = lazy(() => import('./PhoneQuickActions').then(m => ({ default: m.PhoneQuickActions })));
 
 const more = [{ label: 'Activity', Icon: Activity, to: '/?mobile=activity' }, { label: 'Locations', Icon: MapPin, to: '/locations' }, { label: 'Time', Icon: Clock, to: '/time-tracking' }, { label: 'Workforce', Icon: Users, to: '/personnel' }, { label: 'Event Manager', Icon: Tent, to: '/events' }, { label: 'Settings', Icon: Settings, to: '/settings' }];
@@ -49,7 +50,7 @@ function FindPerson({ onClose }: { onClose: () => void }) {
 
 /** Manager phone Home: Today dashboard (read-only). */
 export function PhoneToday() {
-  const { scope, q } = usePhoneToday(), inbox = useMobileApprovals();
+  const { scope, q } = usePhoneToday(), inbox = useMobileApprovals(), fresh = useNewApplicationsCount();
   const { data: profile } = useProfile(), { signOut } = useAuth();
   const [params] = useSearchParams();
   const [dialog, setDialog] = useState<'text' | 'log' | 'find' | null>(null), [all, setAll] = useState(false), [account, setAccount] = useState(false);
@@ -71,7 +72,9 @@ export function PhoneToday() {
     </header>
     {account && <div className="phone-card p-2 flex gap-2"><Button asChild variant="ghost" className="flex-1 min-h-11"><Link to="/settings"><User className="h-4 w-4 mr-2" />Account</Link></Button><Button variant="ghost" className="flex-1 min-h-11" onClick={() => void signOut()}>Sign out</Button></div>}
 
-    <section aria-label="Quick actions" className="grid grid-cols-4 gap-2">
+    <section aria-label="Quick actions" className="grid grid-cols-3 gap-2">
+      <Button asChild variant="outline" className="phone-card h-20 flex-col gap-1.5 px-1 whitespace-normal text-[11px] leading-tight"><Link to="/projects"><FolderKanban className="h-5 w-5" />Projects</Link></Button>
+      <Button asChild variant="outline" className="phone-card h-20 flex-col gap-1.5 px-1 whitespace-normal text-[11px] leading-tight"><Link to="/staffing/applications"><UserCheck className="h-5 w-5" />Applicants{fresh.data ? ` (${fresh.data} new)` : ''}</Link></Button>
       {actions.map(a => <Button key={a.id} variant="outline" className="phone-card h-20 flex-col gap-1.5 px-1 whitespace-normal text-[11px] leading-tight" onClick={a.run}><a.Icon className="h-5 w-5" />{a.label}</Button>)}
       <Button asChild variant="outline" className="phone-card h-20 flex-col gap-1.5 px-1 whitespace-normal text-[11px] leading-tight"><Link to="/approvals"><CheckCheck className="h-5 w-5" />Approvals{count ? ` (${count})` : ''}</Link></Button>
     </section>
