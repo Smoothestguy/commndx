@@ -14,6 +14,7 @@ import { linkRequestToSite } from "@/lib/linkRequestSite";
 import { applicationsHref, staffingLine } from "@/lib/projectStaffing";
 import { sizesLabel } from "@/lib/sizeCounts";
 import { assignedView, readSegment, recruitingView, saveSegment, type PApp, type PAssignment, type PeopleSegment, type PPosting, type PostingRow } from "@/lib/projectPeople";
+import { EditPostingButton } from "@/components/staffing/PostingFinder";
 import type { ProjectLocation } from "@/integrations/supabase/hooks/useProjectLocations";
 
 const AssignToSiteDialog = lazy(() => import("@/components/staffing/AssignToSiteDialog").then((m) => ({ default: m.AssignToSiteDialog })));
@@ -169,6 +170,7 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
                       {r.pending > 0 && <span className={chip}>{r.pending} pending onboarding</span>}
                     </span>
                   </Link>
+                  <div className="flex px-3 pb-2"><EditPostingButton taskOrderId={r.request_id} title={r.title} className="h-11 sm:h-9" /></div>
                   {!r.location_id && (activeSites.length ? <div className="flex items-center gap-2 px-3 pb-3">
                     <Select value={pick[r.request_id] || ""} onValueChange={(v) => setPick((p) => ({ ...p, [r.request_id]: v }))}>
                       <SelectTrigger aria-label={`Site for ${r.title}`} className="h-11 min-w-0 flex-1 sm:w-64 sm:flex-none"><SelectValue placeholder="Pick a site" /></SelectTrigger>

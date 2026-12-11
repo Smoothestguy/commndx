@@ -87,6 +87,7 @@ import { useApplicationFoldScope, useApplicationTabCounts, useApplicationsPage }
 import { useApplicantThumbs } from "@/hooks/useApplicationCardExtras";
 import { DESKTOP_DEFAULT_SIZE, DESKTOP_SIZE_KEY, pageWindow, readPageSize, savePageSize } from "@/lib/pageSize";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { postingMatches, postingPlace } from "@/lib/postingSearch";
 import { APP_TABS, type AppTab } from "@/lib/applicationTabs";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
 import { TablePagination } from "@/components/shared/TablePagination";
@@ -180,6 +181,8 @@ export default function StaffingApplications() {
   const selectedIds = new Set(selected);
   const setSelectedIds = (next: Set<string> | ((prev: Set<string>) => Set<string>)) => setSelected(prev => [...(typeof next === "function" ? next(new Set(prev)) : next)]);
   const [activePostingsOpen, setActivePostingsOpen] = useState(false);
+  // Find a posting by title, project, site name, site number or position; a search also shows closed postings.
+  const [postingTerm, setPostingTerm] = useState("");
   const [bulkAssign, setBulkAssign] = useState<AssignPerson[] | null>(null);
   
   // Pagination state
@@ -305,6 +308,17 @@ export default function StaffingApplications() {
       setAppToApprove(null);
     }
   };
+
+  const shownPostings = useMemo(() => {
+    const term = postingTerm.trim();
+    const rows = jobPostings ?? [];
+    return term ? [...rows.filter((p) => p.is_open), ...rows.filter((p) => !p.is_open)].filter((p) => postingMatches(p as any, term)) : rows.filter((p) => p.is_open);
+  }, [jobPostings, postingTerm]);
+  // A posting typed into the people search is offered instead of a silent "no results".
+  const postingHints = useMemo(() => {
+    const term = settledSearch.trim();
+    return term.length >= 3 && !postingTerm.trim() ? (jobPostings ?? []).filter((p) => postingMatches(p as any, term)).slice(0, 4) : [];
+  }, [jobPostings, settledSearch, postingTerm]);
 
   // Job postings that have applications, for the filter dropdown
   const postingsWithApplications = useMemo(() => {
@@ -446,8 +460,8 @@ export default function StaffingApplications() {
       <StaleApplicationsCard />
 
       {/* Active Postings - Collapsible */}
-      {jobPostings && jobPostings.filter(p => p.is_open).length > 0 && (
-        <Card>
+      {jobPostings && jobPostings.length > 0 && (
+        <Card id="job-postings-card" className="scroll-mt-20">
           <CardHeader 
             className="cursor-pointer select-none"
             onClick={() => setActivePostingsOpen(!activePostingsOpen)}
@@ -464,10 +478,17 @@ export default function StaffingApplications() {
               />
             </div>
           </CardHeader>
-          {activePostingsOpen && (
+          <div className="px-6 pb-4">
+            <div className="relative max-w-xl">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input type="search" aria-label="Find a posting" placeholder="Find a posting: title, project, site name or site number" value={postingTerm} onChange={(e) => setPostingTerm(e.target.value)} className="pl-10" />
+            </div>
+          </div>
+          {(activePostingsOpen || !!postingTerm.trim()) && (
             <CardContent>
               <div className="space-y-2">
-                {jobPostings.filter(p => p.is_open).map((posting) => (
+                {shownPostings.length === 0 && <p className="text-sm text-muted-foreground">{postingTerm.trim() ? `No posting matches “${postingTerm.trim()}”. Try part of the title, the site name or the site number.` : "No open postings."}</p>}
+                {shownPostings.map((posting) => (
                   <div
                     key={posting.id}
                     className="p-3 rounded-lg border bg-muted/30 cursor-pointer hover:bg-muted/50 transition-colors flex flex-col gap-3"
@@ -477,8 +498,9 @@ export default function StaffingApplications() {
                       <p className="font-medium truncate">{posting.project_task_orders?.title}</p>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm text-muted-foreground truncate">
-                          {posting.project_task_orders?.projects?.name}
+                          {postingPlace(posting as any)}
                         </p>
+                        {!posting.is_open && <Badge variant="outline" className="text-xs shrink-0 whitespace-nowrap">Closed</Badge>}
                         {posting.form_template_id && (
                           <Badge variant="outline" className="text-xs shrink-0 whitespace-nowrap">
                             {formTemplates?.find(t => t.id === posting.form_template_id)?.name || "Custom Form"}
@@ -524,13 +546,14 @@ export default function StaffingApplications() {
                         <TableIcon className="h-4 w-4" />
                       </Button>
                       <Button
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
-                        className="h-9 w-9 p-0"
+                        className="h-9 px-2 text-xs sm:px-3 sm:text-sm"
                         onClick={() => handleEditTaskOrder(posting)}
-                        title="Edit staffing request"
+                        title="Edit the posting: details, schedule and positions"
                       >
-                        <Settings className="h-4 w-4" />
+                        <Settings className="h-4 w-4 mr-1" />
+                        Edit posting
                       </Button>
                       <Button
                         variant="ghost"
@@ -692,6 +715,17 @@ export default function StaffingApplications() {
             </Select>
           </div>
           
+          {postingHints.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="posting-hints">
+              <span className="text-muted-foreground">Looking for a posting?</span>
+              {postingHints.map((p) => (
+                <Button key={p.id} variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal text-left" onClick={() => { setPostingTerm(search.trim()); document.getElementById("job-postings-card")?.scrollIntoView({ block: "start" }); }}>
+                  {p.project_task_orders?.title} — {postingPlace(p as any)}
+                </Button>
+              ))}
+            </div>
+          )}
+
           {/* Experience Filter */}
           <div className="flex flex-wrap gap-2">
             <span className="text-sm text-muted-foreground mr-2 self-center">Experience:</span>

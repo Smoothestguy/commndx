@@ -19,6 +19,7 @@ import { siteChips } from "@/lib/siteLabel";
 import { ApplicantAvatar } from "@/components/staffing/ApplicantAvatar";
 import { PageSizeBar } from "@/components/staffing/PageSizeBar";
 import { cn } from "@/lib/utils";
+import { PostingFinder } from "@/components/staffing/PostingFinder";
 
 // The full application screen is heavy: its code loads after the first cards are on screen.
 const loadDetail = () => import("@/components/staffing/ApplicationDetailDialog");
@@ -130,6 +131,8 @@ export function PhoneApplications({ postingId: routePosting }: { postingId?: str
           </Select>
         </div>
       )}
+
+      {!postingId && <PostingFinder canEdit={isAdmin || isManager} alsoTerm={term} />}
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

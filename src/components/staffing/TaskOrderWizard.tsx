@@ -465,7 +465,7 @@ export function TaskOrderWizard({
               ? "Update the details, schedule, and positions."
               : "Create a staffing request and generate an application link."}
           </DialogDescription>
-          <div className="flex items-center gap-2 pt-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2">
             {stepLabels.map((label, idx) => {
               const num = idx + 1;
               const active = num === step;

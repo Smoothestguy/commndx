@@ -79,7 +79,7 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
           <ul className="divide-y rounded-md border" data-testid="apply-positions">
             {positions.map((p, i) => (
               <li key={p.id ?? i} className="flex items-center justify-between gap-3 px-3 py-2.5">
-                <p className="min-w-0 truncate font-medium">{tx(p.position_label)}</p>
+                <p className="min-w-0 break-words font-medium">{tx(p.position_label)}</p>
                 <p className={cn("shrink-0 text-right", p.advertised_pay_rate == null ? "text-xs text-muted-foreground" : "text-base font-semibold")}>
                   {payLabel(p, lang)}
                 </p>
