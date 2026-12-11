@@ -1,5 +1,5 @@
 import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
-import { APPLY_LANG_KEY, initialApplyLang } from "@/lib/applyFlow";
+import { usePublicLang } from "@/lib/publicLang";
 import { ReferFriendCard } from "@/components/portal/ReferFriendCard";
 import { PortalLayout } from "@/components/portal/PortalLayout";
 import { useCurrentPersonnel, usePersonnelTimeEntries, usePersonnelAssignments, usePersonnelReimbursements, usePersonnelNotifications } from "@/integrations/supabase/hooks/usePortal";
@@ -31,7 +31,7 @@ export default function PortalDashboard() {
 function LegacyPortalDashboard() {
   const navigate = useNavigate();
   const { data: personnel, isLoading: personnelLoading } = useCurrentPersonnel();
-  const portalLang = (() => { try { return initialApplyLang(localStorage.getItem(APPLY_LANG_KEY), navigator.language); } catch { return "en" as const; } })();
+  const { lang: portalLang } = usePublicLang(false);
   const { data: timeEntries, isLoading: timeLoading } = usePersonnelTimeEntries(personnel?.id);
   const { data: assignments, isLoading: assignmentsLoading } = usePersonnelAssignments(personnel?.id);
   const { data: reimbursements, isLoading: reimbursementsLoading } = usePersonnelReimbursements(personnel?.id);

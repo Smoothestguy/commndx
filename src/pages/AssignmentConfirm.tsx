@@ -13,13 +13,16 @@ import { ChipGroup } from "@/components/apply/ChipGroup";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
 import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
 import { FormattedPhoneInput } from "@/components/form-builder/FormattedPhoneInput";
-import { APPLY_LANG_KEY, initialApplyLang } from "@/lib/applyFlow";
+import { usePublicLang } from "@/lib/publicLang";
+import { LinkGate } from "@/components/link/LinkGate";
+import { isLocked, readDevices, type LinkLock } from "@/lib/linkGate";
 import { COMPANY_PHONE, type ApplyLang } from "@/lib/applyPage";
 import { PPE_ITEMS, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { cn } from "@/lib/utils";
 
-// Public page behind the personal link in an assignment text. No sign-in: the token is the key, and the
-// server (assignment-confirm) only ever answers for that one person's assignment.
+// Public page behind the personal link in an assignment text. A link can be forwarded, so by itself it shows
+// only the site, role and report time with "Continue as •••-1234"; the name, address, sizes, emergency contact
+// and every action need the code sent to the worker's phone, entered once on this device.
 type Shift = { key: "day" | "night"; start: string; end: string };
 type Info = {
   ok: true; first_name: string; location: { name: string; address: string }; role: string | null; report: string | null; report_at?: string | null; zone?: string; shifts: Shift[];
@@ -27,9 +30,11 @@ type Info = {
   profile: { shirt_size: string | null; pants_waist: string | null; pants_length: string | null; boot_size: string | null; own_ppe: string[]; emergency_name: string; emergency_phone: string };
 };
 
+type Locked = LinkLock & { ok: true; location: { name: string; city?: string }; role: string | null; report: string | null; report_at?: string | null; zone?: string };
+
 const TEXT = {
   en: {
-    title: "Your assignment", hi: (n: string) => `Hi ${n}, you're assigned to`, report: "Report", role: "Role", shift: "Shift", day: "Day", night: "Night", pickShift: "Which shift will you work?",
+    title: "Your assignment", lockedTitle: "Assignment", seoDescription: "Confirm your Fairfield Response Group assignment.", hi: (n: string) => `Hi ${n}, you're assigned to`, report: "Report", role: "Role", shift: "Shift", day: "Day", night: "Night", pickShift: "Which shift will you work?",
     confirm: "Confirm I received this", confirmed: "Confirmed — thank you", errShift: "Pick your shift first.",
     infoTitle: "Quick info", infoHelp: "Optional, and saved for next time.", shirt: "Shirt size", waist: "Pants waist", length: "Pants length", boot: "Boot size",
     ppe: "Safety gear you already have", ppeItems: { hard_hat: "Hard hat", vest: "Vest", gloves: "Gloves", safety_glasses: "Safety glasses", steel_toes: "Steel toes" } as Record<string, string>,
@@ -39,7 +44,7 @@ const TEXT = {
     expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Call", retry: "Try again",
   },
   es: {
-    title: "Tu asignación", hi: (n: string) => `Hola ${n}, estás asignado a`, report: "Preséntate", role: "Puesto", shift: "Turno", day: "Día", night: "Noche", pickShift: "¿Qué turno vas a trabajar?",
+    title: "Tu asignación", lockedTitle: "Asignación", seoDescription: "Confirma tu asignación con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, estás asignado a`, report: "Preséntate", role: "Puesto", shift: "Turno", day: "Día", night: "Noche", pickShift: "¿Qué turno vas a trabajar?",
     confirm: "Confirmo que lo recibí", confirmed: "Confirmado — gracias", errShift: "Elige tu turno primero.",
     infoTitle: "Datos rápidos", infoHelp: "Opcional; se guarda para la próxima vez.", shirt: "Talla de camisa", waist: "Cintura del pantalón", length: "Largo del pantalón", boot: "Talla de botas",
     ppe: "Equipo de seguridad que ya tienes", ppeItems: { hard_hat: "Casco", vest: "Chaleco", gloves: "Guantes", safety_glasses: "Lentes de seguridad", steel_toes: "Botas con casquillo" } as Record<string, string>,
@@ -52,7 +57,7 @@ const TEXT = {
 
 const mil = (t: string) => t.replace(":", "");
 /** "Fri, Dec 11 · 0700 CST" in the site's own timezone; null when the browser cannot format it. */
-function reportText(info: Info, lang: ApplyLang): string | null {
+function reportText(info: { report_at?: string | null; zone?: string }, lang: ApplyLang): string | null {
   if (!info.report_at || !info.zone) return null;
   try {
     const d = new Date(info.report_at), locale = lang === "es" ? "es-US" : "en-US";
@@ -63,7 +68,8 @@ function reportText(info: Info, lang: ApplyLang): string | null {
   } catch { return null; }
 }
 async function call(body: Record<string, unknown>) {
-  const { data, error } = await supabase.functions.invoke("assignment-confirm", { body });
+  // This browser's remembered device keys ride along; the link alone unlocks nothing personal.
+  const { data, error } = await supabase.functions.invoke("assignment-confirm", { body: { ...body, devices: readDevices() } });
   if (error) {
     let code = "unavailable";
     try { code = (await (error as any).context?.json?.())?.error ?? code; } catch { /* keep default */ }
@@ -75,17 +81,17 @@ async function call(body: Record<string, unknown>) {
 export default function AssignmentConfirm() {
   const { token = "" } = useParams<{ token: string }>();
   const qc = useQueryClient();
-  const [lang, setLang] = useState<ApplyLang>(() => { try { return initialApplyLang(localStorage.getItem(APPLY_LANG_KEY), navigator.language); } catch { return "en"; } });
+  const { lang, setLang } = usePublicLang();
   const t = TEXT[lang];
-  useEffect(() => { const prev = document.documentElement.lang; document.documentElement.lang = lang; return () => { document.documentElement.lang = prev; }; }, [lang]);
-  const q = useQuery({ queryKey: ["assignment-confirm", token], enabled: token.length >= 20, retry: false, queryFn: () => call({ action: "get", token }) as Promise<Info> });
+  const q = useQuery({ queryKey: ["assignment-confirm", token], enabled: token.length >= 20, retry: false, queryFn: () => call({ action: "get", token }) as Promise<Info | Locked> });
   const [shift, setShift] = useState<"day" | "night" | "">("");
   const [shiftError, setShiftError] = useState(false);
   const [gear, setGear] = useState({ shirt_size: "", pants_waist: "", pants_length: "", boot_size: "", own_ppe: [] as string[], needs_ride: null as boolean | null, emergency_name: "", emergency_phone: "" });
   const [savedInfo, setSavedInfo] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
-  const info = q.data;
+  const locked = isLocked(q.data) ? q.data : null;
+  const info = q.data && !isLocked(q.data) ? q.data : undefined;
   useEffect(() => {
     if (!info) return;
     setShift(info.shift_choice ?? "");
@@ -97,11 +103,11 @@ export default function AssignmentConfirm() {
   const save = useMutation({ mutationFn: () => call({ action: "save", token, ...gear }), onSuccess: () => { setSavedInfo(true); void refresh(); } });
   const decline = useMutation({ mutationFn: () => call({ action: "decline", token, reason: reason.trim() || undefined }), onSuccess: () => { setDeclining(false); void refresh(); } });
 
-  const toggle = <ApplyLanguageToggle lang={lang} onChange={(l) => { setLang(l); try { localStorage.setItem(APPLY_LANG_KEY, l); } catch { /* storage unavailable */ } }} />;
+  const toggle = <ApplyLanguageToggle lang={lang} onChange={setLang} />;
   const phoneLink = <a className="font-medium underline underline-offset-2" href={`tel:+1${COMPANY_PHONE.replace(/\D/g, "")}`}>{COMPANY_PHONE}</a>;
   const shell = (children: React.ReactNode) => (
     <>
-      <SEO title={t.title} description="Confirm your Fairfield Response Group assignment." noIndex />
+      <SEO title={t.title} description={t.seoDescription} noIndex />
       <main lang={lang} className="min-h-screen bg-background px-4 py-6">
         <div className="mx-auto max-w-md space-y-4">
           <header className="flex items-center justify-between gap-3">
@@ -116,6 +122,23 @@ export default function AssignmentConfirm() {
   );
 
   if (q.isLoading) return shell(<div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>);
+  // Before the code: the job only (site, city, role, report time) and one button.
+  if (locked) {
+    return shell(
+      <Card><CardContent className="space-y-4 p-5" data-testid="confirm-locked">
+        <div className="space-y-1">
+          <p className="text-sm text-muted-foreground">{t.lockedTitle}</p>
+          <h1 className="text-2xl font-bold leading-tight">{locked.location.name}</h1>
+          {locked.location.city && <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><MapPin aria-hidden className="h-4 w-4 shrink-0" />{locked.location.city}</p>}
+        </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          {locked.report && <><dt className="text-muted-foreground">{t.report}</dt><dd className="font-medium">{reportText(locked, lang) ?? locked.report}</dd></>}
+          {locked.role && <><dt className="text-muted-foreground">{t.role}</dt><dd className="font-medium">{locked.role}</dd></>}
+        </dl>
+        <LinkGate kind="confirm" token={token} lang={lang} lock={locked} onVerified={() => { void refresh(); }} />
+      </CardContent></Card>,
+    );
+  }
   if (q.error || !info) {
     const code = (q.error as Error | null)?.message;
     return shell(<Card><CardContent className="space-y-3 p-5 text-center" data-testid="confirm-unavailable">

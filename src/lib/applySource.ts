@@ -15,6 +15,7 @@ export const APPLY_SOURCE_LABELS: Record<string, string> = {
   website: "Website",
   agency: "Agency link",
   jobs_text: "Texted JOBS",
+  shared_invite: "Shared invite (referral)",
   other: "Other",
   unknown: "Unknown",
 };

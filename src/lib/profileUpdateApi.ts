@@ -1,12 +1,15 @@
 import { supabase } from "@/integrations/supabase/client";
 import { cropSquare } from "@/components/intake/ProfilePhotoCapture";
 import type { Gap, ProfilePatch } from "@/lib/profileGaps";
+import { readDevices, type LinkLock } from "@/lib/linkGate";
 
 /** How the server knows whose profile this is: a texted personal link, an assignment confirmation link, or the signed-in worker. */
 export type ProfileAuth = { token: string } | { confirm_token: string } | Record<string, never>;
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("profile-update", { body });
+  // Link-identified requests carry this browser's remembered device keys; the link alone unlocks nothing personal.
+  const viaLink = "token" in body || "confirm_token" in body;
+  const { data, error } = await supabase.functions.invoke("profile-update", { body: viaLink ? { ...body, devices: readDevices() } : body });
   if (error) {
     let message = "Request failed";
     try { message = (await (error as { context?: Response }).context?.json())?.error ?? message; } catch { /* body already read */ }
@@ -15,7 +18,7 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-export const fetchProfileGaps = (auth: ProfileAuth) => call<{ ok: true; first_name: string; gaps: Gap[] }>({ action: "get", ...auth });
+export const fetchProfileGaps = (auth: ProfileAuth) => call<{ ok: true; first_name: string; gaps: Gap[] } & Partial<LinkLock>>({ action: "get", ...auth });
 export const saveProfileGaps = (auth: ProfileAuth, patch: ProfilePatch) => call<{ ok: true; gaps: Gap[]; errors: string[] }>({ action: "save", ...auth, patch });
 
 /** Square-crops the photo and stores it through the profile service; returns the private reference to save. */

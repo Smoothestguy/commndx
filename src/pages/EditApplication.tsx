@@ -1,3 +1,5 @@
+import { LinkGateScreen } from "@/components/link/LinkGateScreen";
+import { isLocked, readDevices, type LinkLock } from "@/lib/linkGate";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
@@ -84,6 +86,9 @@ export default function EditApplication() {
   const [coreFields, setCoreFields] = useState<CoreFieldsConfig>(DEFAULT_CORE_FIELDS);
   const [uploadingFields, setUploadingFields] = useState<Set<string>>(new Set());
   const [missingFieldLabels, setMissingFieldLabels] = useState<string[]>([]);
+  // The link alone shows nothing about the applicant; this holds the masked contact until the code is entered.
+  const [lock, setLock] = useState<(LinkLock & { job_title?: string | null }) | null>(null);
+  const [reload, setReload] = useState(0);
 
   const form = useForm({
     resolver: zodResolver(baseSchema),
@@ -107,7 +112,9 @@ export default function EditApplication() {
       }
 
       try {
-        const { data: result, error: fetchError } = await supabase.functions.invoke('application-edit', { body: { token: editToken } });
+        const { data: result, error: fetchError } = await supabase.functions.invoke('application-edit', { body: { token: editToken, devices: readDevices() } });
+        if (!fetchError && isLocked(result)) { setLock(result); setIsLoading(false); return; }
+        setLock(null);
         const app = result?.application;
 
         if (fetchError || !app) {
@@ -179,7 +186,7 @@ export default function EditApplication() {
     };
 
     fetchApplication();
-  }, [editToken, form]);
+  }, [editToken, form, reload]);
 
   const handleFileUploadStateChange = useCallback((fieldId: string, isUploading: boolean) => {
     setUploadingFields(prev => {
@@ -221,7 +228,7 @@ export default function EditApplication() {
       }
 
       const { data: saved, error: appError } = await supabase.functions.invoke('application-edit', {
-        body: { token: editToken, applicant: data, answers: processedAnswers }
+        body: { token: editToken, applicant: data, answers: processedAnswers, devices: readDevices() }
       });
       if (appError || !saved?.ok) throw new Error(saved?.error || 'Failed to update application');
 
@@ -509,6 +516,14 @@ export default function EditApplication() {
           <p className="mt-4 text-muted-foreground">Loading your application...</p>
         </div>
       </div>
+    );
+  }
+
+  if (lock && editToken) {
+    return (
+      <LinkGateScreen kind="edit" token={editToken} lock={lock} title={{ en: "Update your application", es: "Actualiza tu solicitud" }}
+        summary={lock.job_title ? <p className="text-sm text-muted-foreground">{lock.job_title}</p> : undefined}
+        onVerified={() => { setIsLoading(true); setReload((n) => n + 1); }} />
     );
   }
 

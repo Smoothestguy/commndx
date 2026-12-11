@@ -24,6 +24,7 @@ interface ApplicantData {
   state: string | null;
   home_zip: string | null;
   photo_url: string | null;
+  consent_language?: string | null;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -70,7 +71,7 @@ serve(async (req) => {
     // Build query - prioritize email lookup
     let query = supabase
       .from("applicants")
-      .select("id, first_name, last_name, phone, email, address, city, state, home_zip, photo_url")
+      .select("id, first_name, last_name, phone, email, address, city, state, home_zip, photo_url, consent_language")
       .is("merged_into_id", null)
       .order("created_at", { ascending: false })
       .limit(1);
@@ -188,6 +189,8 @@ serve(async (req) => {
         previousAnswers,
         previousFields,
         previousSmsConsent,
+        // The language this person last used with us; the page adopts it unless they chose one on this device.
+        language: applicant.consent_language === 'es' ? 'es' : applicant.consent_language === 'en' ? 'en' : null,
         // What this person's profile is still missing (profile_gaps); shown as "Finish your profile".
         gaps: await profileGaps(supabase, "applicant", applicant.id, posting_token),
       }),

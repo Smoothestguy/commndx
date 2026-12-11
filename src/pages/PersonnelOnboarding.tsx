@@ -25,6 +25,7 @@ import { DirectDepositForm } from "@/components/personnel/onboarding/DirectDepos
 import { W9TaxForm } from "@/components/personnel/onboarding/W9TaxForm";
 import { ContractorAgreementForm } from "@/components/personnel/onboarding/ContractorAgreementForm";
 import { InvalidLinkScreen } from "@/components/personnel/onboarding/InvalidLinkScreen";
+import { LinkGateScreen } from "@/components/link/LinkGateScreen";
 import {
   useOnboardingToken,
   useCompleteOnboarding,
@@ -217,7 +218,7 @@ const PersonnelOnboarding = () => {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
   
-  const { data: validationResult, isLoading, error } = useOnboardingToken(token);
+  const { data: validationResult, isLoading, error, refetch: reloadLink } = useOnboardingToken(token);
   const completeOnboarding = useCompleteOnboarding();
   // Existing links have no recorded channel and count as "email".
   const { data: linkChannel } = useChannelQuery({
@@ -710,6 +711,14 @@ const PersonnelOnboarding = () => {
           </CardContent>
         </Card>
       </div>
+    );
+  }
+
+  // A live link opened on a device that has not entered the code yet: nothing about the person is loaded.
+  if (validationResult?.locked && token) {
+    return (
+      <LinkGateScreen kind="onboarding" token={token} lock={validationResult.locked}
+        title={{ en: "Finish your onboarding", es: "Completa tu registro" }} onVerified={() => { void reloadLink(); }} />
     );
   }
 

@@ -1,24 +1,26 @@
-// Public page behind a personal link in the assignment text (/confirm/:token). No sign-in: the unguessable
-// token (stored hashed) is the only key, and every answer is limited to that one person's assignment.
+// Public page behind a personal link in the assignment text (/confirm/:token). The token (stored hashed)
+// finds the assignment, but a link can be forwarded: until this device entered the code sent to the worker's
+// phone, only the site, role and report time come back and nothing can be confirmed, saved or declined.
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
 import { sha256Hex } from '../_shared/applyShortcuts.ts';
 import { locationZone, localStamp } from '../_shared/locationTime.ts';
 import { cleanGear, confirmStatus, shiftOptions } from '../_shared/assignmentConfirm.ts';
+import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('get'), token }),
-  z.object({ action: z.literal('receive'), token, shift: z.enum(['day', 'night']).optional() }),
+  z.object({ action: z.literal('get'), token, devices: Devices }),
+  z.object({ action: z.literal('receive'), token, devices: Devices, shift: z.enum(['day', 'night']).optional() }),
   z.object({
-    action: z.literal('save'), token,
+    action: z.literal('save'), token, devices: Devices,
     shirt_size: z.string().max(5).optional(), pants_waist: z.union([z.string().max(6), z.number()]).optional(),
     pants_length: z.union([z.string().max(6), z.number()]).optional(), boot_size: z.union([z.string().max(6), z.number()]).optional(),
     own_ppe: z.array(z.string().max(30)).max(10).optional(), needs_ride: z.boolean().nullable().optional(),
     emergency_name: z.string().trim().max(120).optional(), emergency_phone: z.string().trim().max(40).optional(),
   }),
-  z.object({ action: z.literal('decline'), token, reason: z.string().trim().max(300).optional() }),
+  z.object({ action: z.literal('decline'), token, devices: Devices, reason: z.string().trim().max(300).optional() }),
 ]);
 
 Deno.serve(async (req) => {
@@ -38,7 +40,7 @@ Deno.serve(async (req) => {
     const [asg, loc, person] = await Promise.all([
       db.from('location_assignments').select('id,status,unassigned_at,role_label,shift_choice').eq('id', c.location_assignment_id).maybeSingle(),
       db.from('project_locations').select('id,name,address,city,state,zip,timezone,status,project_id,day_shift_start,night_shift_start,day_shift_end,night_shift_end').eq('id', c.location_id).maybeSingle(),
-      db.from('personnel').select('id,first_name,last_name,shirt_size,pants_waist,pants_length,boot_size,own_ppe').eq('id', c.personnel_id).maybeSingle(),
+      db.from('personnel').select('id,first_name,last_name,phone,email,shirt_size,pants_waist,pants_length,boot_size,own_ppe').eq('id', c.personnel_id).maybeSingle(),
     ]);
     if (asg.error) throw asg.error; if (loc.error) throw loc.error; if (person.error) throw person.error;
     if (!asg.data || !loc.data || !person.data) return json({ error: 'not_found' }, 404);
@@ -51,6 +53,14 @@ Deno.serve(async (req) => {
     if (ended && !c.declined_at) return json({ error: 'expired' }, 410);
     const zone = locationZone(loc.data, project.data ?? {});
 
+    const report = c.report_at ? localStamp(c.report_at, zone) : null;
+    const contacts = contactsOf(person.data.phone, person.data.email);
+    if (!(await deviceOk(db, contacts, v.devices))) {
+      if (v.action !== 'get') return json({ error: 'verification_required' }, 401);
+      // Job facts only: the site by name and city, the role and when to report. No street address, no name.
+      return json({ ok: true, ...lockedInfo(contacts), location: { name: loc.data.name, city: [loc.data.city, loc.data.state].filter(Boolean).join(', ') }, role: asg.data.role_label, report, zone });
+    }
+
     if (v.action === 'get') {
       if (!c.opened_at) { const u = await db.from('assignment_confirmations').update({ opened_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', c.id).is('opened_at', null); if (u.error) throw u.error; }
       const contact = await db.from('emergency_contacts').select('contact_name,phone').eq('personnel_id', c.personnel_id).order('is_primary', { ascending: false }).order('created_at').limit(1);
@@ -60,7 +70,7 @@ Deno.serve(async (req) => {
         first_name: person.data.first_name,
         location: { name: loc.data.name, address: [loc.data.address, [loc.data.city, [loc.data.state, loc.data.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ') },
         role: asg.data.role_label,
-        report: c.report_at ? localStamp(c.report_at, zone) : null,
+        report,
         report_at: c.report_at, zone,
         shifts,
         status: confirmStatus({ ...c, opened_at: c.opened_at ?? 'now' }),

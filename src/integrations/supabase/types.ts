@@ -1041,10 +1041,12 @@ export type Database = {
           missing_fields: Json | null
           notes: string | null
           position_id: string | null
+          referrer_applicant_id: string | null
           referrer_personnel_id: string | null
           score: number | null
           score_breakdown: Json | null
           scored_at: string | null
+          shared_invite_link_id: string | null
           sms_confirmation_sent_at: string | null
           sms_consent: boolean | null
           sms_consent_at: string | null
@@ -1084,10 +1086,12 @@ export type Database = {
           missing_fields?: Json | null
           notes?: string | null
           position_id?: string | null
+          referrer_applicant_id?: string | null
           referrer_personnel_id?: string | null
           score?: number | null
           score_breakdown?: Json | null
           scored_at?: string | null
+          shared_invite_link_id?: string | null
           sms_confirmation_sent_at?: string | null
           sms_consent?: boolean | null
           sms_consent_at?: string | null
@@ -1126,10 +1130,12 @@ export type Database = {
           missing_fields?: Json | null
           notes?: string | null
           position_id?: string | null
+          referrer_applicant_id?: string | null
           referrer_personnel_id?: string | null
           score?: number | null
           score_breakdown?: Json | null
           scored_at?: string | null
+          shared_invite_link_id?: string | null
           sms_confirmation_sent_at?: string | null
           sms_consent?: boolean | null
           sms_consent_at?: string | null
@@ -5890,6 +5896,83 @@ export type Database = {
           },
         ]
       }
+      link_codes: {
+        Row: {
+          attempts: number
+          code_hash: string
+          contact: string
+          contact_type: string
+          created_at: string
+          expires_at: string
+          id: string
+          link_hash: string
+          link_kind: string
+          send_status: string
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          code_hash: string
+          contact: string
+          contact_type: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          link_hash: string
+          link_kind: string
+          send_status?: string
+          verified_at?: string | null
+        }
+        Update: {
+          attempts?: number
+          code_hash?: string
+          contact?: string
+          contact_type?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          link_hash?: string
+          link_kind?: string
+          send_status?: string
+          verified_at?: string | null
+        }
+        Relationships: []
+      }
+      link_devices: {
+        Row: {
+          contact: string
+          contact_type: string
+          created_at: string
+          expires_at: string
+          id: string
+          last_used_at: string | null
+          link_kind: string
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          contact: string
+          contact_type: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          last_used_at?: string | null
+          link_kind: string
+          token_hash: string
+        }
+        Update: {
+          contact?: string
+          contact_type?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          last_used_at?: string | null
+          link_kind?: string
+          token_hash?: string
+        }
+        Relationships: []
+      }
       location_assignment_roles: {
         Row: {
           assignment_id: string
@@ -10592,6 +10675,42 @@ export type Database = {
           },
         ]
       }
+      public_text_translations: {
+        Row: {
+          created_at: string
+          job_posting_id: string | null
+          lang: string
+          source: string
+          source_hash: string
+          translated: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          job_posting_id?: string | null
+          lang: string
+          source: string
+          source_hash: string
+          translated: string
+        }
+        Update: {
+          created_at?: string
+          job_posting_id?: string | null
+          lang?: string
+          source?: string
+          source_hash?: string
+          translated?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "public_text_translations_job_posting_id_fkey"
+            columns: ["job_posting_id"]
+            isOneToOne: false
+            referencedRelation: "job_postings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       punch_link_events: {
         Row: {
           accuracy_m: number | null
@@ -14878,6 +14997,10 @@ export type Database = {
         }[]
       }
       _is_staff_manager: { Args: Record<PropertyKey, never>; Returns: boolean }
+      _link_device_ok: {
+        Args: { p_contacts: string[]; p_devices: string[] }
+        Returns: boolean
+      }
       _names_similar: {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean
@@ -15791,6 +15914,10 @@ export type Database = {
       normalize_person_name: { Args: { p: string }; Returns: string }
       normalize_phone: { Args: { p: string }; Returns: string }
       onboarding_link_channel: { Args: { p_token: string }; Returns: string }
+      onboarding_link_open: {
+        Args: { p_devices?: string[]; p_token: string }
+        Returns: Json
+      }
       onboarding_sms_consent: {
         Args: { p_personnel_id: string; p_record?: boolean; p_token: string }
         Returns: Json

@@ -50,12 +50,14 @@ interface Props {
   fallbackDescription?: string | null;
   /** After the applicant starts, only the title and facts stay open; the rest folds under "Job details". */
   compact?: boolean;
+  /** Spanish for staff-written text (title, positions, description lines); identity when none is stored. */
+  tx?: (text: string) => string;
   className?: string;
   style?: CSSProperties;
 }
 
 /** The job at a glance: each fact once, positions with pay (never a headcount), the work as bullets, what is provided, requirements. */
-export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescription, compact, className, style }: Props) {
+export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescription, compact, className, style, tx = (s) => s }: Props) {
   const t = APPLY_TEXT[lang];
   const facts = heroFacts(taskOrder, positions, lang);
   const { bullets, requirements } = jobContent(taskOrder, lang);
@@ -64,7 +66,7 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
     <ul className="flex flex-wrap gap-2" data-testid="apply-facts">
       {facts.map((f) => (
         <li key={f.key} data-fact={f.key} className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground">
-          {FACT_ICON[f.key]} {f.label}
+          {FACT_ICON[f.key]} {f.key === "duration" ? tx(f.label) : f.label}
         </li>
       ))}
     </ul>
@@ -76,7 +78,7 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
           <ul className="divide-y rounded-md border" data-testid="apply-positions">
             {positions.map((p, i) => (
               <li key={p.id ?? i} className="flex items-center justify-between gap-3 px-3 py-2.5">
-                <p className="min-w-0 truncate font-medium">{p.position_label}</p>
+                <p className="min-w-0 truncate font-medium">{tx(p.position_label)}</p>
                 <p className={cn("shrink-0 text-right", p.advertised_pay_rate == null ? "text-xs text-muted-foreground" : "text-base font-semibold")}>
                   {payLabel(p, lang)}
                 </p>
@@ -90,11 +92,11 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
           {bullets.length > 0 ? (
             <ul className="space-y-1.5 text-sm" data-testid="apply-job">
               {bullets.map((b, i) => (
-                <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /><span>{b}</span></li>
+                <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /><span>{tx(b)}</span></li>
               ))}
             </ul>
           ) : (
-            <p className="whitespace-pre-wrap text-sm">{fallbackDescription}</p>
+            <p className="whitespace-pre-wrap text-sm">{String(fallbackDescription ?? "").split(/\n+/).map(tx).join("\n")}</p>
           )}
         </Section>
       )}
@@ -110,7 +112,7 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
       {requirements.length > 0 && (
         <Section title={t.requirements}>
           <ul className="list-disc space-y-1 pl-5 text-sm" data-testid="apply-requirements">
-            {requirements.map((r, i) => <li key={i}>{r}</li>)}
+            {requirements.map((r, i) => <li key={i}>{tx(r)}</li>)}
           </ul>
         </Section>
       )}
@@ -123,7 +125,7 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
         <CardContent className="p-4">
           <details className="group" data-testid="apply-details">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-              <h1 className="min-w-0 text-base font-semibold leading-snug">{taskOrder.title}</h1>
+              <h1 className="min-w-0 text-base font-semibold leading-snug">{tx(taskOrder.title ?? "")}</h1>
               <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">{t.jobDetails}<ChevronDown aria-hidden className="h-4 w-4 transition-transform group-open:rotate-180" /></span>
             </summary>
             <div className="space-y-5 pt-3">{factList}{details}</div>
@@ -136,7 +138,7 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
     <Card className={className} style={style}>
       <CardContent className="space-y-5 p-5 sm:p-6">
         <div className="space-y-3">
-          <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">{taskOrder.title}</h1>
+          <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">{tx(taskOrder.title ?? "")}</h1>
           {factList}
         </div>
         {details}

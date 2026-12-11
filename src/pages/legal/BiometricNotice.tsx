@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { SEO } from "@/components/SEO";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
-import { APPLY_LANG_KEY, initialApplyLang } from "@/lib/applyFlow";
+import { usePublicLang } from "@/lib/publicLang";
 import { COMPANY_PHONE, type ApplyLang } from "@/lib/applyPage";
 
 // Public notice linked from the identity-photo consent on the apply page. It restates the consent terms and
@@ -37,7 +37,7 @@ const TEXT = {
 } as const;
 
 export default function BiometricNotice() {
-  const [lang, setLang] = useState<ApplyLang>(() => { try { return initialApplyLang(localStorage.getItem(APPLY_LANG_KEY), navigator.language); } catch { return "en"; } });
+  const { lang, setLang } = usePublicLang();
   const t = TEXT[lang];
   // Phone and email come from company settings; the published numbers are used until those are filled in.
   const contact = useQuery({ queryKey: ["public-company-contact"], staleTime: 3600_000, queryFn: async () => {
@@ -58,7 +58,7 @@ export default function BiometricNotice() {
               <h1 className="text-3xl font-bold text-foreground">{t.title}</h1>
               <p className="mt-1 text-sm text-muted-foreground">{t.updated}</p>
             </div>
-            <ApplyLanguageToggle lang={lang} onChange={(l) => { setLang(l); try { localStorage.setItem(APPLY_LANG_KEY, l); } catch { /* storage unavailable */ } }} />
+            <ApplyLanguageToggle lang={lang} onChange={setLang} />
           </div>
           {t.sections.map(([h, p]) => (
             <section key={h} className="space-y-1.5">

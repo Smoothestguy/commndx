@@ -91,7 +91,10 @@ export const useSubmitApplication = () => {
       attribution,
       profileUpdate,
       inviteCode,
+      sharedInviteCode,
     }: {
+      /** Someone else's personal invite that was shared with this applicant: recorded as a referral. */
+      sharedInviteCode?: string;
       /** Personal invite link code (?ic=): single use, checked against the posting and phone on the server. */
       inviteCode?: string;
       /** "Finish your profile" answers and Terms acceptance; saved server-side for the applicant this submission resolves to. */
@@ -128,6 +131,7 @@ export const useSubmitApplication = () => {
         userAgent, smsConsent, smsConsentPhone, smsConsentTextVersion, verification, attribution,
         ...(profileUpdate && Object.keys(profileUpdate).length ? { profile_update: profileUpdate } : {}),
         ...(inviteCode ? { invite_code: inviteCode } : {}),
+        ...(sharedInviteCode ? { shared_invite_code: sharedInviteCode } : {}),
       } });
       if (error) throw error;
       if (data?.status === "invite_used") throw new InviteUsedError();

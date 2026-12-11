@@ -1,28 +1,59 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 export type PublicLang = 'en' | 'es';
+// One language choice for every public, worker-facing page. A choice the person made with the switch is kept
+// on the device (localStorage) and always wins.
 const KEY = 'frg-public-lang';
+const LEGACY_KEY = 'preferred_form_language';
 const listeners = new Set<() => void>();
+const isLang = (v: unknown): v is PublicLang => v === 'en' || v === 'es';
 
 /** Device language decides the default: Spanish for es-*, otherwise English (US). */
 export function detectLang(langs: readonly string[] = typeof navigator === 'undefined' ? [] : (navigator.languages?.length ? navigator.languages : [navigator.language])): PublicLang {
   return (langs[0] || '').toLowerCase().startsWith('es') ? 'es' : 'en';
 }
+
+/**
+ * Which language a page opens in. The person's own choice with the switch wins; then a ?lang= on the link;
+ * then a language known for the link or (after verification) the person; then the device; else English.
+ */
+export function resolveLang(input: { manual?: string | null; url?: string | null; hinted?: string | null; browser?: readonly string[] }): PublicLang {
+  if (isLang(input.manual)) return input.manual;
+  if (isLang(input.url)) return input.url;
+  if (isLang(input.hinted)) return input.hinted;
+  return detectLang(input.browser ?? []);
+}
+
+function manualChoice(): PublicLang | null {
+  try {
+    for (const v of [localStorage.getItem(KEY), localStorage.getItem(LEGACY_KEY), sessionStorage.getItem(KEY)]) if (isLang(v)) return v;
+  } catch { /* storage blocked */ }
+  return null;
+}
+function urlChoice(): string | null {
+  try { return new URLSearchParams(window.location.search).get('lang'); } catch { return null; }
+}
 function initial(): PublicLang {
   if (typeof window === 'undefined') return 'en';
-  const url = new URLSearchParams(window.location.search).get('lang');
-  if (url === 'es' || url === 'en') return url;
-  try { const s = sessionStorage.getItem(KEY); if (s === 'es' || s === 'en') return s; } catch { /* storage blocked */ }
-  return detectLang();
+  return resolveLang({ manual: manualChoice(), url: urlChoice(), browser: navigator.languages?.length ? navigator.languages : [navigator.language] });
 }
 let current: PublicLang = initial();
+const publish = () => { listeners.forEach(l => l()); };
 
+/** The switch: the person's own choice, remembered on this device. */
 export function setPublicLang(lang: PublicLang) {
   current = lang;
-  try { sessionStorage.setItem(KEY, lang); } catch { /* storage blocked */ }
-  if (typeof document !== 'undefined') document.documentElement.lang = lang;
-  listeners.forEach(l => l());
+  try { localStorage.setItem(KEY, lang); localStorage.setItem(LEGACY_KEY, lang); } catch { /* storage blocked */ }
+  publish();
 }
+/** A language known from the link or the person's profile: used only when the person has not chosen one and the link carries no ?lang=. */
+export function adoptPublicLang(lang: string | null | undefined) {
+  if (!isLang(lang) || manualChoice() || isLang(urlChoice()) || current === lang) return;
+  current = lang;
+  publish();
+}
+export const hasManualLang = () => manualChoice() !== null;
+export const currentPublicLang = () => current;
 /** Pick one half of a legacy "English / Español" string. */
 export function pickLang(text: string, lang: PublicLang): string {
   const i = text.indexOf(' / ');
@@ -30,8 +61,15 @@ export function pickLang(text: string, lang: PublicLang): string {
   return lang === 'es' ? text.slice(i + 3) : text.slice(0, i);
 }
 
-export function usePublicLang() {
+export function usePublicLang(htmlLang = true) {
   const lang = useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => current, () => 'en' as PublicLang);
+  // The page's language attribute follows the choice while a public page is on screen.
+  useEffect(() => {
+    if (!htmlLang) return;
+    const prev = document.documentElement.lang;
+    document.documentElement.lang = lang;
+    return () => { document.documentElement.lang = prev; };
+  }, [lang, htmlLang]);
   const tr = (en: string, es?: string) => (lang === 'es' && es ? es : en);
   return { lang, setLang: setPublicLang, tr, pick: (text: string) => pickLang(text, lang) };
 }

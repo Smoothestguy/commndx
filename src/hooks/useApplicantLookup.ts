@@ -27,6 +27,8 @@ export interface LookupResult {
   previousAnswers?: Record<string, any> | null;
   previousFields?: PreviousFieldData[];
   previousSmsConsent?: boolean;
+  /** The language on the person's profile; only returned with a verified proof. */
+  language?: "en" | "es" | null;
   /** What the profile is still missing (server rule `profile_gaps`); only returned with a verified proof. */
   gaps?: { gap: string; level: string }[];
   error?: string;

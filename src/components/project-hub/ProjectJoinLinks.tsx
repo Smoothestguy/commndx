@@ -45,7 +45,7 @@ export function ProjectJoinLinks({ projectId, locationId, iconOnly = false, menu
 }
 function JoinLinksDialog({ projectId, locationId }: { projectId: string; locationId?: string }) {
   const { user } = useAuth();
-  const { tr } = usePublicLang();
+  const { tr } = usePublicLang(false);
   const { data: project } = useProject(projectId);
   const { data: locations = [] } = useProjectLocations(projectId);
   const { data: vendors } = useProjectVendors(projectId);

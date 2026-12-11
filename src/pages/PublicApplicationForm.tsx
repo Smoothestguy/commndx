@@ -28,7 +28,6 @@ import { toast as baseToast } from "sonner";
 import { FormField as FormFieldType, FormTheme, FormRow, CoreFieldsConfig, DEFAULT_CORE_FIELDS, FormSettings } from "@/integrations/supabase/hooks/useApplicationFormTemplates";
 import { AddressField, AddressValue } from "@/components/form-builder/AddressField";
 import { FormattedPhoneInput } from "@/components/form-builder/FormattedPhoneInput";
-import { useFormTranslation } from "@/hooks/useFormTranslation";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { cn } from "@/lib/utils";
 import { useApplicantLookup, FoundApplicantData, LookupResult } from "@/hooks/useApplicantLookup";
@@ -54,7 +53,11 @@ const ContactCodeDialog = onDemand(() => import("@/components/verification/Conta
 const FinishProfileCard = onDemand(() => import("@/components/profile/FinishProfileCard").then((m) => m.FinishProfileCard));
 const BiometricPhotoStep = onDemand(() => import("@/components/apply/BiometricPhotoStep").then((m) => m.BiometricPhotoStep));
 import { ChipGroup } from "@/components/apply/ChipGroup";
-import { APPLY_LANG_KEY, FIELD_EN, FIELD_ES, FLOW_TEXT, STANDARD_IDS, initialApplyLang, isStartDate, optionLabel, standardQuestion, type FlowText, type HistoryRow } from "@/lib/applyFlow";
+import { usePublicLang, adoptPublicLang } from "@/lib/publicLang";
+import { LinkGate } from "@/components/link/LinkGate";
+import { jobTextsForSpanish, usePublicTranslations } from "@/lib/applyTranslate";
+import { readDevices, type LinkKind, type LinkLock } from "@/lib/linkGate";
+import { FIELD_EN, FIELD_ES, FLOW_TEXT, STANDARD_IDS, isStartDate, optionLabel, standardQuestion, type FlowText, type HistoryRow } from "@/lib/applyFlow";
 import { ApplyBrandHeader, ApplyJobOverview, ApplyTrustFooter } from "@/components/apply/ApplyJobOverview";
 import { APPLY_SHARE_IMAGE, cleanJobText, shareDescription, type ApplyLang } from "@/lib/applyPage";
 import { SocialPrefillButtons, SocialProfile } from "@/components/staffing/SocialPrefillButtons";
@@ -200,10 +203,15 @@ export default function PublicApplicationForm() {
   // Personal one-time link from texting JOBS: /apply/<public_token>?t=<token>
   const linkToken = inviteToken ? null : searchParams.get("t");
   // Personal invite link (fairfieldrg.com/i/<code> lands here as ?ic=<code>): minted for one person and the one
-  // phone it was texted to, so it stands in for the texted code. The server decides what it is still good for.
+  // phone it was texted to. A link can be forwarded, so by itself it shows only the job and "Continue as
+  // •••-1234"; the person's details load after the code sent to that phone is entered on this device.
   const inviteCode = (() => { const c = searchParams.get("ic"); return c && /^[A-Za-z0-9]{8}$/.test(c) ? c : null; })();
-  const [inviteState, setInviteState] = useState<null | "valid" | "used" | "expired" | "invalid" | "limited" | "closed">(null);
+  const [inviteState, setInviteState] = useState<null | "locked" | "valid" | "used" | "expired" | "invalid" | "limited" | "closed">(null);
   const [inviteApplication, setInviteApplication] = useState<HistoryRow | null>(null);
+  // Someone else's personal invite that was shared with this visitor (?si=): a blank form, counted as a referral.
+  const sharedInvite = (() => { const c = searchParams.get("si"); return c && /^[A-Za-z0-9]{8}$/.test(c) ? c : null; })();
+  // The code step in front of anything personal a link could load.
+  const [gate, setGate] = useState<null | { kind: LinkKind; token: string; lock: LinkLock }>(null);
   const [submitted, setSubmitted] = useState(false);
   const [customFields, setCustomFields] = useState<FormFieldType[]>([]);
   const [customLayout, setCustomLayout] = useState<FormRow[]>([]);
@@ -232,13 +240,9 @@ export default function PublicApplicationForm() {
   // Biometric (face photo) consent: separate from the one-tap box and stored with its own timestamp.
   const [bioConsent, setBioConsent] = useState(false);
   const [gender, setGender] = useState<"male" | "female" | null>(null);
-  // Language for every string on the page: saved choice, else the phone's language.
-  const [lang, setLang] = useState<ApplyLang>(() => {
-    try { return initialApplyLang(localStorage.getItem(APPLY_LANG_KEY), navigator.language); } catch { return "en"; }
-  });
+  // Language for every string on the page: the person's own choice, else the link, else the phone's language.
+  const { lang, setLang: changeLang } = usePublicLang();
   const t = FLOW_TEXT[lang];
-  const changeLang = useCallback((l: ApplyLang) => { setLang(l); try { localStorage.setItem(APPLY_LANG_KEY, l); } catch { /* storage unavailable */ } }, []);
-  useEffect(() => { const prev = document.documentElement.lang; document.documentElement.lang = lang; return () => { document.documentElement.lang = prev; }; }, [lang]);
   // New applicants: three short steps. Returning: phone → code → one confirm screen.
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [returningStep, setReturningStep] = useState(false);
@@ -285,20 +289,23 @@ export default function PublicApplicationForm() {
   // Standard questions and the company's own forms have built-in Spanish; only other staff-written
   // questions (and a custom thank-you message) need the translation service.
   const untranslatedFields = customFields.filter((f) => !STANDARD_IDS.has(f.id) && !FIELD_ES[f.id]);
-  const { getCustomField, getUIText } = useFormTranslation({
-    formTemplateId,
-    customFields: untranslatedFields,
-    successMessage: successMessage || undefined,
-    language: lang,
-    enabled: untranslatedFields.length > 0 || !!successMessage,
-  });
+  // Their Spanish, like the job's own text, is translated once on the server and stored (applyTranslate.ts).
+  const jobFallback = useMemo(() => {
+    const to = posting?.project_task_orders as any;
+    return to?.job_description ? cleanJobText(renderMergeTags(to.job_description, { project: to.projects ?? null, taskOrder: to, positions: ((posting as any)?.positions ?? []) as any })) : null;
+  }, [posting]);
+  const staffTexts = useMemo(() => [
+    ...(posting?.project_task_orders ? jobTextsForSpanish(posting.project_task_orders as any, (((posting as any).positions ?? []) as any[]), jobFallback) : []),
+    ...untranslatedFields.flatMap((f) => [f.label, f.placeholder, f.helpText, ...(f.options ?? [])]).filter((x): x is string => !!x),
+    ...(successMessage ? [successMessage] : []),
+  ], [posting, jobFallback, untranslatedFields, successMessage]);
+  const { tx } = usePublicTranslations(token, lang, staffTexts);
   const fieldText = (field: FormFieldType) => {
     const own = { label: field.label, placeholder: field.placeholder, helpText: field.helpText, options: field.options };
     if (lang === "es") {
       const es = FIELD_ES[field.id];
       if (es) return { label: es.label, placeholder: es.placeholder, helpText: es.helpText, options: field.options?.map((o) => es.options?.[o] ?? o) };
-      const translated = getCustomField(field.id);
-      return translated.label ? translated : own;
+      return { label: tx(field.label), placeholder: field.placeholder ? tx(field.placeholder) : field.placeholder, helpText: field.helpText ? tx(field.helpText) : field.helpText, options: field.options?.map((o) => tx(o)) };
     }
     return FIELD_EN[field.id] ? { ...own, label: FIELD_EN[field.id].label } : own;
   };
@@ -470,25 +477,7 @@ export default function PublicApplicationForm() {
     return sessionId;
   }, [posting?.id, token]);
 
-  // Prefill from a workforce invite and skip the Express gate.
   const [inviteApplied, setInviteApplied] = useState(false);
-  useEffect(() => {
-    if (!inviteToken || inviteApplied) return;
-    let cancelled = false;
-    (async () => {
-      const { data, error } = await supabase.rpc("get_workforce_invite", { _token: inviteToken });
-      const invite = Array.isArray(data) ? data[0] : data;
-      if (cancelled || error || !invite) return;
-      form.setValue("first_name", invite.first_name ?? "");
-      form.setValue("last_name", invite.last_name ?? "");
-      if (invite.phone) form.setValue("phone", invite.phone);
-      if (invite.email) form.setValue("email", invite.email);
-      setExpressPath("returning");
-      setInviteApplied(true);
-      supabase.rpc("mark_workforce_invite_opened", { _token: inviteToken });
-    })();
-    return () => { cancelled = true; };
-  }, [inviteToken, inviteApplied, form]);
 
   const logEvent = useCallback(
     (
@@ -741,6 +730,8 @@ export default function PublicApplicationForm() {
     const digits = form.getValues("phone");
     const result = await lookupApplicant(undefined, digits, proof_id, token);
     if (result?.applicant) {
+      // Verified: the language on their profile becomes the default unless they already chose one here.
+      adoptPublicLang(result.language);
       handleAutoFill(result);
       setProfileGaps((result.gaps ?? []) as Gap[]); setProfilePatch({}); setProfileInvalid([]);
       form.setValue("phone", digits);
@@ -792,75 +783,130 @@ export default function PublicApplicationForm() {
 
   const handleDeviceNotMe = useCallback(() => { logEvent("device_not_me"); forgetDevice(); }, [logEvent, forgetDevice]);
 
-  // ?t= texted link: redeem once, then known numbers go to Express, others to the full form with phone prefilled.
+  // ?t= texted link: after the code step it is redeemed once; known numbers go to Express, others to the full form.
   const linkStarted = useRef(false);
+  const redeemLink = useCallback(async () => {
+    if (!linkToken || !token) return;
+    try {
+      const { data, error } = await supabase.functions.invoke("redeem-apply-link", { body: { token: linkToken, posting_token: token, devices: readDevices() } });
+      if (!error && data?.locked) {
+        logEvent("sms_link_locked");
+        setGate({ kind: "apply_link", token: linkToken, lock: { locked: true, channel: data.channel ?? null, hint: data.hint ?? null } });
+        setLinkState("idle");
+        return;
+      }
+      if (error || !data?.valid || !data?.proof_id || !data?.phone) {
+        logEvent("sms_link_invalid", { message: error?.message });
+        setLinkState("invalid");
+        return;
+      }
+      logEvent("sms_link_redeemed");
+      form.setValue("phone", data.phone);
+      setStepPhone(data.phone);
+      const { data: known, error: kErr } = await supabase.rpc("check_returning_contact", { _contact: data.phone });
+      if (!kErr && known === true) await applyPhoneProof(data.proof_id);
+      else setExpressPath("new");
+      setLinkState("idle");
+    } catch (err: any) {
+      logEvent("sms_link_invalid", { message: err?.message || String(err) });
+      setLinkState("invalid");
+    }
+  }, [linkToken, token, form, applyPhoneProof, logEvent]);
   useEffect(() => {
     if (!linkToken || !token || !posting?.id || linkStarted.current) return;
     if (savedDraft) { setLinkState("idle"); return; }
     linkStarted.current = true;
-    (async () => {
-      try {
-        const { data, error } = await supabase.functions.invoke("redeem-apply-link", { body: { token: linkToken, posting_token: token } });
-        if (error || !data?.valid || !data?.proof_id || !data?.phone) {
-          logEvent("sms_link_invalid", { message: error?.message });
-          setLinkState("invalid");
-          return;
-        }
-        logEvent("sms_link_redeemed");
+    void redeemLink();
+  }, [linkToken, token, posting?.id, savedDraft, redeemLink]);
+
+  // Personal invite link. One call tells what it is still good for. Without the code step on this device the
+  // answer is only "locked" plus the masked last 4; after it, a fresh phone proof, and the page continues
+  // exactly like the texted-code flow (same profile, same history, same "Finish your profile").
+  const inviteStarted = useRef(false);
+  const openInvite = useCallback(async () => {
+    if (!inviteCode || !token) return;
+    try {
+      const { data, error } = await supabase.functions.invoke("invite-link", { body: { action: "open", code: inviteCode, devices: readDevices() } });
+      const state = error ? "invalid" : String(data?.state ?? "invalid");
+      // The language the text was written in (not the person's profile) is the default for this link.
+      adoptPublicLang(data?.language);
+      const here = data?.posting_token === token;
+      if (state === "locked" && here) {
+        logEvent("invite_link_locked");
+        setGate({ kind: "invite", token: inviteCode, lock: { locked: true, channel: data.channel ?? null, hint: data.hint ?? null } });
+        setInviteState("locked");
+      } else if (state === "valid" && here && data?.proof_id && data?.phone) {
+        // A link for another posting never prefills this one.
+        logEvent("invite_link_opened");
         form.setValue("phone", data.phone);
         setStepPhone(data.phone);
-        const { data: known, error: kErr } = await supabase.rpc("check_returning_contact", { _contact: data.phone });
-        if (!kErr && known === true) await applyPhoneProof(data.proof_id);
-        else setExpressPath("new");
-        setLinkState("idle");
-      } catch (err: any) {
-        logEvent("sms_link_invalid", { message: err?.message || String(err) });
-        setLinkState("invalid");
+        if (data.position_id) setPositionId(data.position_id);
+        setInviteState("valid");
+        await applyPhoneProof(data.proof_id);
+      } else if (state === "used" && here) {
+        logEvent("invite_link_used");
+        setInviteApplication((data?.application as HistoryRow | null) ?? null);
+        setInviteState("used");
+      } else {
+        logEvent("invite_link_invalid", { message: state });
+        setInviteState(state === "expired" || state === "limited" || state === "closed" ? state : "invalid");
       }
-    })();
-  }, [linkToken, token, posting?.id, savedDraft, form, applyPhoneProof, logEvent]);
-
-  // Personal invite link: one call tells whether it is still good. A good link returns a fresh phone proof and the
-  // page continues exactly like the texted-code flow (same profile, same history, same "Finish your profile").
-  const inviteStarted = useRef(false);
+    } catch (err: any) {
+      logEvent("invite_link_invalid", { message: err?.message || String(err) });
+      setInviteState("invalid");
+    } finally {
+      setLinkState("idle");
+    }
+  }, [inviteCode, token, form, applyPhoneProof, logEvent]);
   useEffect(() => {
     if (!inviteCode || !token || !posting?.id || inviteStarted.current) return;
     inviteStarted.current = true;
-    (async () => {
-      try {
-        const { data, error } = await supabase.functions.invoke("invite-link", { body: { action: "open", code: inviteCode } });
-        const state = error ? "invalid" : String(data?.state ?? "invalid");
-        // A link for another posting never prefills this one.
-        if (state === "valid" && data?.posting_token === token && data?.proof_id && data?.phone) {
-          logEvent("invite_link_opened");
-          form.setValue("phone", data.phone);
-          setStepPhone(data.phone);
-          if (data.position_id) setPositionId(data.position_id);
-          setInviteState("valid");
-          await applyPhoneProof(data.proof_id);
-        } else if (state === "used" && data?.posting_token === token) {
-          logEvent("invite_link_used");
-          setInviteApplication((data?.application as HistoryRow | null) ?? null);
-          setInviteState("used");
-        } else {
-          logEvent("invite_link_invalid", { message: state });
-          setInviteState(state === "expired" || state === "limited" || state === "closed" ? state : "invalid");
-        }
-      } catch (err: any) {
-        logEvent("invite_link_invalid", { message: err?.message || String(err) });
-        setInviteState("invalid");
-      } finally {
-        setLinkState("idle");
+    void openInvite();
+  }, [inviteCode, token, posting?.id, openInvite]);
+
+  // Older workforce invite link (?inv=): same rule. Nothing is prefilled until the code step; then it continues
+  // like any returning applicant.
+  const quickStarted = useRef(false);
+  const openQuickInvite = useCallback(async () => {
+    if (!inviteToken) return;
+    try {
+      const { data, error } = await supabase.functions.invoke("link-verify", { body: { action: "unlock", kind: "quick", token: inviteToken, devices: readDevices() } });
+      if (!error && data?.state === "locked") {
+        setGate({ kind: "quick", token: inviteToken, lock: { locked: true, channel: data.channel ?? null, hint: data.hint ?? null } });
+        supabase.rpc("mark_workforce_invite_opened", { _token: inviteToken }).then(() => {}, () => {});
+      } else if (!error && data?.state === "valid" && data?.proof_id && data?.phone) {
+        form.setValue("phone", data.phone);
+        setStepPhone(data.phone);
+        setInviteApplied(true);
+        await applyPhoneProof(data.proof_id);
       }
-    })();
-  }, [inviteCode, token, posting?.id, form, applyPhoneProof, logEvent]);
+    } catch { /* the normal new / returning choice stays available */ }
+  }, [inviteToken, form, applyPhoneProof]);
+  useEffect(() => {
+    if (!inviteToken || !posting?.id || quickStarted.current) return;
+    quickStarted.current = true;
+    void openQuickInvite();
+  }, [inviteToken, posting?.id, openQuickInvite]);
+
+  // The code was accepted on this device: load what the link was locked for.
+  const handleGateVerified = useCallback(() => {
+    const g = gate;
+    setGate(null);
+    if (!g) return;
+    logEvent("link_code_verified", { message: g.kind });
+    setLinkState("redeeming");
+    if (g.kind === "invite") void openInvite();
+    else if (g.kind === "apply_link") void redeemLink();
+    else void openQuickInvite().finally(() => setLinkState("idle"));
+  }, [gate, openInvite, redeemLink, openQuickInvite, logEvent]);
 
   // "Not you?": drop the link and everything it filled in, and start at the normal new / returning choice.
   const handleNotMe = useCallback(() => {
     logEvent("invite_link_not_me");
     try { sessionStorage.removeItem(draftKey); } catch { /* unavailable storage */ }
-    window.location.replace(`/apply/${token}`);
-  }, [draftKey, token, logEvent]);
+    // An invite passed along to someone else counts as a referral; the new person sees a blank form.
+    window.location.replace(inviteCode ? `/apply/${token}?si=${inviteCode}` : `/apply/${token}`);
+  }, [draftKey, token, inviteCode, logEvent]);
 
   const maskedStepPhone = (() => {
     const d = (form.getValues("phone") || "").replace(/\D/g, "");
@@ -1220,6 +1266,7 @@ export default function PublicApplicationForm() {
         },
         attribution: inviteToken || inviteState === "valid" ? { ref: attribution.ref } : attribution,
         inviteCode: inviteState === "valid" && inviteCode ? inviteCode : undefined,
+        sharedInviteCode: sharedInvite ?? undefined,
         geo: geoToSend,
         clientSubmittedAt: new Date().toISOString(),
         userAgent: navigator.userAgent,
@@ -1706,7 +1753,7 @@ export default function PublicApplicationForm() {
             <CardHeader className="text-center">
               <CheckCircle2 className="mx-auto mb-4 h-16 w-16 text-green-500" />
               <h1 className="text-2xl font-semibold leading-tight tracking-tight">{t.successTitle}</h1>
-              <CardDescription>{successMessage ? (lang === "es" ? getUIText("successMessage") : successMessage) : t.successDefault}</CardDescription>
+              <CardDescription>{successMessage ? tx(successMessage) : t.successDefault}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-center">
               <p className="text-sm font-medium">{t.follow}</p>
@@ -1726,7 +1773,7 @@ export default function PublicApplicationForm() {
 
   const taskOrder = posting.project_task_orders;
   const positions = ((posting as any).positions ?? []) as any[];
-  const entryOpen = expressPath === null && !showDeviceOffer && linkState !== "redeeming" && inviteState !== "used";
+  const entryOpen = expressPath === null && !showDeviceOffer && linkState !== "redeeming" && inviteState !== "used" && !gate;
   const inviteNotice = inviteState === "expired" ? t.inviteExpired : inviteState === "limited" ? t.inviteLimited : inviteState === "invalid" || inviteState === "closed" ? t.inviteInvalid : null;
   const showEntry = entryOpen && !returningStep;
   const showReturningPhone = entryOpen && returningStep;
@@ -1800,7 +1847,7 @@ export default function PublicApplicationForm() {
         />
       )}
       <SEO
-        title={`Apply - ${taskOrder.title}`}
+        title={`${lang === "es" ? "Aplica" : "Apply"} - ${tx(taskOrder.title)}`}
         description={shareDescription(taskOrder as any, positions as any).slice(0, 200)}
         image={APPLY_SHARE_IMAGE}
       />
@@ -1815,11 +1862,8 @@ export default function PublicApplicationForm() {
             positions={positions as any}
             lang={lang}
             compact={expressPath !== null || returningStep}
-            fallbackDescription={taskOrder.job_description ? cleanJobText(renderMergeTags(taskOrder.job_description, {
-              project: (taskOrder as any).projects ?? null,
-              taskOrder,
-              positions: positions as any,
-            })) : null}
+            fallbackDescription={jobFallback}
+            tx={tx}
             className={cardClass}
           />
 
@@ -1840,6 +1884,15 @@ export default function PublicApplicationForm() {
               </button>
               <div className="sm:col-span-2"><SocialPrefillButtons onProfile={handleSocialProfile} /></div>
             </section>
+          )}
+
+          {/* A personal link, before the code: the job above, and one button. Nothing about the person. */}
+          {gate && expressPath === null && linkState !== "redeeming" && (
+            <Card className={cardClass} data-testid="apply-link-gate">
+              <CardContent className="pt-6">
+                <LinkGate kind={gate.kind} token={gate.token} lang={lang} lock={gate.lock} onVerified={handleGateVerified} onNotMe={handleNotMe} notMeLabel={t.gateNotMe} />
+              </CardContent>
+            </Card>
           )}
 
           {/* Personal invite link that was already used: the application and its status, nothing to fill in. */}
@@ -2028,7 +2081,7 @@ export default function PublicApplicationForm() {
                               <SelectContent>
                                 {postingPositionList.map((p) => (
                                   <SelectItem key={p.id} value={p.id}>
-                                    {p.position_label}{p.advertised_pay_rate != null ? ` — $${Number(p.advertised_pay_rate).toFixed(2)}${t.perHour}` : ""}
+                                    {tx(p.position_label)}{p.advertised_pay_rate != null ? ` — $${Number(p.advertised_pay_rate).toFixed(2)}${t.perHour}` : ""}
                                   </SelectItem>
                                 ))}
                               </SelectContent>

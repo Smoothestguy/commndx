@@ -10,8 +10,9 @@ import { service, json } from '../_shared/signinJobs.ts';
 import { sha256Hex } from '../_shared/applyShortcuts.ts';
 import { ProfilePatch, cleanPatch } from '../_shared/profilePatch.ts';
 import { sendText, siteUrl, staffUser, toE164 } from '../_shared/twilioSend.ts';
+import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
 
-const Who = { token: z.string().min(20).max(200).optional(), confirm_token: z.string().min(20).max(200).optional() };
+const Who = { token: z.string().min(20).max(200).optional(), confirm_token: z.string().min(20).max(200).optional(), devices: Devices };
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('get'), ...Who }).strict(),
   z.object({ action: z.literal('photo'), ...Who, type: z.enum(['image/jpeg', 'image/png', 'image/webp']), bytes: z.string().min(8).max(11000000) }).strict(),
@@ -25,18 +26,18 @@ export const REQUEST_TEXT = {
   es: (first: string, link: string) => `Fairfield Response Group: Hola ${first}, toma un minuto para completar tu perfil y poder asignarte más rápido: ${link} Responde STOP para no recibir mensajes.`,
 };
 
-type Entity = { type: 'applicant' | 'personnel'; id: string; requestId?: string };
+type Entity = { type: 'applicant' | 'personnel'; id: string; requestId?: string; viaLink?: boolean };
 
 // deno-lint-ignore no-explicit-any
 async function resolve(req: Request, db: any, v: { token?: string; confirm_token?: string }): Promise<Entity | null> {
   const now = new Date().toISOString();
   if (v.token) {
     const { data } = await db.from('profile_update_requests').select('id, entity_type, entity_id').eq('token_hash', await sha256Hex(v.token)).gt('expires_at', now).maybeSingle();
-    return data ? { type: data.entity_type, id: data.entity_id, requestId: data.id } : null;
+    return data ? { type: data.entity_type, id: data.entity_id, requestId: data.id, viaLink: true } : null;
   }
   if (v.confirm_token) {
     const { data } = await db.from('assignment_confirmations').select('personnel_id, expires_at').eq('token_hash', await sha256Hex(v.confirm_token)).maybeSingle();
-    return data && (!data.expires_at || data.expires_at > now) ? { type: 'personnel', id: data.personnel_id } : null;
+    return data && (!data.expires_at || data.expires_at > now) ? { type: 'personnel', id: data.personnel_id, viaLink: true } : null;
   }
   const auth = req.headers.get('Authorization');
   if (!auth) return null;
@@ -124,6 +125,25 @@ Deno.serve(async (req) => {
 
     const who = await resolve(req, db, v);
     if (!who) return json({ error: 'unavailable' }, 404);
+
+    // A texted link can be forwarded: nothing about the person, and no save, until this device entered the
+    // code sent to the phone (or email) on file. The signed-in worker portal needs no code.
+    if (who.viaLink) {
+      // deno-lint-ignore no-explicit-any
+      const row: any = who.type === 'personnel'
+        ? (await db.from('personnel').select('phone, email, applicant_id').eq('id', who.id).maybeSingle()).data
+        : (await db.from('applicants').select('phone, email').eq('id', who.id).maybeSingle()).data;
+      let contacts = contactsOf(row?.phone, row?.email);
+      if (!contacts.some((c) => c.type === 'phone') && row?.applicant_id) {
+        const a = (await db.from('applicants').select('phone, email').eq('id', row.applicant_id).maybeSingle()).data;
+        contacts = [...contactsOf(a?.phone, null), ...contacts];
+      }
+      if (!(await deviceOk(db, contacts, v.devices))) {
+        if (v.action !== 'get') return json({ error: 'verification_required' }, 401);
+        if (who.requestId) await db.from('profile_update_requests').update({ opened_at: new Date().toISOString() }).eq('id', who.requestId).is('opened_at', null);
+        return json({ ok: true, ...lockedInfo(contacts), gaps: [] });
+      }
+    }
 
     if (v.action === 'get') {
       if (who.requestId) await db.from('profile_update_requests').update({ opened_at: new Date().toISOString() }).eq('id', who.requestId).is('opened_at', null);

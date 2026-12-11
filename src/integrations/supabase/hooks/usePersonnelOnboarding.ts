@@ -1,3 +1,4 @@
+import { readDevices, type LinkLock } from "@/lib/linkGate";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -68,6 +69,8 @@ export interface OnboardingValidationResult {
   token: OnboardingTokenData | null;
   personnel: PersonnelOnboardingData | null;
   applicationAnswers: Record<string, unknown> | null;
+  /** The link is live, but this device has not entered the code sent to the person's phone yet. Nothing personal is loaded. */
+  locked?: LinkLock;
 }
 
 /**
@@ -89,18 +92,28 @@ export function useOnboardingToken(token: string | undefined) {
       }
 
       // Use SECURITY DEFINER RPC — anon cannot read the tokens/personnel tables directly.
-      const { data, error } = await supabase.rpc("validate_onboarding_token", {
+      // A link can be forwarded: the server returns the person's details only when this browser holds a device
+      // key from the code step (or a signed-in admin/manager opens it).
+      const { data, error } = await (supabase as any).rpc("onboarding_link_open", {
         p_token: token,
+        p_devices: readDevices(),
       });
 
       if (error) throw error;
 
       const result = (data ?? {}) as unknown as {
-        status: "valid" | "expired" | "used" | "revoked" | "not_found";
+        status: "valid" | "locked" | "expired" | "used" | "revoked" | "not_found";
+        channel?: "sms" | "email" | null;
+        hint?: string | null;
         token?: OnboardingTokenData;
         personnel?: PersonnelOnboardingData;
         application_answers?: Record<string, unknown> | null;
       };
+
+      if (result.status === "locked") {
+        return { isValid: false, isExpired: false, isUsed: false, token: null, personnel: null, applicationAnswers: null,
+          locked: { locked: true, channel: result.channel ?? null, hint: result.hint ?? null } };
+      }
 
       if (result.status !== "valid") {
         return {
