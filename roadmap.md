@@ -523,3 +523,11 @@
 - [ ] G opt-in location snapshot with consent, 7-day expiry
 - [ ] H wiring (invite ranking, map, workforce, move prompt, activity log, demob)
 - [ ] Test with clock override and test sinks, 390/1280, scan, publish
+
+# Phase 17 — company senders, Email inbox, deliverability (after repair, Phase 15 part 2, Phase 16)
+- [x] reply. and jobs. subdomains registered with the email provider; exact DNS records in docs/proposals/phase17/dns-records.md (owner adds at GoDaddy)
+- [x] SPF / DMARC findings recorded
+- [ ] 1 Sender addresses + per-template sender picker (admin only)
+- [ ] 2 Inbound webhook (signed), private attachments, Email inbox page, threaded replies, unmatched auto-reply
+- [ ] 3 Bulk subdomain sending + one-click unsubscribe (needs Phase 15 opt-out), plain-text parts, company address, ramp-up cap, DMARC report summary, Email health card + alerts
+- [ ] 4 Verify with test sinks, 390/1280, tests, scan, publish
