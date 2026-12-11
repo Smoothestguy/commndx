@@ -187,10 +187,11 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
           const saved = prior.data
             ? await db.from('assignment_confirmations').update({ ...row, send_count: (prior.data.send_count ?? 1) + 1, ...(prior.data.declined_at ? { declined_at: null, decline_reason: null, received_at: null, opened_at: null, shift_choice: null } : {}) }).eq('id', prior.data.id)
             : await db.from('assignment_confirmations').insert(row);
-          // The arrival record (report time for the day-one window). An arrival already recorded is left alone.
-          const arr = await db.from('assignment_arrivals').select('id, arrived_at').eq('location_assignment_id', a.id).maybeSingle();
-          const kept = arr.data ? (arr.data.arrived_at ? { error: null } : await db.from('assignment_arrivals').update({ report_at: reportAt, updated_at: nowIso }).eq('id', arr.data.id))
-            : await db.from('assignment_arrivals').insert({ location_assignment_id: a.id, location_id: pl.loc.id, personnel_id: pid, report_at: reportAt });
+          // The trip record for that shift (report time for the roster). One that already exists is left alone.
+          const workDate = reportAt ? dayAt(reportAt, pl.zone) : null;
+          const arr = workDate ? await db.from('assignment_arrivals').select('id, arrived_at').eq('location_assignment_id', a.id).eq('work_date', workDate).maybeSingle() : { data: null, error: null };
+          const kept = !workDate || arr.data ? { error: null }
+            : await db.from('assignment_arrivals').insert({ location_assignment_id: a.id, location_id: pl.loc.id, personnel_id: pid, report_at: reportAt, work_date: workDate });
           if (prior.error || saved.error || arr.error || kept.error) { link = null; console.error('[next-step] arrival link save failed', (prior.error ?? saved.error ?? arr.error ?? kept.error)?.code); }
         }
         if (!link) { results.push({ ...out, status: out.email === 'sent' ? 'sent' : 'failed', reason: out.email === 'sent' ? 'Email sent; the text link could not be made' : 'Their link could not be made. Nothing was sent.' }); if (out.email !== 'sent') continue; }

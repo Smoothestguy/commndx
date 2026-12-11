@@ -16,11 +16,12 @@ export function checkoutKind(now:number,regularDue:boolean,extension:{status:str
 // and only for the shift that person works (their choice, else day). A missed sign-in text has a two-hour window.
 export const NO_SHOW_WINDOW_MINUTES=120;
 export function workerShift(choice:string|null|undefined){return choice==='night'?'night':'day';}
-export function workerTextGate(o:{kind:'preshift'|'no_show';now:number;zone:string;assignedAt:string|null;startDate:string|null;shift:string|null|undefined;dayStart:string;nightStart:string;preshift?:{day:string;time:string}|null}):{send:boolean;reason?:string;day?:string}{
+export function workerTextGate(o:{kind:'preshift'|'no_show'|'leave_by';day?:string;now:number;zone:string;assignedAt:string|null;startDate:string|null;shift:string|null|undefined;dayStart:string;nightStart:string;preshift?:{day:string;time:string}|null}):{send:boolean;reason?:string;day?:string}{
  const mine=(workerShift(o.shift)==='night'?o.nightStart:o.dayStart).slice(0,5);
  const today=dayAt(new Date(o.now).toISOString(),o.zone);
  let target=today;
  if(o.kind==='preshift'){if(!o.preshift)return {send:false,reason:'no_shift'};if(o.preshift.time.slice(0,5)!==mine)return {send:false,reason:'other_shift'};target=o.preshift.day;}
+ else if(o.kind==='leave_by'){if(!o.day)return {send:false,reason:'no_shift'};target=o.day;}
  else{const start=shiftAt(today,mine,o.zone);if(o.now<start+15*60000||o.now>=start+NO_SHOW_WINDOW_MINUTES*60000)return {send:false,reason:'outside_shift'};}
  if(o.startDate&&target<o.startDate)return {send:false,reason:'before_start'};
  const assigned=o.assignedAt?Date.parse(o.assignedAt):NaN;

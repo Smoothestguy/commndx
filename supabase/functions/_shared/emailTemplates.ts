@@ -6,7 +6,7 @@
 
 export type Lang = 'en' | 'es';
 export const EMAIL_KEYS = ['onboarding_link', 'onboarding_resend', 'onboarding_complete', 'verification_code', 'application_edit', 'workforce_invite', 'portal_invitation',
-  'booked', 'checkin_open', 'checkin_last_call', 'unassigned_notice'] as const;
+  'booked', 'checkin_open', 'checkin_last_call', 'unassigned_notice', 'leave_by'] as const;
 export type EmailKey = typeof EMAIL_KEYS[number];
 export type EmailContent = { subject: string; preheader: string; body: string };
 export type StoredTemplate = { subject_en: string; preheader_en: string; body_en: string; subject_es: string; preheader_es: string; body_es: string };
@@ -143,6 +143,17 @@ export const EMAIL_DEFS: Record<EmailKey, Def> = {
         body: '# Your worker portal\n\nHi {first_name},\n\nYou are invited to your Fairfield worker portal. There you can:\n\n- See your hours and sites\n- See your pay\n- Send expense reimbursements\n- Choose your notifications\n\n{link}' },
       es: { subject: 'Tu invitación al portal de trabajadores de Fairfield', preheader: 'Activa tu portal para ver tus horas y tu pago.',
         body: '# Tu portal de trabajador\n\nHola {first_name},\n\nTe invitamos a tu portal de trabajador de Fairfield. Ahí puedes:\n\n- Ver tus horas y sitios\n- Ver tu pago\n- Enviar reembolsos de gastos\n- Elegir tus notificaciones\n\n{link}' },
+    },
+  },
+  leave_by: {
+    key: 'leave_by', name: 'Time to head out', when: 'Sent once per shift, shortly before the time to leave, when the person has not tapped Start route (sites with first-day check-in on).',
+    sender: 'admin', required: '{link}', fields: ['first_name', 'site', 'city_state', 'report_time', 'link', 'text_number'],
+    cta: { en: "I'm leaving now", es: 'Ya voy saliendo' },
+    defaults: {
+      en: { subject: 'Time to head out for {site}', preheader: 'Tap when you leave so the crew lead knows your ETA.',
+        body: "# Time to head out\n\nHi {first_name},\n\nIt is about time to leave for your shift. Tap the button when you leave.\n\nSite: {site}\nLocation: {city_state}\nReport: {report_time}\n\n{link}" },
+      es: { subject: 'Hora de salir a {site}', preheader: 'Toca al salir para que el jefe de cuadrilla sepa a qué hora llegas.',
+        body: '# Hora de salir\n\nHola {first_name},\n\nYa casi es hora de salir a tu turno. Toca el botón al salir.\n\nSitio: {site}\nUbicación: {city_state}\nPreséntate: {report_time}\n\n{link}' },
     },
   },
   booked: {
@@ -389,7 +400,7 @@ export function sampleVars(key: EmailKey, lang: Lang, textNumber?: string): Vars
   const paths: Record<EmailKey, string> = {
     onboarding_link: '/onboard/sample-link', onboarding_resend: '/onboard/sample-link', onboarding_complete: '', verification_code: '',
     application_edit: '/apply/edit/sample-link', workforce_invite: '/apply/sample-link', portal_invitation: '/portal/accept-invite/sample-link',
-    booked: '/confirm/sample-link', checkin_open: '/confirm/sample-link', checkin_last_call: '/confirm/sample-link', unassigned_notice: '/confirm/sample-link',
+    booked: '/confirm/sample-link', checkin_open: '/confirm/sample-link', checkin_last_call: '/confirm/sample-link', unassigned_notice: '/confirm/sample-link', leave_by: '/arrive/sample-link',
   };
   return {
     first_name: lang === 'es' ? 'María' : 'Alex', project: 'Sample Storm Response', site: 'Sample Site #1001', city_state: 'Tampa, FL',

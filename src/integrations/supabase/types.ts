@@ -1620,15 +1620,24 @@ export type Database = {
           arrived_lat: number | null
           arrived_lng: number | null
           created_at: string
+          departed_accuracy_m: number | null
+          departed_at: string | null
+          departed_lat: number | null
+          departed_lng: number | null
           distance_m: number | null
           eta_at: string | null
           eta_computed_at: string | null
+          eta_confirmed_at: string | null
+          eta_source: string | null
           id: string
           in_geofence: boolean | null
           last_accuracy_m: number | null
           last_lat: number | null
           last_lng: number | null
           last_position_at: string | null
+          late_notified_at: string | null
+          leave_by_at: string | null
+          leave_reminder_sent_at: string | null
           location_assignment_id: string
           location_id: string
           needs_review: boolean
@@ -1642,6 +1651,7 @@ export type Database = {
           share_declined_at: string | null
           signature_path: string | null
           updated_at: string
+          work_date: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1650,15 +1660,24 @@ export type Database = {
           arrived_lat?: number | null
           arrived_lng?: number | null
           created_at?: string
+          departed_accuracy_m?: number | null
+          departed_at?: string | null
+          departed_lat?: number | null
+          departed_lng?: number | null
           distance_m?: number | null
           eta_at?: string | null
           eta_computed_at?: string | null
+          eta_confirmed_at?: string | null
+          eta_source?: string | null
           id?: string
           in_geofence?: boolean | null
           last_accuracy_m?: number | null
           last_lat?: number | null
           last_lng?: number | null
           last_position_at?: string | null
+          late_notified_at?: string | null
+          leave_by_at?: string | null
+          leave_reminder_sent_at?: string | null
           location_assignment_id: string
           location_id: string
           needs_review?: boolean
@@ -1672,6 +1691,7 @@ export type Database = {
           share_declined_at?: string | null
           signature_path?: string | null
           updated_at?: string
+          work_date?: string | null
         }
         Update: {
           arrived_accuracy_m?: number | null
@@ -1679,15 +1699,24 @@ export type Database = {
           arrived_lat?: number | null
           arrived_lng?: number | null
           created_at?: string
+          departed_accuracy_m?: number | null
+          departed_at?: string | null
+          departed_lat?: number | null
+          departed_lng?: number | null
           distance_m?: number | null
           eta_at?: string | null
           eta_computed_at?: string | null
+          eta_confirmed_at?: string | null
+          eta_source?: string | null
           id?: string
           in_geofence?: boolean | null
           last_accuracy_m?: number | null
           last_lat?: number | null
           last_lng?: number | null
           last_position_at?: string | null
+          late_notified_at?: string | null
+          leave_by_at?: string | null
+          leave_reminder_sent_at?: string | null
           location_assignment_id?: string
           location_id?: string
           needs_review?: boolean
@@ -1701,12 +1730,13 @@ export type Database = {
           share_declined_at?: string | null
           signature_path?: string | null
           updated_at?: string
+          work_date?: string | null
         }
         Relationships: [
           {
             foreignKeyName: "assignment_arrivals_location_assignment_id_fkey"
             columns: ["location_assignment_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "location_assignments"
             referencedColumns: ["id"]
           },
@@ -6323,6 +6353,8 @@ export type Database = {
         Row: {
           assigned_at: string
           assigned_by: string | null
+          commute_minutes: number | null
+          commute_updated_at: string | null
           created_at: string
           id: string
           location_id: string
@@ -6340,6 +6372,8 @@ export type Database = {
         Insert: {
           assigned_at?: string
           assigned_by?: string | null
+          commute_minutes?: number | null
+          commute_updated_at?: string | null
           created_at?: string
           id?: string
           location_id: string
@@ -6356,6 +6390,8 @@ export type Database = {
         Update: {
           assigned_at?: string
           assigned_by?: string | null
+          commute_minutes?: number | null
+          commute_updated_at?: string | null
           created_at?: string
           id?: string
           location_id?: string
@@ -7524,6 +7560,7 @@ export type Database = {
           itin_encrypted: string | null
           last_name: string
           linked_vendor_id: string | null
+          map_app: string | null
           merge_reason: string | null
           merged_at: string | null
           merged_by: string | null
@@ -7635,6 +7672,7 @@ export type Database = {
           itin_encrypted?: string | null
           last_name: string
           linked_vendor_id?: string | null
+          map_app?: string | null
           merge_reason?: string | null
           merged_at?: string | null
           merged_by?: string | null
@@ -7745,6 +7783,7 @@ export type Database = {
           itin_encrypted?: string | null
           last_name?: string
           linked_vendor_id?: string | null
+          map_app?: string | null
           merge_reason?: string | null
           merged_at?: string | null
           merged_by?: string | null

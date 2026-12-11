@@ -573,3 +573,5 @@
 - [ ] Owner decision pending: ad-hoc rate limit for the arrival page (the platform has no standard one)
 - [ ] Gaps: email only goes out for onboarding and for sites with first-day check-in; texts held by quiet hours are not queued; Roster → Text site details still sends the address and punch link (unchanged); worker_messages not yet on the worker profile
 - [x] Owner simplification: live GPS tracking, the automatic ETA and the routing lookup removed. Arrival page reuses the shared first-day buttons (typed arrival time); roster shows "On my way · ETA" and "Arrived ✓". Checked with made-up people at 390/1280, removed afterwards.
+- [x] Final arrival link: Start route records leaving (time + one optional point), map app preference (Google/Apple/Waze), estimated adjustable ETA, commute saved per person per site, leave-by reminder under the per-site check-in switch, roster Left / Running late / Not left yet / Arrived. Checked with made-up people, a pretend clock and no real sends.
+- [ ] Not exercised: leave-by text (only the email path ran in the test), quiet-hours fallback, a real phone opening Waze/Apple Maps, later-day trips in the browser.

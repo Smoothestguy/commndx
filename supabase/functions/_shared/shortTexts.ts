@@ -2,7 +2,7 @@
 // full details are. Wording is plain ASCII plus GSM-7 letters only: an en dash or á/í/ó/ú would turn the text
 // into a multi-part Unicode message, so the Spanish wording avoids those accents and uses a hyphen.
 export type TextLang = 'en' | 'es';
-export const TEXT_KEYS = ['opening', 'booked', 'checkin_open', 'last_call', 'unassigned', 'today', 'moved', 'cancelled'] as const;
+export const TEXT_KEYS = ['opening', 'booked', 'checkin_open', 'last_call', 'unassigned', 'today', 'moved', 'cancelled', 'leave_by'] as const;
 export type TextKey = typeof TEXT_KEYS[number];
 
 export const SHORT_TEXTS: Record<TextKey, { name: string; when: string; en: string; es: string }> = {
@@ -22,6 +22,8 @@ export const SHORT_TEXTS: Record<TextKey, { name: string; when: string; en: stri
     en: 'FRG: {site_short} start moved to {day} {date} {time} {tz}. Re-confirm: {link}', es: 'FRG: {site_short} ahora inicia {day} {date} {time} {tz}. Confirma de nuevo: {link}' },
   cancelled: { name: 'Site cancelled', when: 'A site is cancelled before it starts.',
     en: 'FRG: {site_short} is cancelled. You are unassigned from the project. Details: {link}', es: 'FRG: {site_short} se cancelo. Quedas sin asignar del proyecto. Detalles: {link}' },
+  leave_by: { name: 'Time to head out', when: 'Shortly before the time the worker should leave, once per shift, if they have not tapped Start route.',
+    en: 'FRG: Time to head out for {site_short} - tap when you leave: {link}', es: 'FRG: Hora de salir a {site_short} - toca al salir: {link}' },
 };
 
 const GSM7 = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";

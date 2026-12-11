@@ -1,0 +1,1 @@
+GRANT SELECT (map_app) ON public.personnel TO authenticated;

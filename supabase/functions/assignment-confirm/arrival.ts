@@ -1,16 +1,24 @@
-// Day-one arrival link (/arrive/:token): same personal token as /confirm. The link alone shows only the site,
-// city and report time. After the code on this device: POC, a route link (the address is inside the link, never
-// printed), the existing check-in buttons (shared with /confirm) and "I've arrived" with one GPS reading and a
-// signature. No tracking and no routing. An arrival is a record only: it never clocks anyone in or touches hours or pay.
+// Arrival link (/arrive/:token): same personal token as /confirm. The link alone shows only the site, city and
+// report time. After the code on this device: POC, "Start route" (records the time they leave and, if they allow
+// it, one location point, then opens their map app with the destination inside the link; the address is never
+// printed), an estimated ETA they can adjust, and "I've arrived" with one location reading and a signature.
+// Nothing is tracked in between and no routing service is called. An arrival is a record only: it never clocks
+// anyone in and never touches visits, hours or pay.
 import { z } from 'npm:zod@3';
 import { json } from '../_shared/signinJobs.ts';
 import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
-import { arrivalAllowed, fence, onMyWayAllowed, routeUrls } from '../_shared/arrival.ts';
+import { MAP_APPS, arrivalAllowed, clampEta, commuteFromTrip, currentTrip, estimateCommute, fence, isLate, routeUrls } from '../_shared/arrival.ts';
+import { shiftAt } from '../_shared/rosterRules.ts';
+import { addDay, dayAt } from '../_shared/reconciliation.ts';
+import { savedCommute } from '../_shared/arrivalTrip.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const gps = { lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100000).optional() };
 export const arrivalActions = [
   z.object({ action: z.literal('arrival_get'), token, devices: Devices }),
+  z.object({ action: z.literal('arrival_map_app'), token, devices: Devices, app: z.enum(MAP_APPS) }),
+  z.object({ action: z.literal('arrival_depart'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy }),
+  z.object({ action: z.literal('arrival_eta'), token, devices: Devices, eta_at: z.string().datetime() }),
   z.object({ action: z.literal('arrival_check'), token, devices: Devices, ...gps }),
   z.object({ action: z.literal('arrived'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy,
     reason: z.string().trim().max(300).optional(), signature_png_base64: z.string().min(100).max(280000) }),
@@ -19,17 +27,20 @@ export const isArrivalAction = (a: string) => a.startsWith('arrival_') || a === 
 
 // deno-lint-ignore no-explicit-any
 type Db = any; type Row = Record<string, any>;
-type Ctx = { c: Row; asg: Row; loc: Row; person: Row; checkin: Row | null; checkinOut: Row | null; zone: string; ended: boolean };
+type Ctx = { c: Row; asg: Row; loc: Row; person: Row; checkin: Row | null; checkinOut: Row | null; zone: string; ended: boolean; myStart: string };
 
 // deno-lint-ignore no-explicit-any
 export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   // The link dies with the assignment: ended, unassigned from the project, or declined.
   if (x.ended || x.c.declined_at || x.asg.status === 'unassigned') return json({ error: 'expired' }, 410);
   const now = Date.now(), nowIso = new Date(now).toISOString();
-  const found = await db.from('assignment_arrivals').select('*').eq('location_assignment_id', x.c.location_assignment_id).maybeSingle();
+  // The trip is for one shift: the first day's report time, then each day's own shift start.
+  const today = dayAt(nowIso, x.zone);
+  const reportAt = new Date(currentTrip(x.c.report_at ? Date.parse(x.c.report_at) : null, shiftAt(today, x.myStart, x.zone), shiftAt(addDay(today), x.myStart, x.zone), now)).toISOString();
+  const workDate = dayAt(reportAt, x.zone);
+  const found = await db.from('assignment_arrivals').select('*').eq('location_assignment_id', x.c.location_assignment_id).eq('work_date', workDate).maybeSingle();
   if (found.error) throw found.error;
   let row: Row | null = found.data;
-  const reportAt: string | null = row?.report_at ?? x.c.report_at ?? null;
   const base = { ok: true, location: { name: x.loc.name, city: [x.loc.city, x.loc.state].filter(Boolean).join(', ') }, report_at: reportAt, zone: x.zone };
   const contacts = contactsOf(x.person.phone, x.person.email);
   if (!(await deviceOk(db, contacts, v.devices))) {
@@ -38,28 +49,72 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   }
   const site = { lat: x.loc.lat, lng: x.loc.lng, geofence_radius_m: x.loc.geofence_radius_m };
   const state = (r: Row | null) => ({ can_arrive: arrivalAllowed(reportAt, x.zone, now), arrived_at: r?.arrived_at ?? null, in_geofence: r?.in_geofence ?? null, needs_review: !!r?.needs_review,
-    eta_at: r?.eta_at ?? null, has_fence: site.lat != null && site.lng != null,
-    can_on_my_way: onMyWayAllowed({ checkinStatus: x.checkin?.status ?? null, startAt: x.checkin?.start_at ?? null, reportAt, hasArrival: !!r, arrived: !!r?.arrived_at }, now) === 'ok' });
+    departed_at: r?.departed_at ?? null, eta_at: r?.eta_at ?? null, eta_confirmed: !!r?.eta_confirmed_at, late: isLate(r?.eta_at, reportAt), has_fence: site.lat != null && site.lng != null });
   const ensure = async () => {
     if (row) return row;
-    const ins = await db.from('assignment_arrivals').upsert({ location_assignment_id: x.c.location_assignment_id, location_id: x.loc.id, personnel_id: x.person.id, report_at: reportAt }, { onConflict: 'location_assignment_id' }).select('*').single();
+    const ins = await db.from('assignment_arrivals').upsert({ location_assignment_id: x.c.location_assignment_id, location_id: x.loc.id, personnel_id: x.person.id, report_at: reportAt, work_date: workDate }, { onConflict: 'location_assignment_id,work_date' }).select('*').single();
     if (ins.error) throw ins.error;
     row = ins.data; return row!;
   };
   const patch = async (p: Row) => { const u = await db.from('assignment_arrivals').update({ ...p, updated_at: nowIso }).eq('id', (await ensure()).id).select('*').single(); if (u.error) throw u.error; row = u.data; };
 
+  const who = [x.person.first_name, x.person.last_name].filter(Boolean).join(' ');
+  const test = String(x.loc.name).startsWith('ZZ TEST');
+  // Running late (ETA after the report time): one notice in the staff bell. Staff are never texted.
+  const lateNotice = async () => {
+    if (!row || row.late_notified_at || !isLate(row.eta_at, reportAt)) return;
+    await patch({ late_notified_at: nowIso });
+    if (test) return;
+    const clock = new Intl.DateTimeFormat('en-US', { timeZone: x.zone, hour: 'numeric', minute: '2-digit' }).format(new Date(row!.eta_at));
+    const staff = await db.from('user_roles').select('user_id').in('role', ['admin', 'manager']);
+    const rows = [...new Set((staff.data ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({ user_id, title: `Running late: ${who}`,
+      message: `${who} left for ${x.loc.name} and expects to arrive about ${clock}, after the report time.`, notification_type: 'arrival_late', is_read: false, priority: 'normal',
+      link_url: `/projects/${x.loc.project_id}/locations/${x.loc.id}?tab=crew`, related_id: row!.id, group_key: `arrival_late_${row!.id}` }));
+    if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('[arrival] late notice failed', n.error.code); }
+  };
+
   if (v.action === 'arrival_get') {
     const address = [x.loc.address, [x.loc.city, [x.loc.state, x.loc.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
     return json({ ...base, first_name: x.person.first_name, role: x.asg.role_label,
       poc: x.loc.poc_name || x.loc.poc_phone ? { name: x.loc.poc_name ?? null, phone: x.loc.poc_phone ?? null } : null,
-      route: routeUrls({ ...site, address }), arrival: state(row),
+      route: routeUrls({ ...site, address }), map_app: (MAP_APPS as readonly string[]).includes(x.person.map_app) ? x.person.map_app : null, arrival: state(row),
       checkin: x.checkinOut });
+  }
+
+  if (v.action === 'arrival_map_app') {
+    const u = await db.from('personnel').update({ map_app: v.app }).eq('id', x.person.id);
+    if (u.error) throw u.error;
+    return json({ ok: true, map_app: v.app });
   }
 
   const pos = typeof v.lat === 'number' && typeof v.lng === 'number' ? { lat: v.lat, lng: v.lng } : null;
   const f = fence(site, pos);
 
   if (v.action === 'arrival_check') return json({ ok: true, in_geofence: f.inside, has_fence: f.has });
+
+  if (v.action === 'arrival_depart') {
+    // "Start route" = leaving now: the time, and one location point when they allowed it. Recorded once per shift.
+    if (row?.arrived_at || row?.departed_at) return json({ ok: true, arrival: state(row) });
+    const allowed = arrivalAllowed(reportAt, x.zone, now);
+    if (allowed !== 'ok') return json({ error: allowed }, 409);
+    const est = estimateCommute({ saved: await savedCommute(db, x.person.id, x.loc.id), from: pos, home: { lat: x.person.home_lat, lng: x.person.home_lng }, site });
+    await patch({ departed_at: nowIso, departed_lat: pos?.lat ?? null, departed_lng: pos?.lng ?? null, departed_accuracy_m: pos ? v.accuracy ?? null : null,
+      eta_at: est ? new Date(now + est.minutes * 60_000).toISOString() : null, eta_source: est?.source ?? null, eta_confirmed_at: null });
+    // Only the latest trip keeps its departure: earlier days keep their arrival record and nothing else.
+    const old = await db.from('assignment_arrivals').update({ departed_at: null, departed_lat: null, departed_lng: null, departed_accuracy_m: null, eta_at: null, eta_source: null, eta_confirmed_at: null, leave_by_at: null, updated_at: nowIso })
+      .eq('location_assignment_id', x.c.location_assignment_id).lt('work_date', workDate).not('departed_at', 'is', null);
+    if (old.error) console.error('[arrival] old trip cleanup failed', old.error.code);
+    await lateNotice();
+    return json({ ok: true, arrival: state(row) });
+  }
+
+  if (v.action === 'arrival_eta') {
+    if (!row?.departed_at || row.arrived_at) return json({ error: 'not_available', arrival: state(row) }, 409);
+    const eta = new Date(clampEta(Date.parse(v.eta_at), Date.parse(row.departed_at))).toISOString();
+    await patch({ eta_at: eta, eta_confirmed_at: nowIso, ...(row.eta_at && Math.abs(Date.parse(row.eta_at) - Date.parse(eta)) < 60_000 ? {} : { eta_source: 'typed' }) });
+    await lateNotice();
+    return json({ ok: true, arrival: state(row) });
+  }
 
   // arrived
   if (row?.arrived_at) return json({ ok: true, arrival: state(row) });
@@ -73,12 +128,17 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   let bytes: Uint8Array;
   try { bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)); } catch { return json({ error: 'bad_signature' }, 400); }
   if (bytes.length < 100 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return json({ error: 'bad_signature' }, 400);
-  const path = `arrival-signatures/${x.person.id}/${x.c.location_assignment_id}.png`;
+  const path = `arrival-signatures/${x.person.id}/${x.c.location_assignment_id}-${workDate}.png`;
   const up = await db.storage.from('project-documents').upload(path, bytes, { contentType: 'image/png', upsert: false });
   if (up.error) { const ex = await db.storage.from('project-documents').download(path); if (!ex.data) return json({ error: 'unavailable' }, 500); }
   await patch({ arrived_at: nowIso, arrived_lat: pos?.lat ?? null, arrived_lng: pos?.lng ?? null, arrived_accuracy_m: v.accuracy ?? null, in_geofence: f.inside, distance_m: f.distance,
     off_site_reason: offSite ? reason : null, needs_review: offSite, signature_path: path });
-  const who = [x.person.first_name, x.person.last_name].filter(Boolean).join(' ');
+  // Commute = arrival - departure, the latest value only, kept on the person's place on this site's roster.
+  const commute = offSite ? null : commuteFromTrip(row!.departed_at, now);
+  if (commute != null) {
+    const cu = await db.from('location_assignments').update({ commute_minutes: commute, commute_updated_at: nowIso }).eq('id', x.c.location_assignment_id);
+    if (cu.error) console.error('[arrival] commute save failed', cu.error.code);
+  }
   // Counts as the first-day check-in, so the no-show steps stop. Nothing is written to visits, punches or time entries.
   if (x.checkin?.status === 'booked') {
     const u = await db.from('assignment_checkins').update({ status: 'checked_in', checked_in_at: nowIso, checked_in_via: 'link', updated_at: nowIso }).eq('id', x.checkin.id).eq('status', 'booked');
@@ -87,7 +147,7 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   const log = await db.from('audit_logs').insert({ user_email: 'worker link', action_type: 'arrival_confirmed', resource_type: 'personnel', resource_id: x.person.id, changes_before: {},
     changes_after: { arrived_at: nowIso, in_geofence: f.inside, needs_review: offSite }, metadata: { personnel_name: who, location_id: x.loc.id, location_name: x.loc.name, location_assignment_id: x.c.location_assignment_id, clock_in: false }, success: true });
   if (log.error) console.error('[arrival] audit failed', log.error.code);
-  if (offSite && !String(x.loc.name).startsWith('ZZ TEST')) {
+  if (offSite && !test) {
     const staff = await db.from('user_roles').select('user_id').in('role', ['admin', 'manager']);
     const rows = [...new Set((staff.data ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({ user_id, title: `Arrival off site: ${who}`,
       message: `${who} confirmed arrival for ${x.loc.name} ${pos ? 'from outside the site area' : 'without a location reading'}. Reason: ${reason}`, notification_type: 'arrival_review', is_read: false, priority: 'high',

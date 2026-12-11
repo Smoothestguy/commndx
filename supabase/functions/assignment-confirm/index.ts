@@ -10,6 +10,7 @@ import { cleanGear, confirmStatus, shiftOptions } from '../_shared/assignmentCon
 import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
 import { arrivalActions, handleArrival, isArrivalAction } from './arrival.ts';
 import { onMyWayAllowed } from '../_shared/arrival.ts';
+import { workerShift } from '../_shared/rosterRules.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const schema = z.discriminatedUnion('action', [
@@ -47,7 +48,7 @@ Deno.serve(async (req) => {
     const [asg, loc, person] = await Promise.all([
       db.from('location_assignments').select('id,status,unassigned_at,role_label,shift_choice').eq('id', c.location_assignment_id).maybeSingle(),
       db.from('project_locations').select('id,name,address,city,state,zip,timezone,status,project_id,day_shift_start,night_shift_start,day_shift_end,night_shift_end,lat,lng,geofence_radius_m,poc_name,poc_phone').eq('id', c.location_id).maybeSingle(),
-      db.from('personnel').select('id,first_name,last_name,phone,email,shirt_size,pants_waist,pants_length,boot_size,own_ppe').eq('id', c.personnel_id).maybeSingle(),
+      db.from('personnel').select('id,first_name,last_name,phone,email,shirt_size,pants_waist,pants_length,boot_size,own_ppe,map_app,home_lat,home_lng').eq('id', c.personnel_id).maybeSingle(),
     ]);
     if (asg.error) throw asg.error; if (loc.error) throw loc.error; if (person.error) throw person.error;
     if (!asg.data || !loc.data || !person.data) return json({ error: 'not_found' }, 404);
@@ -72,7 +73,8 @@ Deno.serve(async (req) => {
       eta_at: checkin.on_my_way_at && checkin.eta_minutes != null ? new Date(Date.parse(checkin.on_my_way_at) + checkin.eta_minutes * 60_000).toISOString() : null,
       back_requested: !!checkin.reinstate_requested_at, needs_onboarding: asg.data.status === 'pending',
     } : null;
-    if (isArrivalAction(v.action)) return await handleArrival(db, v, { c, asg: asg.data, loc: loc.data, person: person.data, checkin, checkinOut, zone, ended });
+    if (isArrivalAction(v.action)) return await handleArrival(db, v, { c, asg: asg.data, loc: loc.data, person: person.data, checkin, checkinOut, zone, ended,
+      myStart: String((workerShift(asg.data.shift_choice) === 'night' ? loc.data.night_shift_start || project.data?.night_shift_start || '18:00' : loc.data.day_shift_start || project.data?.day_shift_start || '06:00')).slice(0, 5) });
 
     const report = c.report_at ? localStamp(c.report_at, zone) : null;
     const contacts = contactsOf(person.data.phone, person.data.email);
@@ -143,8 +145,9 @@ Deno.serve(async (req) => {
     if (v.action === 'on_my_way') {
       // The time is what the worker typed. Nothing is tracked or calculated. On a site without check-in it is kept
       // on the arrival record, which exists once an arrival link was sent.
-      const arr = await db.from('assignment_arrivals').select('id,report_at,arrived_at').eq('location_assignment_id', c.location_assignment_id).maybeSingle();
-      if (arr.error) throw arr.error;
+      const arrs = await db.from('assignment_arrivals').select('id,report_at,arrived_at').eq('location_assignment_id', c.location_assignment_id).order('work_date', { ascending: false }).limit(1);
+      if (arrs.error) throw arrs.error;
+      const arr = { data: arrs.data?.[0] ?? null };
       const ok = onMyWayAllowed({ checkinStatus: checkin?.status ?? null, startAt: checkin?.start_at ?? null, reportAt: arr.data?.report_at ?? null, hasArrival: !!arr.data, arrived: !!arr.data?.arrived_at }, Date.now());
       if (ok !== 'ok') return json({ error: ok }, 409);
       const etaAt = new Date(Date.now() + v.eta_minutes * 60_000).toISOString();

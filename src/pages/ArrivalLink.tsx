@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, MapPin, Navigation, Phone } from "lucide-react";
+import { CheckCircle2, Loader2, MapPin, Phone } from "lucide-react";
 import { SEO } from "@/components/SEO";
 import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { Button } from "@/components/ui/button";
@@ -15,31 +15,31 @@ import { usePublicLang } from "@/lib/publicLang";
 import { isLocked, type LinkLock } from "@/lib/linkGate";
 import { callAssignmentLink as call, siteStamp } from "@/lib/assignmentLink";
 import { CHECKIN_TEXT, CantMakeIt, CheckinCards, type WorkerCheckin } from "@/components/checkin/WorkerCheckinCards";
-import { clockLabel } from "../../supabase/functions/_shared/arrival";
+import { clockLabel, type MapApp } from "../../supabase/functions/_shared/arrival";
+import { StartRouteCard, type RouteArrival } from "@/components/checkin/StartRouteCard";
 
-// Day-one arrival page behind the personal link in the assignment message. The link alone shows the site, city and
-// report time. After the code on this phone: POC, a route button (the address is inside the map link, never printed),
-// the same check-in buttons as the assignment page, and "I've arrived" with one GPS reading and a signature.
-// Nothing is tracked: location is read only when the person presses "I've arrived". An arrival is not a clock-in.
-type Arrival = { can_arrive: "ok" | "too_early" | "too_late"; arrived_at: string | null; in_geofence: boolean | null; needs_review: boolean; eta_at: string | null; has_fence: boolean; can_on_my_way: boolean };
+// Arrival page behind the personal link in the assignment message. The link alone shows the site, city and report
+// time. After the code on this phone: POC, "Start route" (leaving now: the time, one optional location point, an ETA
+// they can adjust, then their map app; the address is inside the map link, never printed), the first-day check-in
+// buttons, and "I've arrived" with one location reading and a signature. Nothing is tracked in between.
+// An arrival is not a clock-in.
+type Arrival = RouteArrival & { in_geofence: boolean | null; needs_review: boolean; has_fence: boolean };
 type Base = { ok: true; location: { name: string; city?: string }; report_at: string | null; zone: string };
-type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: { google: string; apple: string } | null; arrival: Arrival; checkin: WorkerCheckin | null };
+type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null };
 type Locked = Base & LinkLock;
 
 const TEXT = {
   en: {
-    title: "Day-one arrival", seo: "Your Fairfield Response Group day-one arrival link.", hi: (n: string) => `Hi ${n}, your first day is at`, report: "Report", role: "Role", poc: "Site contact",
-    route: "Start route", noRoute: "Directions are not available yet. Text us for help.",
-    arrive: "I've arrived", early: "You can confirm your arrival on your first day.", late: "This arrival link has closed. Tell your crew lead you are on site.",
+    title: "Your arrival", seo: "Your Fairfield Response Group arrival link.", hi: (n: string) => `Hi ${n}, your shift is at`, report: "Report", role: "Role", poc: "Site contact",
+    arrive: "I've arrived", early: "You can confirm your arrival on the day of your shift.", late: "This arrival link has closed. Tell your crew lead you are on site.",
     signTitle: "Confirm your arrival", sign: "Sign with your finger", clear: "Clear", confirm: "Confirm arrival", cancel: "Back",
     offSite: "You don't appear to be at the site. Tell us why, and the office will review it.", noGps: "We couldn't read your location. Tell us why, and the office will review it.", reason: "Reason", reading: "Reading your location…",
     arrived: (t: string) => `Arrived ${t} ✓`, arrivedNote: "This is not a clock-in. Clock in and out the usual way.", review: "The office will review this arrival.",
     expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Text us at", retry: "Try again",
   },
   es: {
-    title: "Llegada del primer día", seo: "Tu enlace de llegada del primer día con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, tu primer día es en`, report: "Preséntate", role: "Puesto", poc: "Contacto del sitio",
-    route: "Iniciar ruta", noRoute: "Las indicaciones aún no están disponibles. Envíanos un mensaje.",
-    arrive: "Ya llegué", early: "Podrás confirmar tu llegada en tu primer día.", late: "Este enlace de llegada ya cerró. Avisa a tu jefe de cuadrilla que estás en el sitio.",
+    title: "Tu llegada", seo: "Tu enlace de llegada con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, tu turno es en`, report: "Preséntate", role: "Puesto", poc: "Contacto del sitio",
+    arrive: "Ya llegué", early: "Podrás confirmar tu llegada el día de tu turno.", late: "Este enlace de llegada ya cerró. Avisa a tu jefe de cuadrilla que estás en el sitio.",
     signTitle: "Confirma tu llegada", sign: "Firma con tu dedo", clear: "Borrar", confirm: "Confirmar llegada", cancel: "Atrás",
     offSite: "Parece que no estás en el sitio. Dinos por qué y la oficina lo revisará.", noGps: "No pudimos leer tu ubicación. Dinos por qué y la oficina lo revisará.", reason: "Motivo", reading: "Leyendo tu ubicación…",
     arrived: (t: string) => `Llegaste ${t} ✓`, arrivedNote: "Esto no es registrar tu entrada. Registra tu entrada y salida como siempre.", review: "La oficina revisará esta llegada.",
@@ -126,7 +126,6 @@ export default function ArrivalLink() {
     </CardContent></Card>);
   }
 
-  const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
   const time = (iso: string) => clockLabel(iso, info.zone);
   return shell(
     <>
@@ -137,9 +136,7 @@ export default function ArrivalLink() {
           {info.role && <><dt className="text-muted-foreground">{t.role}</dt><dd className="font-medium">{info.role}</dd></>}
           {info.poc && <><dt className="text-muted-foreground">{t.poc}</dt><dd className="font-medium break-words">{info.poc.name}{info.poc.phone && <a className="ml-2 inline-flex items-center gap-1 text-primary underline" href={`tel:${info.poc.phone.replace(/[^\d+]/g, "")}`}><Phone aria-hidden className="h-3.5 w-3.5" />{info.poc.phone}</a>}</dd></>}
         </dl>
-        {info.route
-          ? <Button asChild size="lg" className="h-12 w-full text-base font-semibold"><a href={apple ? info.route.apple : info.route.google} target="_blank" rel="noopener noreferrer" data-testid="start-route"><Navigation aria-hidden className="mr-2 h-5 w-5" />{t.route}</a></Button>
-          : <p className="text-sm text-muted-foreground">{t.noRoute}</p>}
+        {!declined && <StartRouteCard token={token} lang={lang} zone={info.zone} reportAt={info.report_at} route={info.route} mapApp={info.map_app} arrival={a} onArrival={setArrival} />}
       </CardContent></Card>
 
       {declined ? (
@@ -155,7 +152,7 @@ export default function ArrivalLink() {
         </CardContent></Card>
       ) : (
         <>
-          <CheckinCards token={token} lang={lang} zone={info.zone} checkin={info.checkin} canOnMyWay={a.can_on_my_way} etaAt={a.eta_at ?? info.checkin?.eta_at ?? null} onChange={() => { void q.refetch(); }} />
+          <CheckinCards token={token} lang={lang} zone={info.zone} checkin={info.checkin} canOnMyWay={false} etaAt={null} onChange={() => { void q.refetch(); }} />
 
           <Card><CardContent className="space-y-3 p-5" data-testid="arrive-card">
             {a.can_arrive === "too_early" ? <p className="text-sm text-muted-foreground">{t.early}</p>
