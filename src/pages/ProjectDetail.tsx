@@ -41,6 +41,7 @@ import { generateProjectReportPDF } from "@/utils/pdfExport";
 import { ProjectHeaderKpis } from "@/components/project-hub/ProjectHeaderKpis";
 import { ProjectOverviewTab } from "@/components/project-hub/ProjectOverviewTab";
 import { OpenPostingsStrip } from "@/components/project-hub/OpenPostingsStrip";
+import { ProjectPeopleTab } from "@/components/project-hub/ProjectPeople";
 import { ProjectCrewTab } from "@/components/project-hub/ProjectCrewTab";
 import { ProjectFinancialsTab } from "@/components/project-hub/ProjectFinancialsTab";
 import { ProjectTimeEntriesList } from "@/components/project-hub/ProjectTimeEntriesList";
@@ -312,10 +313,11 @@ const ProjectDetail = () => {
           <div className="mb-2 space-y-2">{canArchive && <OpenPostingsStrip projectId={id} locations={locations}/>}<LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
           <ProjectLocationsTab projectId={id} projectName={project.name} deploymentMode={deploymentMode} />
         </TabsContent>
-        <TabsContent value="people" className="space-y-6">
-          {canArchive && <OpenPostingsStrip projectId={id} locations={locations} showEmpty/>}
-          <ProjectPersonnelRosterSection projectId={id}/>
-          <CrewsSection projectId={id} crews={crews} canEdit={canArchive}/>
+        <TabsContent value="people">
+          <ProjectPeopleTab projectId={id} locations={locations} canManage={canArchive}>
+            <ProjectPersonnelRosterSection projectId={id}/>
+            <CrewsSection projectId={id} crews={crews} canEdit={canArchive}/>
+          </ProjectPeopleTab>
         </TabsContent>
         <TabsContent value="financials">
           {canArchive ? <ProjectFinancialsTab projectId={id} project={project} customer={customer} /> : <p className="text-muted-foreground">Financials are available to managers and administrators.</p>}

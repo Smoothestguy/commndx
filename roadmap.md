@@ -589,10 +589,14 @@
 - [x] One neutral question on the arrival page for everyone (EN/ES), Allow / Don't allow; a no is remembered on that assignment; profile switch renamed "Commute logging"
 - [x] Allowed = one point per tap; declined or unanswered = times only; trips logged for everyone, shown to the worker as "Commute" with times only
 - [x] Workers can no longer read trip records directly; staff see only trips over the threshold as Travel lines; Settings → Travel time (admin)
-- [ ] Check in the browser at 390 with a made-up person, tests, publish
+- [x] Checked at 390 with two made-up workers (allow EN, decline ES, trip home), removed afterwards
+- [ ] Not exercised: the profile "Commute logging" switch with a real worker sign-in; the "Heading home" link after a real clock-out on the punch page; a real phone
+- [ ] Owner to confirm: "I've arrived" still reads location once for the on-site check even after "Don't allow" (otherwise every arrival would need a typed reason)
 
 # People tab: Recruiting | Assigned (2026-12-11)
-- [ ] Segmented switch at the top of the project People tab, default Assigned, remembered per device, counts in each label
-- [ ] Recruiting: Postings & applications content (per-location blocks, "No site yet" with Link to site, full titles, duplicate badges; counts new / needs info / approved / pending onboarding); people on a roster are not listed; approved with no site shows "Approved – not assigned" with Assign to site
-- [ ] Assigned: current roster grouped by location (active, then pending onboarding) with sizes, check-in status and the existing People content
-- [ ] Replaces the collapsed-section idea
+- [x] Segmented switch at the top of the project People tab, default Assigned, remembered per device, counts in each label
+- [x] Recruiting: Postings & applications per site, "No site yet" last with Link to site, full titles, Duplicate badge (same title on the same site), counts new / needs info / approved / pending onboarding; people on a site roster are not listed; "Approved – not assigned" with Assign to site
+- [x] Assigned: site rosters grouped by location (active, then pending onboarding) with sizes and check-in status, then the existing project roster and crews
+- [x] Viewed at 390 / 768 / 1280 on a real project (viewing only)
+- [ ] Not exercised: pressing Link to site or Assign to site from this tab (both reuse the existing actions); a non-manager account (sees Assigned only)
+- [ ] The earlier People-tab message this one refines never arrived in this chat; built from this message alone

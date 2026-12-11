@@ -86,7 +86,7 @@ export function placementMessage(r: PlacementResult): { text: string; warn: bool
   }
 }
 
-export const PLACEMENT_KEYS = ["personnel-project-assignments", "project-roster", "project-personnel-roster", "personnel-with-assets", "location-assignments", "location-pending", "location-requirements", "location-staffing-summary", "attendance-roster", "home-daily", "phone-today", "project-locations", "location-authorization", "customer-project-counts", "deployment-alerts", "open-postings", "personnel-current-status"];
+export const PLACEMENT_KEYS = ["project-people", "personnel-project-assignments", "project-roster", "project-personnel-roster", "personnel-with-assets", "location-assignments", "location-pending", "location-requirements", "location-staffing-summary", "attendance-roster", "home-daily", "phone-today", "project-locations", "location-authorization", "customer-project-counts", "deployment-alerts", "open-postings", "personnel-current-status"];
 
 /** Project roster + site roster for an approved application, in one audited server call. Sends nothing to the worker. */
 export async function placeApproved(queryClient: QueryClient, applicationId: string, personnelId: string | null, choice?: SiteChoice): Promise<PlacementResult> {

@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { needsSiteRequests } from "@/lib/needsSite";
-import { offerRosterCatchUp } from "@/lib/rosterCatchUp";
+import { linkRequestToSite } from "@/lib/linkRequestSite";
 
 /** Staffing requests that have no site yet. Picking one links the request, then offers (with a preview) to place its approved people. Nothing is sent. */
 export function NeedsSiteList() {
@@ -34,16 +34,12 @@ export function NeedsSiteList() {
     const site = pick[id]; if (!site) return;
     setSaving(id);
     try {
-      const { data: done, error } = await (supabase as any).from("project_task_orders").update({ location_id: site }).eq("id", id).is("location_id", null).select("id");
-      if (error) throw error;
-      if (!done?.length) throw new Error("This request already has a site. Refresh to see it.");
+      await linkRequestToSite(id, site, qc);
       toast.success("Site saved");
-      await offerRosterCatchUp(id);
     } catch (e: any) {
       toast.error(e?.message || "Could not save the site");
     } finally {
       setSaving(null);
-      for (const key of ["requests-needing-site", "open-postings", "task-orders", "job-postings", "location-staffing", "location-pending", "location-assignments"]) void qc.invalidateQueries({ queryKey: [key] });
     }
   };
   return (
