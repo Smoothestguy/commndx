@@ -622,3 +622,13 @@
 ## AI assistant (Claude, three audiences)
 - [x] Staff assistant, worker help, applicant help, Settings, watcher every 30 minutes
 - [ ] Summarize admin@ mail into the bell: waits on the reply.fairfieldrg.com inbox (owner DNS)
+
+# Project Staffing tab (2026-12-11)
+- [x] Staffing tab between Locations and People; Open postings card replaced by one line on Locations and Event overview
+- [x] Blocks per location, "No site yet" with confirmed Link to site, full titles, Possible duplicate badge, rows open filtered Applications
+- [x] Applications: Project and Location filters, ?project= / ?location= / ?posting= links (desktop and phone)
+- [x] Project tab bar scrolls on phone with the open tab in view
+- [ ] Owner: the People tab still has its own Recruiting view with the same postings; keep both or keep only Staffing?
+- [ ] Owner: 3 open "Water Barrier installation personnel" postings (84 / 0 / 0 applications), "Operators forklift. Tele handlers" open with 0, "Weleka FL Tiger Dam" closed; nothing changed
+- [ ] Spanish tab name "Personal": office screens are English only today
+

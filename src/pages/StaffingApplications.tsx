@@ -3,7 +3,8 @@ import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { useSessionState } from "@/hooks/useSessionState";
 import { useTransientSelection } from "@/hooks/useTransientSelection";
 import { useState, useMemo, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { buildApplyUrl, buildApplyShareUrl } from "@/lib/applyLinks";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -130,12 +131,45 @@ const findExperienceArray = (
   return Array.isArray(value) ? value : null;
 };
 
+const SCOPE_PARAMS = ["project", "location", "posting"] as const;
+
 export default function StaffingApplications() {
   const navigate = useNavigate();
   const [search, setSearch] = useSessionState("applicant-pool:search", "");
   const [projectFilter, setProjectFilter] = useSessionState("applicant-pool:projectFilter", "all");
   const [experienceFilter, setExperienceFilter] = useSessionState("applicant-pool:experienceFilter", "all");
   const [postingFilter, setPostingFilter] = useSessionState("applicant-pool:postingFilter", "all");
+  const [locationFilter, setLocationFilter] = useSessionState("applicant-pool:locationFilter", "all");
+  // Links from a project or site page arrive as ?project= / ?location= / ?posting= and set the filters; a manual
+  // change afterwards clears them from the address so the two never disagree.
+  const [urlParams, setUrlParams] = useSearchParams();
+  const urlScope = SCOPE_PARAMS.map((k) => urlParams.get(k) ?? "").join("|");
+  useEffect(() => {
+    if (urlScope === "||") return;
+    const [project, location, posting] = urlScope.split("|");
+    setProjectFilter(project || "all"); setLocationFilter(location || "all"); setPostingFilter(posting || "all");
+  }, [urlScope]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dropUrlScope = () => {
+    if (urlScope === "||") return;
+    const next = new URLSearchParams(urlParams);
+    for (const k of SCOPE_PARAMS) next.delete(k);
+    setUrlParams(next, { replace: true });
+  };
+  const chooseProject = (v: string) => { dropUrlScope(); setProjectFilter(v); setLocationFilter("all"); };
+  const chooseLocation = (v: string) => { dropUrlScope(); setLocationFilter(v); };
+  const choosePosting = (v: string) => { dropUrlScope(); setPostingFilter(v); };
+  // Sites offered in the filter: the chosen project's, or just the linked site when no project is chosen.
+  const { data: siteOptions = [] } = useQuery({
+    queryKey: ["application-filter-sites", projectFilter, locationFilter],
+    enabled: projectFilter !== "all" || locationFilter !== "all", staleTime: 60000,
+    queryFn: async () => {
+      let q = supabase.from("project_locations").select("id, name").order("name");
+      q = projectFilter !== "all" ? q.eq("project_id", projectFilter) : q.eq("id", locationFilter);
+      const { data, error } = await q;
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showEditPostingDialog, setShowEditPostingDialog] = useState(false);
@@ -175,9 +209,10 @@ export default function StaffingApplications() {
   const listQuery = useMemo(() => ({
     search: settledSearch,
     projectId: projectFilter === "all" ? undefined : projectFilter,
+    locationId: locationFilter === "all" ? undefined : locationFilter,
     postingId: postingFilter === "all" ? undefined : postingFilter,
     experience: experienceFilter === "all" ? undefined : experienceFilter,
-  }), [settledSearch, projectFilter, postingFilter, experienceFilter]);
+  }), [settledSearch, projectFilter, locationFilter, postingFilter, experienceFilter]);
   const { data: tabCounts } = useApplicationTabCounts(listQuery);
   const tabTotal = tabCounts?.[tab];
   // A page past the end (the tab shrank after a decision) falls back to the last page once the total is known.
@@ -275,8 +310,8 @@ export default function StaffingApplications() {
   const postingsWithApplications = useMemo(() => {
     if (!jobPostings || !tabCounts) return [];
     const withApps = new Set(tabCounts.postings);
-    return jobPostings.filter(p => withApps.has(p.id));
-  }, [jobPostings, tabCounts]);
+    return jobPostings.filter(p => withApps.has(p.id) || p.id === postingFilter);
+  }, [jobPostings, tabCounts, postingFilter]);
 
   // Search, project, posting and experience are applied by the database; the table folds and tabs what it is given.
   const filteredApplications = applications;
@@ -618,8 +653,8 @@ export default function StaffingApplications() {
                 />
               </div>
             </div>
-            <Select value={projectFilter} onValueChange={setProjectFilter}>
-              <SelectTrigger className="w-full sm:w-[200px]">
+            <Select value={projectFilter} onValueChange={chooseProject}>
+              <SelectTrigger className="w-full sm:w-[200px]" aria-label="Project filter">
                 <SelectValue placeholder="All Projects" />
               </SelectTrigger>
               <SelectContent>
@@ -631,8 +666,19 @@ export default function StaffingApplications() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={postingFilter} onValueChange={setPostingFilter}>
-              <SelectTrigger className="w-full sm:w-[280px]">
+            <Select value={locationFilter} onValueChange={chooseLocation} disabled={!siteOptions.length}>
+              <SelectTrigger className="w-full sm:w-[200px]" aria-label="Location filter">
+                <SelectValue placeholder="All Locations" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{projectFilter === "all" && locationFilter === "all" ? "All Locations (pick a project)" : "All Locations"}</SelectItem>
+                {siteOptions.map((site) => (
+                  <SelectItem key={site.id} value={site.id}>{site.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={postingFilter} onValueChange={choosePosting}>
+              <SelectTrigger className="w-full sm:w-[280px]" aria-label="Posting filter">
                 <SelectValue placeholder="All Job Postings" />
               </SelectTrigger>
               <SelectContent>

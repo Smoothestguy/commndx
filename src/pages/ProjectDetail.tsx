@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { EventOverview } from '@/components/project-hub/EventOverview';
 import '@/components/project-hub/eventOverview.css';
 import { useProjectTypes } from '@/hooks/useProjectEvent';
@@ -40,7 +40,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { generateProjectReportPDF } from "@/utils/pdfExport";
 import { ProjectHeaderKpis } from "@/components/project-hub/ProjectHeaderKpis";
 import { ProjectOverviewTab } from "@/components/project-hub/ProjectOverviewTab";
-import { OpenPostingsStrip } from "@/components/project-hub/OpenPostingsStrip";
+import { ProjectStaffingTab, StaffingLine } from "@/components/project-hub/ProjectStaffing";
 import { ProjectPeopleTab } from "@/components/project-hub/ProjectPeople";
 import { ProjectCrewTab } from "@/components/project-hub/ProjectCrewTab";
 import { ProjectFinancialsTab } from "@/components/project-hub/ProjectFinancialsTab";
@@ -108,6 +108,15 @@ const ProjectDetail = () => {
       } else setSearchParams(next, { replace: true });
     }
   }, [tabParam, activeTab, searchParams, setSearchParams, id, navigate]);
+
+  // Phones: the tab bar scrolls sideways, and the open tab is brought into view so none looks cut off.
+  const tabStrip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = tabStrip.current, tab = box?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+    if (!box || !tab) return;
+    const boxRect = box.getBoundingClientRect(), tabRect = tab.getBoundingClientRect();
+    box.scrollTo({ left: Math.max(0, box.scrollLeft + tabRect.left - boxRect.left - (boxRect.width - tabRect.width) / 2) });
+  }, [activeTab, project?.id, canArchive]);
 
   // "Rate crew for <project>" bell item lands here with ?rate_crew=1.
   const rateCrewParam = searchParams.get("rate_crew");
@@ -298,20 +307,24 @@ const ProjectDetail = () => {
 
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <div className="overflow-x-auto -mx-1 px-1 mb-4 min-[1180px]:mb-2">
+        <div ref={tabStrip} className="relative overflow-x-auto overscroll-x-contain -mx-1 px-1 mb-4 min-[1180px]:mb-2" data-testid="project-tabs">
           <TabsList className="w-max">
             <TabsTrigger value="event">Event overview</TabsTrigger>
             <TabsTrigger value="locations">Locations</TabsTrigger>
+            {canArchive && <TabsTrigger value="staffing">Staffing</TabsTrigger>}
             <TabsTrigger value="people">People</TabsTrigger>
             <TabsTrigger value="financials">Financials</TabsTrigger>
             <TabsTrigger value="docs">Docs &amp; Activity</TabsTrigger>
           </TabsList>
         </div>
 
-        <TabsContent value="event" className="space-y-4">{canArchive && <OpenPostingsStrip projectId={id} locations={locations}/>}<EventOverview project={project} locations={locations}/></TabsContent>
+        <TabsContent value="event" className="space-y-4">{canArchive && <StaffingLine projectId={id} onOpen={() => setActiveTab("staffing")}/>}<EventOverview project={project} locations={locations}/></TabsContent>
         <TabsContent value="locations">
-          <div className="mb-2 space-y-2">{canArchive && <OpenPostingsStrip projectId={id} locations={locations}/>}<LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
+          <div className="mb-2 space-y-2">{canArchive && <StaffingLine projectId={id} onOpen={() => setActiveTab("staffing")}/>}<LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
           <ProjectLocationsTab projectId={id} projectName={project.name} deploymentMode={deploymentMode} />
+        </TabsContent>
+        <TabsContent value="staffing">
+          {canArchive ? <ProjectStaffingTab projectId={id} locations={locations} canManage={canArchive}/> : <p className="text-muted-foreground">Staffing is available to managers and administrators.</p>}
         </TabsContent>
         <TabsContent value="people">
           <ProjectPeopleTab projectId={id} locations={locations} canManage={canArchive}>

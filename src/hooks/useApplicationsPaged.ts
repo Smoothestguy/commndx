@@ -3,12 +3,12 @@ import { supabase } from "@/integrations/supabase/client";
 import type { AppTab } from "@/lib/applicationTabs";
 import type { Application } from "@/integrations/supabase/hooks/useStaffingApplications";
 
-export interface ApplicationListQuery { search: string; projectId?: string; postingId?: string; experience?: string }
+export interface ApplicationListQuery { search: string; projectId?: string; locationId?: string; postingId?: string; experience?: string }
 export type ApplicationTabCounts = Record<AppTab, number> & { postings: string[] };
 
 const FULL = "*, applicants (*), job_postings (*, project_task_orders (*, projects:project_id (name)))";
 const FOLD = "id,status,applicant_id,job_posting_id,submitted_at,created_at,job_postings(project_task_orders(title))";
-const args = (q: ApplicationListQuery) => ({ p_search: q.search.trim(), p_project: q.projectId ?? null, p_posting: q.postingId ?? null, p_experience: q.experience ?? null });
+const args = (q: ApplicationListQuery) => ({ p_search: q.search.trim(), p_project: q.projectId ?? null, p_posting: q.postingId ?? null, p_experience: q.experience ?? null, p_location: q.locationId ?? null });
 // The database decides the tab, the search and who is folded under an approval; the browser never loads the whole list.
 const db = supabase as unknown as { rpc: (fn: string, a?: Record<string, unknown>) => any };
 

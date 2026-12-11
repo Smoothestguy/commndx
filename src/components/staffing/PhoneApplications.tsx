@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { APP_TABS, type AppTab } from "@/lib/applicationTabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PHONE_APPLICATIONS_KEY, usePhoneApplicationCounts, usePhoneApplicationDetail, usePhoneApplicationPage, type PhoneApplicationCard } from "@/hooks/usePhoneApplications";
+import { PHONE_APPLICATIONS_KEY, usePhoneApplicationCounts, usePhoneApplicationDetail, usePhoneApplicationPage, usePhoneScopePostings, type PhoneApplicationCard, type PhoneScope } from "@/hooks/usePhoneApplications";
 import { useApplicantThumbs, useApplicationCardExtras } from "@/hooks/useApplicationCardExtras";
 import { useUserRole } from "@/hooks/useUserRole";
 import { PHONE_DEFAULT_SIZE, PHONE_SIZE_KEY, pageWindow, readPageSize, savePageSize } from "@/lib/pageSize";
@@ -27,8 +28,35 @@ const AssignToSiteDialog = lazy(() => import("@/components/staffing/AssignToSite
 const ago = (a: PhoneApplicationCard) => { const at = a.submitted_at || a.created_at; return at ? `${formatDistanceToNowStrict(new Date(at))} ago` : ""; };
 
 /** Phone applicants list: one page of light cards (20 unless this phone chose another size), photos and site chips batched per page, counts and search on the server, full application only when a card is opened. */
-export function PhoneApplications({ postingId }: { postingId?: string }) {
+export function PhoneApplications({ postingId: routePosting }: { postingId?: string }) {
   const [params, setParams] = useSearchParams();
+  // Links from a project or site page: ?project= / ?location= / ?posting=.
+  const postingId = routePosting ?? params.get("posting") ?? undefined;
+  const projectId = postingId ? undefined : params.get("project") ?? undefined;
+  const locationId = postingId ? undefined : params.get("location") ?? undefined;
+  const scope: PhoneScope = { postingId, projectId, locationId };
+  const scopePostings = usePhoneScopePostings(scope);
+  // undefined = still finding the postings; null = no project or site filter.
+  const postingIds = postingId || !(projectId || locationId) ? null : scopePostings.data;
+  const setScope = (next: { project?: string; location?: string }) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    for (const k of ["project", "location", "posting", "page"]) n.delete(k);
+    if (next.project) n.set("project", next.project);
+    if (next.location) n.set("location", next.location);
+    return n;
+  });
+  const projects = useQuery({
+    queryKey: [PHONE_APPLICATIONS_KEY, "projects"], enabled: !routePosting, staleTime: 300000,
+    queryFn: async () => { const r = await (supabase as any).from("projects").select("id,name").is("deleted_at", null).order("name").limit(300); if (r.error) throw r.error; return (r.data ?? []) as { id: string; name: string }[]; },
+  });
+  const sites = useQuery({
+    queryKey: [PHONE_APPLICATIONS_KEY, "sites", projectId ?? null, locationId ?? null], enabled: !routePosting && !!(projectId || locationId), staleTime: 60000,
+    queryFn: async () => {
+      let q = (supabase as any).from("project_locations").select("id,name,project_id").order("name");
+      q = projectId ? q.eq("project_id", projectId) : q.eq("id", locationId);
+      const r = await q; if (r.error) throw r.error; return (r.data ?? []) as { id: string; name: string; project_id: string }[];
+    },
+  });
   const tab: AppTab = APP_TABS.find((t) => t.value === params.get("tab"))?.value ?? "new";
   const urlTerm = params.get("q") ?? "";
   const [term, setTerm] = useState(urlTerm);
@@ -48,11 +76,11 @@ export function PhoneApplications({ postingId }: { postingId?: string }) {
     return () => clearTimeout(timer);
   }, [term, urlTerm, setParams]);
 
-  const counts = usePhoneApplicationCounts(urlTerm, postingId);
+  const counts = usePhoneApplicationCounts(urlTerm, scope, postingIds);
   const total = counts.data?.[tab];
   // A page past the end (the tab shrank after a decision) falls back to the last page once the total is known.
   const page = total === undefined ? urlPage : pageWindow(urlPage, size, total).page;
-  const list = usePhoneApplicationPage(tab, urlTerm, postingId, page, size);
+  const list = usePhoneApplicationPage(tab, urlTerm, scope, postingIds, page, size);
   const detail = usePhoneApplicationDetail(openId);
   const posting = useQuery({
     queryKey: [PHONE_APPLICATIONS_KEY, "posting", postingId], enabled: !!postingId,
@@ -87,8 +115,21 @@ export function PhoneApplications({ postingId }: { postingId?: string }) {
       <header className="space-y-1">
         {postingId && <Link to={order?.project_id ? `/projects/${order.project_id}` : "/staffing/applications"} className="inline-flex min-h-11 items-center gap-1 text-sm text-primary"><ArrowLeft className="h-4 w-4" />{order?.projects?.name || "All applicants"}</Link>}
         <h1 className="text-lg font-semibold leading-tight">{postingId ? order?.title || "Posting" : "Applicants"}</h1>
-        {postingId && <Link to="/staffing/applications" className="text-xs text-muted-foreground underline">See applicants for every posting</Link>}
+        {postingId && <Link to="/staffing/applications" className="inline-flex min-h-11 items-center text-xs text-muted-foreground underline">See applicants for every posting</Link>}
       </header>
+
+      {!routePosting && !postingId && (
+        <div className="grid grid-cols-2 gap-2" data-testid="applicant-scope">
+          <Select value={projectId ?? sites.data?.find((s) => s.id === locationId)?.project_id ?? "all"} onValueChange={(v) => setScope(v === "all" ? {} : { project: v })}>
+            <SelectTrigger aria-label="Project filter" className="h-11 min-w-0"><SelectValue placeholder="All projects" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All projects</SelectItem>{(projects.data ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={locationId ?? "all"} disabled={!sites.data?.length} onValueChange={(v) => setScope({ project: projectId ?? sites.data?.find((s) => s.id === locationId)?.project_id, location: v === "all" ? undefined : v })}>
+            <SelectTrigger aria-label="Location filter" className="h-11 min-w-0"><SelectValue placeholder="All sites" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All sites</SelectItem>{(sites.data ?? []).map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -104,7 +145,7 @@ export function PhoneApplications({ postingId }: { postingId?: string }) {
         ))}
       </div>
 
-      {list.isLoading ? [0, 1, 2, 3, 4].map((k) => <Skeleton key={k} className="h-[76px] w-full rounded-xl" />)
+      {list.isLoading || postingIds === undefined ? [0, 1, 2, 3, 4].map((k) => <Skeleton key={k} className="h-[76px] w-full rounded-xl" />)
         : list.error ? <p role="alert" className="text-sm text-destructive">Applicants could not load. <Button variant="link" className="h-auto p-0" onClick={() => void list.refetch()}>Retry</Button></p>
         : cards.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{urlTerm ? "No one matches that search in this tab." : "No one here right now."}</p>
         : <ul className="space-y-2">{cards.map((a) => {

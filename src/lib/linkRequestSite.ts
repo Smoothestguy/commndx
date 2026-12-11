@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { offerRosterCatchUp } from "@/lib/rosterCatchUp";
 
-export const SITE_LINK_KEYS = ["requests-needing-site", "open-postings", "task-orders", "job-postings", "location-staffing", "location-pending", "location-assignments", "project-people"];
+export const SITE_LINK_KEYS = ["requests-needing-site", "open-postings", "task-orders", "job-postings", "location-staffing", "location-pending", "location-assignments", "project-people", "project-staffing"];
 /** Link a staffing request that has no site yet to a site, then offer (with a preview) to place its approved people. Nothing is sent. */
 export async function linkRequestToSite(requestId: string, siteId: string, qc: QueryClient): Promise<void> {
   try {

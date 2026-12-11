@@ -16406,6 +16406,7 @@ export type Database = {
       applications_tab_counts: {
         Args: {
           p_experience?: string
+          p_location?: string
           p_posting?: string
           p_project?: string
           p_search?: string
@@ -16415,6 +16416,7 @@ export type Database = {
       applications_tab_rows: {
         Args: {
           p_experience?: string
+          p_location?: string
           p_posting?: string
           p_project?: string
           p_search?: string
@@ -17428,6 +17430,7 @@ export type Database = {
           vendor_id: string
         }[]
       }
+      project_staffing_summary: { Args: { p_project: string }; Returns: Json }
       project_vendor_names: {
         Args: { p_project: string }
         Returns: {
