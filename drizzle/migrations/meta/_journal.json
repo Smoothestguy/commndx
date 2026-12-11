@@ -1093,6 +1093,13 @@
       "when": 1797008429191,
       "tag": "0155_vendor_pages_and_personnel_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1797008676701,
+      "tag": "0156_recruiting_blocked_gate",
+      "breakpoints": true
     }
   ]
 }

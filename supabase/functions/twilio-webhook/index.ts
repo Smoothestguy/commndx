@@ -3,6 +3,7 @@ import { buildMetadata, previewFor, storeMedia, type MediaItem } from "../_share
 import { availabilityConfirmation, parseAvailabilityReply } from "../_shared/availabilityReply.ts";
 import { CONSENT_CONFIRMATION, isOptInReply, isStopReply } from "../_shared/consentReply.ts";
 import { decideJobsReply, isJobsKeyword, LINK_TTL_HOURS, MAX_JOBS_IN_REPLY, randomToken, safeEqual, sha256Hex, twilioSignature, twiml } from "../_shared/applyShortcuts.ts";
+import { recruitingGate } from "../_shared/recruitingGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -394,6 +395,8 @@ async function buildJobsReply(req: Request, formData: FormData, supabase: any, p
   if (optErr) throw optErr; // fail closed: no reply when opt-out status is unknown
   const optedOut = (opted || []).some((a: { phone: string | null }) => getPhoneDigits(a.phone || "") === phone);
   if (optedOut) return decideJobsReply({ body, optedOut: true, links: [] }).reply;
+  // Job links go only to our contract labor and applicants: agency or customer personnel and office staff get no reply.
+  if ((await recruitingGate(supabase, { phones: [phone] })).phone(phone)) { console.warn("JOBS: not sent to agency, customer or office staff"); return null; }
 
   const { data: postings, error } = await supabase.from("job_postings")
     .select("id, public_token, created_at, project_task_orders(title)")

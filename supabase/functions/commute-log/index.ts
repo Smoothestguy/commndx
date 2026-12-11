@@ -7,6 +7,7 @@ import { service, json } from '../_shared/signinJobs.ts';
 import { requireCaller } from '../_shared/requireCaller.ts';
 import { workerTrip } from '../_shared/commute.ts';
 import { setTracking, TRIP_WORKER } from '../_shared/travelRun.ts';
+import { commuteApplies, personKind } from '../_shared/recruitingGate.ts';
 
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('my') }),
@@ -26,6 +27,7 @@ Deno.serve(async (req) => {
     const me = await db.from('personnel').select('id,first_name,last_name,travel_tracking').eq('user_id', caller.uid).maybeSingle();
     if (me.error) throw me.error;
     if (!me.data) return json({ ok: true, worker: false, on: false, trips: [] });
+    if (!commuteApplies(await personKind(db, me.data.id))) return json({ ok: true, worker: false, on: false, trips: [] });
     let on = !!me.data.travel_tracking;
     if (v.action === 'my_toggle' && on !== v.on) {
       // Off from the profile also counts as "no" on the sites they are on now, so those links do not ask again.

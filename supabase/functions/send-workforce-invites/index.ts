@@ -8,6 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { isNoEmail } from "../_shared/noEmail.ts";
 import { contentFor } from "../_shared/emailTemplates.ts";
 import { loadTemplate, sendTemplateEmail, UNSUBSCRIBED } from "../_shared/emailSend.ts";
+import { NOT_RECRUITABLE, recruitingGate } from "../_shared/recruitingGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -162,6 +163,8 @@ Deno.serve(async (req) => {
     };
     const results: Result[] = [];
     const eligible: any[] = [];
+    // Only our contract labor and applicants get job invites, by text or email.
+    const gate = await recruitingGate(service, { applicantIds: (applicants ?? []).map((a) => a.id), phones: (applicants ?? []).map((a) => a.phone), emails: (applicants ?? []).map((a) => a.email) });
 
     for (const a of applicants ?? []) {
       const name = `${a.first_name ?? ""} ${a.last_name ?? ""}`.trim();
@@ -169,6 +172,7 @@ Deno.serve(async (req) => {
         applicant_id: a.id, name, phone: a.phone, email: a.email,
         sms: "skipped", email_status: "skipped",
       };
+      if (gate.blocks({ applicantId: a.id, phone: a.phone, email: a.email })) { results.push({ ...base, reason: NOT_RECRUITABLE }); continue; }
       if (opts.exclude_do_not_rehire && a.do_not_rehire) {
         results.push({ ...base, reason: "do not rehire" });
         continue;

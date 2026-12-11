@@ -101,6 +101,7 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
 
   if (v.action === 'travel_opt') {
     // Everyone is asked, whatever the distance. "Don't allow" is remembered on this assignment so it does not ask again.
+    if (!(await travel())) return json({ error: 'not_available' }, 409);
     await setTracking(db, x.person, v.on, 'worker link', v.on ? [] : [x.c.location_assignment_id]);
     x.person.travel_tracking = v.on;
     if (!v.on) x.asg.commute_declined_at = x.asg.commute_declined_at ?? nowIso;
@@ -108,6 +109,7 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   }
   if (v.action === 'travel_return_start') {
     const cur = await travel();
+    if (!cur) return json({ error: 'not_available' }, 409);
     if (cur.open_return) return json({ ok: true, travel: cur });
     if (!cur.can_return) return json({ error: 'not_available' }, 409);
     await openTrip(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, workDate: today, direction: 'from_work', at: nowIso, pos: tap });

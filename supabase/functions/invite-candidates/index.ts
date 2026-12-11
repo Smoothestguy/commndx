@@ -9,6 +9,7 @@ import { sendText, siteUrl, staffUser } from '../_shared/twilioSend.ts';
 import { sha256Hex } from '../_shared/applyShortcuts.ts';
 import { HIDDEN_LABEL, LINK_PLACEHOLDER_CODE, inviteSource, newInviteCode, shortLink, unknownTags } from '../_shared/inviteMessage.ts';
 import { bindingProblem, buildInviteText, langFor, type LinkRow, type PostingMeta, type SendRow, type Templates } from '../_shared/inviteRender.ts';
+import { NOT_RECRUITABLE, recruitingGate } from '../_shared/recruitingGate.ts';
 
 const Key = z.string().regex(/^[wa]:[0-9a-f-]{36}$/);
 const Common = { posting_id: z.string().uuid(), position_id: z.string().uuid().nullable().optional(), message_en: z.string().trim().min(1).max(1000), message_es: z.string().trim().max(1000).optional() };
@@ -85,12 +86,15 @@ Deno.serve(async (req) => {
     const byKey = new Map<string, SendRow>((await loadRows([...new Set(v.keys)])).map((r) => [r.key, r]));
     const results: Result[] = [];
     const rehearsal: { key: string; first_name: string | null; language: string; text: string; chars: number; segments: number }[] = [];
+    // Only our contract labor and applicants get recruiting texts: never agency or customer personnel or office staff.
+    const gate = await recruitingGate(db, { phones: [...byKey.values()].map((r) => r.phone), personnelIds: [...byKey.values()].map((r) => r.personnel_id), applicantIds: [...byKey.values()].map((r) => r.applicant_id) });
     const seen = new Set<string>();
     let aborted = 0;
     for (const key of [...new Set(v.keys)]) {
       const r = byKey.get(key);
       if (!r) { results.push({ key, name: '', status: 'skipped', error: 'Not on the candidate list' }); continue; }
       if (r.hidden_reason) { results.push({ key, name: r.full_name, status: 'skipped', error: HIDDEN_LABEL[r.hidden_reason] ?? r.hidden_reason }); continue; }
+      if (gate.blocks({ phone: r.phone, personnelId: r.personnel_id, applicantId: r.applicant_id })) { results.push({ key, name: r.full_name, status: 'skipped', error: `Not sent: ${NOT_RECRUITABLE}` }); continue; }
       if (!r.has_consent) { results.push({ key, name: r.full_name, status: 'skipped', error: 'No text consent' }); continue; }
       if (!r.phone || r.phone.length !== 10 || seen.has(r.phone)) { results.push({ key, name: r.full_name, status: 'skipped', error: 'No valid mobile number' }); continue; }
       seen.add(r.phone);

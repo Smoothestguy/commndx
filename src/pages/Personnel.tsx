@@ -57,13 +57,14 @@ import { TagFilter } from "@/components/personnel/PersonnelTags";
 import { PersonnelBulkActions } from "@/components/personnel/PersonnelBulkActions";
 import { BenchList } from "@/components/personnel/BenchList";
 import { matchesAllTags, personnelSegment } from "@/lib/personnelSegment";
+import { usePersonKinds } from "@/lib/personKind";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { Link as RouterLink } from "react-router-dom";
 import { usePersonnelActiveAssignments } from "@/hooks/usePersonnelActiveAssignments";
 import { OnProjectsActions } from "@/components/personnel/OnProjectsActions";
 import type { EnhancedColumn } from "@/components/shared/EnhancedDataTable";
 
-type Seg = "all" | "frg" | "agency" | "customer" | "bench" | "on_projects";
+type Seg = "all" | "frg" | "agency" | "customer" | "office" | "bench" | "on_projects";
 
 const Personnel = () => {
   const isMobile = useIsMobile();
@@ -173,13 +174,19 @@ const Personnel = () => {
   // Managers only; a saved "On Projects" choice falls back to All for everyone else.
   const seg: Seg = segState === "on_projects" && !canManage ? "all" : segState;
   const isOnProject = (p: { id: string; status?: string | null }) => (p.status ?? "active") === "active" && !!onProjects[p.id]?.length;
+  // Type filter: the derived type (our contract labor / agency / customer / office staff), from existing links only.
+  const kinds = usePersonKinds();
+  const typeOf = (p: { id: string; vendor_id?: string | null; employer_customer_id?: string | null }): "frg" | "agency" | "customer" | "office" => {
+    const k = kinds.data?.[p.id]?.kind;
+    return k ? (k === "contract" ? "frg" : k) : personnelSegment(p);
+  };
   const counts = useMemo(() => {
-    const c = { all: tagged.length, frg: 0, agency: 0, customer: 0, bench: 0, on_projects: 0 };
-    for (const p of tagged) { c[personnelSegment(p)]++; if (p.on_bench) c.bench++; if (isOnProject(p)) c.on_projects++; }
+    const c = { all: tagged.length, frg: 0, agency: 0, customer: 0, office: 0, bench: 0, on_projects: 0 };
+    for (const p of tagged) { c[typeOf(p)]++; if (p.on_bench) c.bench++; if (isOnProject(p)) c.on_projects++; }
     return c;
-  }, [tagged, onProjects]);
+  }, [tagged, onProjects, kinds.data]);
   const visible = useMemo(() => tagged.filter((p) =>
-    seg === "all" ? true : seg === "bench" ? p.on_bench : seg === "on_projects" ? isOnProject(p) : personnelSegment(p) === seg
+    seg === "all" ? true : seg === "bench" ? p.on_bench : seg === "on_projects" ? isOnProject(p) : typeOf(p) === seg
   ).filter((p) => seg !== "customer" || customerId === "all" || p.employer_customer_id === customerId)
    .sort((a, b) => seg === "agency" || seg === "customer"
       ? (customerName(a.employer_customer_id ?? "") ?? vendorName(a.vendor_id ?? "") ?? "").localeCompare(customerName(b.employer_customer_id ?? "") ?? vendorName(b.vendor_id ?? "") ?? "")
@@ -256,9 +263,10 @@ const Personnel = () => {
         <div className={seg === "bench" ? "" : "md:hidden"}><Tabs value={seg} onValueChange={(v) => { setSeg(v as Seg); if (searchParams.get("segment") && v !== "bench") { const n = new URLSearchParams(searchParams); n.delete("segment"); setSearchParams(n, { replace: true }); } if (v === "agency" || v === "customer") setVendorId("all"); }}>
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="all">All <Badge variant="secondary" className="ml-1.5">{counts.all}</Badge></TabsTrigger>
-            <TabsTrigger value="frg">FRG Workforce <Badge variant="secondary" className="ml-1.5">{counts.frg}</Badge></TabsTrigger>
-            <TabsTrigger value="agency">Agency <Badge variant="secondary" className="ml-1.5">{counts.agency}</Badge></TabsTrigger>
+            <TabsTrigger value="frg">Our contract labor <Badge variant="secondary" className="ml-1.5">{counts.frg}</Badge></TabsTrigger>
+            <TabsTrigger value="agency">Agency personnel <Badge variant="secondary" className="ml-1.5">{counts.agency}</Badge></TabsTrigger>
             <TabsTrigger value="customer">Customer personnel <Badge variant="secondary" className="ml-1.5">{counts.customer}</Badge></TabsTrigger>
+            <TabsTrigger value="office">Office staff <Badge variant="secondary" className="ml-1.5">{counts.office}</Badge></TabsTrigger>
             <TabsTrigger value="bench">Bench <Badge variant="secondary" className="ml-1.5">{counts.bench}</Badge></TabsTrigger>
             {canManage && <TabsTrigger value="on_projects">On Projects <Badge variant="secondary" className="ml-1.5">{counts.on_projects}</Badge></TabsTrigger>}
           </TabsList>
@@ -378,7 +386,7 @@ const Personnel = () => {
             searchValue={isMobile ? undefined : search}
             onSearchChange={isMobile ? undefined : setSearch}
             searchable={!isMobile}
-            quickFilters={isMobile ? undefined : (["all", "frg", "agency", "customer", "bench", ...(canManage ? ["on_projects"] : [])] as Seg[]).map(value => ({value,label:({all:"All",frg:"FRG Workforce",agency:"Agency",customer:"Customer personnel",bench:"Bench",on_projects:"On Projects"})[value],count:counts[value]}))}
+            quickFilters={isMobile ? undefined : (["all", "frg", "agency", "customer", "office", "bench", ...(canManage ? ["on_projects"] : [])] as Seg[]).map(value => ({value,label:({all:"All",frg:"Our contract labor",agency:"Agency personnel",customer:"Customer personnel",office:"Office staff",bench:"Bench",on_projects:"On Projects"})[value],count:counts[value]}))}
             quickFilter={seg}
             onQuickFilterChange={changeSegment}
             filterContent={personnelFilterControls}

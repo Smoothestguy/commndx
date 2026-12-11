@@ -3,6 +3,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "https://esm.sh/zod@3.23.8";
 import { markApplicantsContacted } from "../_shared/contactLog.ts";
+import { NOT_RECRUITABLE, recruitingGate } from "../_shared/recruitingGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -90,11 +91,14 @@ Deno.serve(async (req) => {
 
     const results: Result[] = [];
     const contactedApplicantIds: string[] = [];
+    // Only our contract labor and applicants get recruiting texts.
+    const gate = await recruitingGate(client, { phones: body.recipients.map((r) => r.phone) });
     for (const r of body.recipients) {
       if (!r.phone) {
         results.push({ name: r.name, phone: "", status: "skipped", error: "no phone" });
         continue;
       }
+      if (gate.phone(r.phone)) { results.push({ name: r.name, phone: "", status: "skipped", error: `not sent: ${NOT_RECRUITABLE}` }); continue; }
       let to = r.phone.replace(/[^\d+]/g, "");
       if (!to.startsWith("+")) {
         if (to.length === 10) to = "+1" + to;
@@ -184,10 +188,12 @@ async function sendRecall(client: any, user: { id: string; email?: string }, raw
   const site = (Deno.env.get("SITE_URL") || "https://fairfieldrg.com").replace(/\/$/, "");
 
   const results: { personnel_id: string; status: "sent" | "failed" | "skipped"; error?: string }[] = [];
+  const recallGate = await recruitingGate(client, { personnelIds: body.personnel_ids, phones: [...byPerson.values()].map((r) => r.phone) });
   const seenPhones = new Set<string>();
   for (const id of body.personnel_ids) {
     const r = byPerson.get(id);
     if (!r) { results.push({ personnel_id: id, status: "skipped", error: "not on the recall list" }); continue; }
+    if (recallGate.blocks({ personnelId: id, phone: r.phone })) { results.push({ personnel_id: id, status: "skipped", error: `not sent: ${NOT_RECRUITABLE}` }); continue; }
     if (!r.can_text) { results.push({ personnel_id: id, status: "skipped", error: r.cant_text_reason ?? "cannot text" }); continue; }
     if (seenPhones.has(r.phone)) { results.push({ personnel_id: id, status: "skipped", error: "same phone as another person" }); continue; }
     seenPhones.add(r.phone);

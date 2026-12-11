@@ -5,6 +5,7 @@ import { createOnlyMode } from "../_shared/onboardingSendMode.ts";
 import { revokeOlderOnboardingTokens } from '../_shared/onboardingTokenCleanup.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { jobDetails, personLanguage, publicSiteUrl, sendTemplateEmail } from "../_shared/emailSend.ts";
+import { employerHandlesOnboarding, personKind } from '../_shared/recruitingGate.ts';
 
 
 interface OnboardingEmailRequest {
@@ -42,6 +43,8 @@ const handler = async (req: Request): Promise<Response> => {
       if (!roles?.length) return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403, headers: corsHeaders });
     }
     if (typeof personnelId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(personnelId) || typeof email !== 'string' || email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof firstName !== 'string' || firstName.length > 255 || typeof lastName !== 'string' || lastName.length > 255) return new Response(JSON.stringify({ error: 'Invalid recipient' }), { status: 400, headers: corsHeaders });
+    // Agency and customer personnel are onboarded by their employer: no W-9 / direct-deposit link from us.
+    if (employerHandlesOnboarding(await personKind(supabase, personnelId))) return new Response(JSON.stringify({ error: 'This person is employed by an agency or a customer. Their employer handles onboarding.', code: 'employer_onboarding' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     const token = crypto.randomUUID();
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 21);

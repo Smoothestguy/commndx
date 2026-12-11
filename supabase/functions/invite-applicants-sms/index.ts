@@ -2,6 +2,7 @@
 // Only admins/managers may invoke.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { markApplicantsContacted } from "../_shared/contactLog.ts";
+import { NOT_RECRUITABLE, recruitingGate } from "../_shared/recruitingGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -132,8 +133,11 @@ Deno.serve(async (req) => {
     }
 
     const results: RecipientResult[] = [];
+    // Only our contract labor and applicants get recruiting texts.
+    const gate = await recruitingGate(client, { applicantIds: (applicants ?? []).map((a) => a.id), phones: (applicants ?? []).map((a) => a.phone) });
     for (const a of applicants ?? []) {
       const name = `${a.first_name ?? ""} ${a.last_name ?? ""}`.trim();
+      if (gate.blocks({ applicantId: a.id, phone: a.phone })) { results.push({ applicantId: a.id, name, phone: null, status: "skipped", error: `not sent: ${NOT_RECRUITABLE}` }); continue; }
       if (alreadyAppliedSet.has(a.id)) {
         results.push({ applicantId: a.id, name, phone: a.phone, status: "skipped", error: "already applied" });
         continue;

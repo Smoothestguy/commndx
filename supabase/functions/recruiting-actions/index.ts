@@ -10,6 +10,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { z } from "https://esm.sh/zod@3.23.8";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { CONSENT_REQUEST_TEXT } from "../_shared/consentReply.ts";
+import { NOT_RECRUITABLE, recruitingGate } from "../_shared/recruitingGate.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -124,6 +125,7 @@ Deno.serve(async (req) => {
       // deno-lint-ignore no-explicit-any
       const ap: any = app ? (Array.isArray(app.applicants) ? app.applicants[0] : app.applicants) : null;
       if (!app || !ap) return json({ error: "Application not found" }, 404);
+      if ((await recruitingGate(service, { applicantIds: [ap.id], phones: [ap.phone] })).blocks({ applicantId: ap.id, phone: ap.phone })) return json({ error: `Not sent: ${NOT_RECRUITABLE}` }, 409);
       if (ap.sms_opted_out) return json({ error: "This applicant opted out of texts" }, 409);
       const to = toE164(ap.phone);
       if (!to) return json({ error: "This applicant has no valid phone number" }, 400);
@@ -153,9 +155,11 @@ Deno.serve(async (req) => {
       }
       const skipped: Record<string, number> = {};
       const eligible: string[] = [];
+      const previewGate = await recruitingGate(service, { applicantIds: rows.filter((r) => r.eligible).map((r) => r.applicant_id), phones: rows.filter((r) => r.eligible).map((r) => r.phone) });
       // deno-lint-ignore no-explicit-any
       for (const r of rows) {
-        if (r.eligible) eligible.push(r.applicant_id);
+        if (r.eligible && previewGate.blocks({ applicantId: r.applicant_id, phone: r.phone })) skipped[NOT_RECRUITABLE] = (skipped[NOT_RECRUITABLE] ?? 0) + 1;
+        else if (r.eligible) eligible.push(r.applicant_id);
         else skipped[r.reason ?? "not eligible"] = (skipped[r.reason ?? "not eligible"] ?? 0) + 1;
       }
       return json({ eligible: eligible.length, eligible_ids: eligible, skipped });
@@ -167,9 +171,11 @@ Deno.serve(async (req) => {
       if (error) return json({ error: error.message }, 500);
       let sent = 0, failed = 0, skipped = body.applicant_ids.length - (rows ?? []).length;
       // deno-lint-ignore no-explicit-any
+      const sendGate = await recruitingGate(service, { applicantIds: ((rows ?? []) as any[]).map((r) => r.applicant_id), phones: ((rows ?? []) as any[]).map((r) => r.phone) });
+      // deno-lint-ignore no-explicit-any
       for (const row of (rows ?? []) as any[]) {
         const phone = toE164(row.phone);
-        if (!row.eligible || !phone) { skipped++; continue; }
+        if (!row.eligible || !phone || sendGate.blocks({ applicantId: row.applicant_id, phone: row.phone })) { skipped++; continue; }
         const text = fillTags(body.message, { first_name: row.first_name ?? "" });
         const r = await sendSms(phone, text);
         if (r.ok) {
@@ -229,9 +235,11 @@ Deno.serve(async (req) => {
     let sent = 0, failed = 0, skipped = 0;
     const seen = new Set<string>();
     // deno-lint-ignore no-explicit-any
+    const closeGate = body.text_them ? await recruitingGate(service, { applicantIds: ((closed ?? []) as any[]).map((r) => r.applicant_id), phones: ((closed ?? []) as any[]).map((r) => r.phone) }) : null;
+    // deno-lint-ignore no-explicit-any
     for (const row of (closed ?? []) as any[]) {
       const phone = toE164(row.phone);
-      if (!body.text_them || !row.can_text || !phone || seen.has(phone)) { skipped++; continue; }
+      if (!body.text_them || !row.can_text || !phone || seen.has(phone) || closeGate?.blocks({ applicantId: row.applicant_id, phone: row.phone })) { skipped++; continue; }
       seen.add(phone);
       const text = fillTags(body.message!, { project_name: projectName, first_name: row.first_name ?? "", position: to?.title ?? "" });
       const r = await sendSms(phone, text);

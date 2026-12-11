@@ -9,6 +9,7 @@ import { PersonnelAssetCare } from '@/components/personnel/PersonnelAssetCare';
 import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 import { useCustomers } from '@/integrations/supabase/hooks/useCustomers';
 import { employerIds } from '@/lib/personnelEmployer';
+import { employedBy, usePersonKinds, KIND_LABEL } from '@/lib/personKind';
 import { NonBillableChip } from '@/components/personnel/NonBillableChip';
 import { PersonnelBadgeActions } from '@/components/personnel/PersonnelBadgeActions';
 import { useUserRole } from "@/hooks/useUserRole";
@@ -88,6 +89,8 @@ const PersonnelDetail = () => {
   const updateRating = useUpdatePersonnelRating();
   const [consentRequestOpen, setConsentRequestOpen] = useState(false);
   const updatePersonnel = useUpdatePersonnel();
+  const personKinds = usePersonKinds(isAdmin || isManager || isAccounting);
+  const myKind = id ? personKinds.data?.[id] : undefined;
   const { data: w9Form } = usePersonnelW9Form(id);
   const { data: personnelReimbursements } = usePersonnelReimbursements(id);
   const updateReimbursementStatus = useUpdateReimbursementStatus();
@@ -376,6 +379,7 @@ const PersonnelDetail = () => {
                     {personnel.first_name} {personnel.last_name}
                   </h2>
                   <p className="text-muted-foreground">{personnel.personnel_number}</p>
+                  {myKind && <p className="mt-1"><Badge variant="outline" data-testid="person-kind" title="Worked out from this person's existing links; not edited by hand.">{employedBy(myKind) ?? KIND_LABEL[myKind.kind]}</Badge></p>}
                   <div className="flex items-center gap-2 mt-1">
                     <StarRating
                       value={personnel.rating || 0}

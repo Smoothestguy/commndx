@@ -3,6 +3,7 @@
 // so it can be invoked with the anon key. Twilio pattern mirrors
 // send-application-sms-confirmation (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_PHONE_NUMBER).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
+import { NOT_RECRUITABLE, recruitingGate } from "../_shared/recruitingGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -102,6 +103,9 @@ Deno.serve(async (req) => {
       seenPhones.add(phone);
       recipients.push({ applicant_id, phone });
     }
+    // Only our contract labor and applicants get recruiting texts.
+    const gate = await recruitingGate(client, { applicantIds: recipients.map((r) => r.applicant_id), phones: recipients.map((r) => r.phone) });
+    recipients = recipients.filter((r) => !gate.blocks({ applicantId: r.applicant_id, phone: r.phone }));
     if (tokenRow.max_recipients != null && tokenRow.max_recipients >= 0) {
       recipients = recipients.slice(0, tokenRow.max_recipients);
     }

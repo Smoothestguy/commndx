@@ -6,6 +6,7 @@ import {
   type EmailKey, type Extras, type Lang, type StoredTemplate, type Vars,
 } from './emailTemplates.ts';
 import { unsubscribeLinks } from './unsubscribe.ts';
+import { NOT_RECRUITABLE, recruitingGate } from './recruitingGate.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -121,6 +122,9 @@ export async function sendTemplateEmail(db: Db, key: EmailKey, lang: Lang, to: s
       const { data: out, error } = await db.rpc('email_opted_out', { p_email: to });
       if (error) return { ok: false, id: null, error: `Opt-out check failed: ${error.message}`, subject: '', text: '' };
       if (out === true) return { ok: false, id: null, error: UNSUBSCRIBED, subject: '', text: '' };
+      // Job-opening emails go only to our contract labor and applicants.
+      try { if ((await recruitingGate(db, { emails: [to] })).email(to)) return { ok: false, id: null, error: `Not sent: ${NOT_RECRUITABLE}`, subject: '', text: '' }; }
+      catch (e) { return { ok: false, id: null, error: (e as Error).message, subject: '', text: '' }; }
     }
   }
   const r = renderEmail(key, lang, stored, { text_number: textNumber(), ...vars, ...(unsub ? { unsubscribe_url: unsub.page } : {}) }, extras);

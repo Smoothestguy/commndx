@@ -18,6 +18,7 @@ import { confirmationExpiry } from './assignmentConfirm.ts';
 import { randomToken, sha256Hex } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
 import { defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, type Stage, type StepLang } from './nextStep.ts';
+import { employerHandlesOnboarding, personKind } from './recruitingGate.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -64,7 +65,9 @@ async function plan(db: Db, locationId: string, ids: string[], now: number) {
     const mine = live.filter((x) => x.personnel_id === id);
     const a = mine.find((x) => x.status === 'active') ?? mine[0];
     if (!a) { missing.push({ personnel_id: id, name, reason: 'not on this site' }); continue; }
-    const onboarded = !!p.onboarding_completed_at || p.onboarding_status === 'completed';
+    const ours = !employerHandlesOnboarding(await personKind(db, id));
+    // Agency and customer personnel are onboarded by their employer: they never get our onboarding link.
+    const onboarded = !ours || !!p.onboarding_completed_at || p.onboarding_status === 'completed';
     if (onboarded && a.status !== 'active') { missing.push({ personnel_id: id, name, reason: 'still pending on this site' }); continue; }
     const startDate: string | null = a.report_date ?? loc.mobe_date ?? null;
     const myStart = String(workerShift(a.shift_choice) === 'night' ? nightStart : dayStart).slice(0, 5);

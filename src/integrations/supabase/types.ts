@@ -17061,6 +17061,15 @@ export type Database = {
         }
         Returns: string
       }
+      recruiting_blocked: {
+        Args: {
+          p_applicant_ids?: string[]
+          p_emails?: string[]
+          p_personnel_ids?: string[]
+          p_phones?: string[]
+        }
+        Returns: Json
+      }
       recruiting_daily_digest: {
         Args: Record<PropertyKey, never>
         Returns: number

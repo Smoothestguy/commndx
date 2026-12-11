@@ -3,6 +3,7 @@
 // Admins/managers only. One send per attempt row is enforced server-side via
 // recovery_sms_sent_at so a repeat call can never re-text anyone.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
+import { NOT_RECRUITABLE, recruitingGate } from "../_shared/recruitingGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -108,7 +109,9 @@ Deno.serve(async (req) => {
       byPhone.set(d, { first_name: a.first_name as string, phone: d, email });
     }
 
-    const recipients = [...byPhone.values()];
+    // Only our contract labor and applicants get recruiting texts.
+    const gate = await recruitingGate(service, { phones: [...byPhone.keys()], emails: [...byPhone.values()].map((r) => r.email) });
+    const recipients = [...byPhone.values()].filter((r) => !gate.blocks({ phone: r.phone, email: r.email }));
 
     if (dryRun) {
       return json({

@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { markPersonnelApplicantContacted } from "../_shared/contactLog.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { jobDetails, personLanguage, publicSiteUrl, sendTemplateEmail } from "../_shared/emailSend.ts";
+import { employerHandlesOnboarding, personKind } from "../_shared/recruitingGate.ts";
 
 
 const corsHeaders = {
@@ -85,6 +86,11 @@ const handler = async (req: Request): Promise<Response> => {
         }),
         { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
       );
+    }
+
+    // Agency and customer personnel are onboarded by their employer: no link from us (same neutral answer, no enumeration).
+    if (employerHandlesOnboarding(await personKind(supabase, personnel.id))) {
+      return new Response(JSON.stringify({ success: true, message: "If an account exists with this email, a new onboarding link will be sent." }), { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } });
     }
 
     // Check for rate limiting - only allow one request per hour per email

@@ -5,6 +5,7 @@ import { sha256Hex } from './applyShortcuts.ts';
 import { confirmToken } from './checkinRun.ts';
 import { COMMUTE_CONSENT_VERSION, commuteAsk, commutePoint, workerTrip } from './commute.ts';
 import { AUTO_CLOSE_MS, eligible, homeEstimate, resolveRule, returnAllowed, tripFlags, tripMinutes, type Rule } from './travelPay.ts';
+import { commuteApplies, personKind } from './recruitingGate.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any; type Row = Record<string, any>;
@@ -25,6 +26,8 @@ async function punches(db: Db, personnelId: string, from: number): Promise<{ in:
 /** What the worker's page needs: whether to ask the commute question, their answer, the return-trip state and their own
  *  recent commute times. Nothing about thresholds, review or pay leaves here. */
 export async function travelState(db: Db, o: { person: Row; loc: Row; assignmentId: string; declinedAt: string | null; arrivedAt: string | null; now: number }) {
+  // Commute logging is for our contract labor only: agency, customer and office people are never asked and nothing is logged.
+  if (!commuteApplies(await personKind(db, o.person.id))) return null;
   const on = !!o.person.travel_tracking;
   const ask = commuteAsk({ allowed: on, declinedAt: o.declinedAt });
   const trips = must(await db.from('travel_trips').select(TRIP_WORKER).eq('personnel_id', o.person.id).order('departed_at', { ascending: false }).limit(10)) as Row[];
@@ -58,6 +61,7 @@ type Tap = { lat: number; lng: number; accuracy?: number } | null;
 /** Leaving: opens the trip for that day and direction, for everyone. The point is kept only when the worker allowed commute
  *  logging. `for_review` marks the trips staff see as Travel lines (rule on and home estimate over the threshold). */
 export async function openTrip(db: Db, o: { person: Row; loc: Row; assignmentId: string; workDate: string; direction: 'to_work' | 'from_work'; at: string; pos: Tap }): Promise<Row | null> {
+  if (!commuteApplies(await personKind(db, o.person.id))) return null;
   const rule = await loadRule(db, o.loc);
   const estimate = homeEstimate({ lat: o.person.home_lat, lng: o.person.home_lng }, o.loc);
   const pos = commutePoint(!!o.person.travel_tracking, o.pos);
