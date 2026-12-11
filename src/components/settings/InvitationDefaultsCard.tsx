@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "react-router-dom";
 import {
   useMessageTemplates,
   useUpsertMessageTemplate,
@@ -27,8 +28,6 @@ export function InvitationDefaultsCard() {
 
   const [smsEn, setSmsEn] = useState("");
   const [smsEs, setSmsEs] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
   const [sender, setSender] = useState("");
   const [consentOnly, setConsentOnly] = useState(true);
 
@@ -36,8 +35,6 @@ export function InvitationDefaultsCard() {
     if (!rows.length) return;
     setSmsEn(byName.get("sms")?.content_en ?? "");
     setSmsEs(byName.get("sms")?.content_es ?? "");
-    setSubject(byName.get("email_subject")?.content_en ?? "");
-    setBody(byName.get("email_body")?.content_en ?? "");
     setSender(byName.get("sender_name")?.content_en ?? "");
     setConsentOnly((byName.get("sms_consent_only")?.content_en ?? "true") !== "false");
   }, [rows, byName]);
@@ -54,8 +51,6 @@ export function InvitationDefaultsCard() {
       } as any);
     try {
       await put("sms", smsEn, smsEs);
-      await put("email_subject", subject);
-      await put("email_body", body);
       await put("sender_name", sender);
       await put("sms_consent_only", consentOnly ? "true" : "false");
       toast.success("Invitation defaults saved");
@@ -72,8 +67,9 @@ export function InvitationDefaultsCard() {
           <div>
             <CardTitle className="text-base">Invitations</CardTitle>
             <CardDescription>
-              Default SMS and email text used when inviting workforce candidates to a posting.
-              Merge fields: {"{first_name} {title} {pay} {start} {location} {link}"}
+              Default text message used when inviting workforce candidates to a posting.
+              Merge fields: {"{first_name} {title} {pay} {start} {location} {link}"}. The invite email is edited under{" "}
+              <Link to="/settings/emails?email=workforce_invite" className="underline">Emails</Link>.
             </CardDescription>
           </div>
         </div>
@@ -90,14 +86,6 @@ export function InvitationDefaultsCard() {
             <div className="space-y-1">
               <Label>Default SMS (Spanish)</Label>
               <Textarea rows={3} value={smsEs} onChange={(e) => setSmsEs(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label>Email subject</Label>
-              <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label>Email body</Label>
-              <Textarea rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
             </div>
             <div className="space-y-1">
               <Label>Sender name</Label>

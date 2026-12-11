@@ -1,10 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { markPersonnelApplicantContacted } from "../_shared/contactLog.ts";
-import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { ctaButton, preheader } from "../_shared/applicant-email.ts";
+import { jobDetails, personLanguage, publicSiteUrl, sendTemplateEmail } from "../_shared/emailSend.ts";
 
-const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -113,15 +111,15 @@ const handler = async (req: Request): Promise<Response> => {
     // Generate a new token
     const token = crypto.randomUUID();
     const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 21); // 7 days expiry
+    expiresAt.setDate(expiresAt.getDate() + 21);
 
-    const { error: tokenError } = await supabase
+    const { data: tokenRow, error: tokenError } = await supabase
       .from("personnel_onboarding_tokens")
       .insert({
         personnel_id: personnel.id,
         token: token,
         expires_at: expiresAt.toISOString(),
-      });
+      }).select("id").single();
 
     if (tokenError) {
       console.error("[Resend Onboarding] Error creating token:", tokenError);
@@ -130,49 +128,19 @@ const handler = async (req: Request): Promise<Response> => {
 
     console.log("[Resend Onboarding] Token created for:", personnel.id);
 
-    // Build onboarding URL
-    const siteUrl = (Deno.env.get("SITE_URL") || "https://fairfieldrg.com").trim();
-    const onboardingUrl = encodeURI(`${siteUrl}/onboard/${token}`);
-
-    // Send the email
-    const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-</head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background:#ffffff;">
-  ${preheader("Complete your Fairfield onboarding — takes about 10 minutes.")}
-  <div style="background: #ffffff; padding: 30px 20px; border: 1px solid #e5e7eb; border-radius: 12px;">
-    <h1 style="color:#1d4ed8; margin:0 0 16px; font-size:22px;">Your new onboarding link</h1>
-    <p style="font-size: 16px;">Hi ${personnel.first_name},</p>
-    <p>You requested a new onboarding link. Use the button below to complete your Fairfield onboarding.</p>
-    ${ctaButton(onboardingUrl, "Start Onboarding →")}
-    <p style="color: #6b7280; font-size: 14px;">This link is valid for 21 days. If you did not request it, you can ignore this email.</p>
-  </div>
-</body>
-</html>`;
-
-    const text = `Hi ${personnel.first_name},
-
-You requested a new onboarding link. Complete your Fairfield onboarding here:
-
-${onboardingUrl}
-
-This link is valid for 21 days. If you did not request it, you can ignore this email.`;
-
-    const emailResponse = await resend.emails.send({
-      from: "Fairfield <admin@fairfieldrg.com>",
-      to: [personnel.email],
-      reply_to: "admin@fairfieldrg.com",
-      subject: "Your Fairfield onboarding link — action needed",
-      html,
-      text,
-    });
-
-    if (emailResponse.error) {
-      console.error("[Resend Onboarding] Resend error:", emailResponse.error);
-      throw new Error(`Email sending failed: ${emailResponse.error.message}`);
+    const onboardingUrl = `${publicSiteUrl()}/onboard/${token}`;
+    const language = await personLanguage(supabase, { personnelId: personnel.id, email: personnel.email });
+    const job = await jobDetails(supabase, personnel.id, language);
+    const sent = await sendTemplateEmail(supabase, 'onboarding_resend', language, personnel.email, { first_name: personnel.first_name, link: onboardingUrl, ...job });
+    if (!sent.ok) {
+      console.error("[Resend Onboarding] Send failed:", sent.error);
+      throw new Error(`Email sending failed: ${sent.error}`);
+    }
+    const emailResponse = { data: { id: sent.id } };
+    // Delivery tracking, the same record staff-sent links get.
+    if (sent.id && tokenRow?.id) {
+      const { error: trackingError } = await supabase.from('onboarding_email_deliveries').insert({ personnel_id: personnel.id, token_id: tokenRow.id, resend_id: sent.id });
+      if (trackingError) console.error('[Resend Onboarding] Delivery tracking failed:', trackingError.message);
     }
 
     console.log("[Resend Onboarding] Email sent successfully, ID:", emailResponse.data?.id);

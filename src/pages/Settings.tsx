@@ -173,6 +173,24 @@ export default function Settings() {
           {role === "admin" && <RecoverSmsPhotosCard />}
           {(role === "admin" || role === "manager") && <DataHygieneCard />}
 
+          {role === "admin" && (
+            <Card>
+              <CardHeader>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle className="text-base">Emails</CardTitle>
+                    <CardDescription>
+                      Edit the emails workers and applicants receive, in English and Spanish: onboarding, welcome, codes, application updates and invitations.
+                    </CardDescription>
+                  </div>
+                  <Button asChild variant="outline" className="min-h-11 shrink-0 sm:min-h-10">
+                    <Link to="/settings/emails">Edit emails</Link>
+                  </Button>
+                </div>
+              </CardHeader>
+            </Card>
+          )}
+
           {(role === "admin" || role === "manager") && <InvitationDefaultsCard />}
 
           {(role === "admin" || role === "manager") && <SigninProvidersCard />}

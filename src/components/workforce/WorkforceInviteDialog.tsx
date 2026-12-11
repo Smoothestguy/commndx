@@ -17,6 +17,9 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import { useJobPostings } from "@/integrations/supabase/hooks/useStaffingApplications";
 import { useMessageTemplates } from "@/integrations/supabase/hooks/useMessageTemplates";
+import { useEmailTemplates } from "@/integrations/supabase/hooks/useEmailTemplates";
+import { contentFor } from "@/lib/emailTemplates";
+import { COMPANY_TEXT_E164, formatCompanyPhone } from "@/lib/companyContact";
 import {
   useSendWorkforceInvites,
   type WorkforceApplicant,
@@ -32,6 +35,9 @@ interface Props {
 export function WorkforceInviteDialog({ open, onOpenChange, applicants, defaultPostingId }: Props) {
   const { data: postings = [], isLoading: postingsLoading } = useJobPostings();
   const { data: templates = [] } = useMessageTemplates();
+  // The invite email wording is the one saved under Settings → Emails (or the default).
+  const { data: emailRows = [] } = useEmailTemplates();
+  const inviteEmail = useMemo(() => contentFor("workforce_invite", "en", emailRows.find((r) => r.template_key === "workforce_invite") ?? null), [emailRows]);
   const send = useSendWorkforceInvites();
 
   const openPostings = useMemo(() => (postings ?? []).filter((p: any) => p.is_open), [postings]);
@@ -54,11 +60,10 @@ export function WorkforceInviteDialog({ open, onOpenChange, applicants, defaultP
     return {
       sms: byName.get("sms")?.content_en ?? "",
       smsEs: byName.get("sms")?.content_es ?? "",
-      subject: byName.get("email_subject")?.content_en ?? "",
-      body: byName.get("email_body")?.content_en ?? "",
-      bodyEs: byName.get("email_body")?.content_es ?? "",
+      subject: inviteEmail.subject,
+      body: inviteEmail.body,
     };
-  }, [templates]);
+  }, [templates, inviteEmail]);
 
   useEffect(() => {
     if (!open) return;
@@ -66,7 +71,7 @@ export function WorkforceInviteDialog({ open, onOpenChange, applicants, defaultP
     setPostingId(defaultPostingId ?? "");
     setSmsText([defaults.sms, defaults.smsEs].filter(Boolean).join("\n\n"));
     setEmailSubject(defaults.subject);
-    setEmailBody([defaults.body, defaults.bodyEs].filter(Boolean).join("\n\n---\n\n"));
+    setEmailBody(defaults.body);
   }, [open, defaultPostingId, defaults]);
 
   const posting: any = openPostings.find((p: any) => p.id === postingId);
@@ -98,12 +103,17 @@ export function WorkforceInviteDialog({ open, onOpenChange, applicants, defaultP
     const map: Record<string, string> = {
       "{first_name}": a?.first_name ?? "there",
       "{title}": taskOrder?.title ?? "",
+      "{position}": taskOrder?.title ?? "",
+      "{report_date}": startLabel,
+      "{city_state}": locationLabel,
+      "{text_number}": formatCompanyPhone(COMPANY_TEXT_E164),
+      "{expires_days}": "14",
       "{pay}": payLabel,
       "{start}": startLabel,
       "{location}": locationLabel,
       "{link}": "https://fairfieldrg.com/apply/…",
     };
-    return (t ?? "").replace(/\{(first_name|title|pay|start|location|link)\}/g, (m) => map[m] ?? m);
+    return (t ?? "").replace(/\{(first_name|title|position|pay|start|report_date|location|city_state|text_number|expires_days|link)\}/g, (m) => map[m] ?? m);
   };
 
   const handleSend = async () => {
@@ -233,6 +243,9 @@ export function WorkforceInviteDialog({ open, onOpenChange, applicants, defaultP
                 <div>
                   <Label>Email body</Label>
                   <Textarea rows={6} value={emailBody} onChange={(e) => setEmailBody(e.target.value)} />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Sent in the company email layout with the apply button. Spanish speakers get the saved Spanish version unless you change the text here.
+                  </p>
                 </div>
               </>
             )}

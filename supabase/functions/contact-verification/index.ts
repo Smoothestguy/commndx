@@ -1,6 +1,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
+import { sendTemplateEmail } from '../_shared/emailSend.ts';
 import { normalizeContact, codeMessage, hashCode, CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS_PER_HOUR } from '../_shared/contactVerification.ts';
 
 const context = z.discriminatedUnion('kind', [
@@ -22,14 +23,12 @@ async function contextValid(db: ReturnType<typeof service>, c: z.infer<typeof co
   const p = await q.maybeSingle(); return !!p.data;
 }
 
-async function deliver(type: 'email' | 'phone', to: string, text: string): Promise<boolean> {
+async function deliver(db: ReturnType<typeof service>, type: 'email' | 'phone', to: string, text: string, code: string, lang: 'en' | 'es'): Promise<boolean> {
   try {
     if (type === 'email') {
-      const key = Deno.env.get('RESEND_API_KEY'); if (!key) return false;
-      const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: 'Fairfield Response Group <admin@fairfieldrg.com>', to: [to], subject: 'Fairfield verification code / Código de verificación', text }) });
-      if (!r.ok) console.error('Email code failed', r.status, await r.text());
-      return r.ok;
+      const sent = await sendTemplateEmail(db, 'verification_code', lang, to, { code, expires_minutes: Math.round(CODE_TTL_MS / 60000) });
+      if (!sent.ok) console.error('Email code failed', sent.error);
+      return sent.ok;
     }
     const sid = Deno.env.get('TWILIO_ACCOUNT_SID'), tok = Deno.env.get('TWILIO_AUTH_TOKEN'), from = Deno.env.get('TWILIO_PHONE_NUMBER');
     if (!sid || !tok || !from) return false;
@@ -65,7 +64,7 @@ Deno.serve(async (req) => {
       const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
       const ins = await db.from('contact_verification_codes').insert({ id, contact_type: v.contact_type, contact, purpose: v.context.kind, code_hash: await hashCode(id, code), expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString(), send_status: 'pending' });
       if (ins.error) throw ins.error;
-      const ok = await deliver(v.contact_type, contact, codeMessage(code));
+      const ok = await deliver(db, v.contact_type, contact, codeMessage(code), code, v.lang ?? 'en');
       await db.from('contact_verification_codes').update({ send_status: ok ? 'sent' : 'failed' }).eq('id', id);
       return json(ok ? { sent: true, verification_id: id } : { sent: false, reason: 'unavailable' });
     }

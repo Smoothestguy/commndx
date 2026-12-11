@@ -3785,6 +3785,49 @@ export type Database = {
         }
         Relationships: []
       }
+      email_templates: {
+        Row: {
+          body_en: string
+          body_es: string
+          created_at: string
+          preheader_en: string
+          preheader_es: string
+          subject_en: string
+          subject_es: string
+          template_key: string
+          updated_at: string
+          updated_by: string | null
+          updated_by_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          body_en: string
+          body_es: string
+          created_at?: string
+          preheader_en?: string
+          preheader_es?: string
+          subject_en: string
+          subject_es: string
+          template_key: string
+          updated_at?: string
+          updated_by?: string | null
+          updated_by_name?: string | null
+        }
+        Update: {
+          body_en?: string
+          body_es?: string
+          created_at?: string
+          preheader_en?: string
+          preheader_es?: string
+          subject_en?: string
+          subject_es?: string
+          template_key?: string
+          updated_at?: string
+          updated_by?: string | null
+          updated_by_name?: string | null
+        }
+        Relationships: []
+      }
       emergency_contacts: {
         Row: {
           contact_name: string

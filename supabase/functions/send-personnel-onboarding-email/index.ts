@@ -1,13 +1,11 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { markPersonnelApplicantContacted } from "../_shared/contactLog.ts";
-import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { createOnlyMode } from "../_shared/onboardingSendMode.ts";
 import { revokeOlderOnboardingTokens } from '../_shared/onboardingTokenCleanup.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { ctaButton, preheader, stripHtmlToText } from "../_shared/applicant-email.ts";
+import { jobDetails, personLanguage, publicSiteUrl, sendTemplateEmail } from "../_shared/emailSend.ts";
 
-const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 
 interface OnboardingEmailRequest {
   personnelId: string;
@@ -15,6 +13,7 @@ interface OnboardingEmailRequest {
   firstName: string;
   lastName: string;
   createOnly?: boolean;
+  lang?: string;
 }
 
 const handler = async (req: Request): Promise<Response> => {
@@ -23,7 +22,7 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
-    const { personnelId, email, firstName, lastName, createOnly }: OnboardingEmailRequest = await req.json();
+    const { personnelId, email, firstName, lastName, createOnly, lang }: OnboardingEmailRequest = await req.json();
 
     console.log("[Onboarding Email] Received request for personnel:", personnelId);
 
@@ -65,63 +64,16 @@ const handler = async (req: Request): Promise<Response> => {
       return new Response(JSON.stringify({ success: true, token, expiresAt: expiresAt.toISOString() }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    const siteUrl = (Deno.env.get("SITE_URL") || "https://fairfieldrg.com").trim();
-    const onboardingUrl = encodeURI(`${siteUrl}/onboard/${token}`);
-
-    const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-</head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background:#ffffff;">
-  ${preheader("Complete your Fairfield onboarding — takes about 10 minutes.")}
-  <div style="background: #ffffff; padding: 30px 20px; border: 1px solid #e5e7eb; border-radius: 12px;">
-    <h1 style="color:#1d4ed8; margin:0 0 16px; font-size:22px;">Your Fairfield onboarding link</h1>
-    <p style="font-size: 16px;">Hi ${firstName},</p>
-    <p>Your application has been approved. To complete your onboarding with Fairfield, please provide the following documentation.</p>
-    <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0;">
-      <h3 style="margin-top: 0; color: #1e40af; font-size:15px;">Required Information</h3>
-      <ul style="margin: 0; padding-left: 20px;">
-        <li style="margin-bottom: 6px;">Social Security Number &amp; card</li>
-        <li style="margin-bottom: 6px;">Work authorization documents</li>
-        <li style="margin-bottom: 6px;">Emergency contact information</li>
-        <li style="margin-bottom: 6px;">Address &amp; contact details</li>
-      </ul>
-    </div>
-    ${ctaButton(onboardingUrl, "Start Onboarding →")}
-    <p style="color: #6b7280; font-size: 14px;">This link is valid for 21 days. If you have questions, reply to this email.</p>
-  </div>
-</body>
-</html>`;
-
-    const text = `Hi ${firstName},
-
-Your application has been approved. Please complete your Fairfield onboarding here:
-
-${onboardingUrl}
-
-Required information:
-- Social Security Number and card
-- Work authorization documents
-- Emergency contact information
-- Address and contact details
-
-This link is valid for 21 days. Reply to this email if you have questions.`;
-
-    const emailResponse = await resend.emails.send({
-      from: "Fairfield Response Group <admin@fairfieldrg.com>",
-      to: [email],
-      reply_to: "admin@fairfieldrg.com",
-      subject: "Your Fairfield onboarding link — action needed",
-      html,
-      text,
-    });
-
-    if (emailResponse.error) {
-      console.error("[Onboarding Email] Resend error:", emailResponse.error);
-      throw new Error(`Email sending failed: ${emailResponse.error.message}`);
+    const onboardingUrl = `${publicSiteUrl()}/onboard/${token}`;
+    // Language: the caller's choice when given, else the person's own (apply/profile language), else English.
+    const language = lang === 'en' || lang === 'es' ? lang : await personLanguage(supabase, { personnelId, email });
+    const job = await jobDetails(supabase, personnelId, language);
+    const sent = await sendTemplateEmail(supabase, 'onboarding_link', language, email, { first_name: firstName, link: onboardingUrl, ...job });
+    if (!sent.ok) {
+      console.error("[Onboarding Email] Send failed:", sent.error);
+      throw new Error(`Email sending failed: ${sent.error}`);
     }
+    const emailResponse = { data: { id: sent.id } };
     await revokeOlderOnboardingTokens(supabase, personnelId, tokenRow.id);
     await markPersonnelApplicantContacted(supabase, personnelId, null);
 
@@ -167,8 +119,5 @@ This link is valid for 21 days. Reply to this email if you have questions.`;
     );
   }
 };
-
-// stripHtmlToText imported for potential reuse
-void stripHtmlToText;
 
 serve(handler);

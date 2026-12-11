@@ -254,3 +254,6 @@ verify_jwt = true
 
 [functions.send-bulk-applicant-sms]
 verify_jwt = false
+
+[functions.email-template-test]
+verify_jwt = false

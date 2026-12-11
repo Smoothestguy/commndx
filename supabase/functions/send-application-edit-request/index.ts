@@ -1,11 +1,9 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { isNoEmail } from "../_shared/noEmail.ts";
-import { ctaButton, preheader } from "../_shared/applicant-email.ts";
+import { personLanguage, publicSiteUrl, sendTemplateEmail } from "../_shared/emailSend.ts";
 import { markApplicantsContacted } from "../_shared/contactLog.ts";
 
-const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -107,64 +105,14 @@ const handler = async (req: Request): Promise<Response> => {
 
     console.log("[Edit Request] Application updated with edit token");
 
-    // Build edit URL - ensure clean URL without whitespace
-    const siteUrl = (Deno.env.get("SITE_URL") || "https://your-app.lovable.app").trim();
-    const editUrl = encodeURI(`${siteUrl}/apply/edit/${editToken}`);
-
-    console.log("[Edit Request] Generated edit URL:", editUrl);
-
-    // Get position info
-    const positionTitle = application.job_postings?.project_task_orders?.title || "the position";
+    const editUrl = `${publicSiteUrl()}/apply/edit/${editToken}`;
+    const positionTitle = application.job_postings?.project_task_orders?.title || "";
     const projectName = application.job_postings?.project_task_orders?.projects?.name || "";
-
-    // Send the email
-    const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-</head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background:#ffffff;">
-  ${preheader("Update your Fairfield application — a couple more details needed.")}
-  <div style="background: #ffffff; padding: 30px 20px; border: 1px solid #e5e7eb; border-radius: 12px;">
-    <h1 style="color:#1d4ed8; margin:0 0 16px; font-size:22px;">Please update your application</h1>
-    <p style="font-size: 16px;">Hi ${applicant.first_name},</p>
-    <p>We're reviewing your application for <strong>${positionTitle}</strong>${projectName ? ` at ${projectName}` : ""} and need a bit more information to move forward.</p>
-    ${adminMessage ? `<div style="background: #f8fafc; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #1d4ed8;">
-      <p style="margin: 0; font-style: italic;">${adminMessage}</p>
-    </div>` : ""}
-    <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0;">
-      <h3 style="margin-top: 0; color: #1e40af; font-size:15px;">Please update the following</h3>
-      <ul style="margin: 0; padding-left: 20px;">
-        ${missingFields.map(field => `<li style="margin-bottom: 6px;">${field}</li>`).join("")}
-      </ul>
-    </div>
-    ${ctaButton(editUrl, "Update My Application →")}
-    <p style="color: #6b7280; font-size: 14px;">This link is valid for 14 days. Your previous responses are saved and will be pre-filled.</p>
-  </div>
-</body>
-</html>`;
-
-    const text = `Hi ${applicant.first_name},
-
-We're reviewing your application for ${positionTitle}${projectName ? ` at ${projectName}` : ""} and need a bit more information to move forward.
-
-${adminMessage ? `Note from our team: ${adminMessage}\n\n` : ""}Please update the following:
-${missingFields.map(f => `- ${f}`).join("\n")}
-
-Update your application here:
-${editUrl}
-
-This link is valid for 14 days. Your previous responses are saved and will be pre-filled.`;
-
-    const emailResponse = await resend.emails.send({
-      from: "Fairfield <admin@fairfieldrg.com>",
-      to: [applicant.email],
-      reply_to: "admin@fairfieldrg.com",
-      subject: "Please update your Fairfield application — action needed",
-      html,
-      text,
-    });
+    const language = await personLanguage(supabase, { applicantId: applicant.id });
+    const sent = await sendTemplateEmail(supabase, 'application_edit', language, applicant.email,
+      { first_name: applicant.first_name, position: positionTitle, project: projectName, link: editUrl },
+      { requested: (missingFields ?? []).map((f) => String(f).slice(0, 200)), note: adminMessage });
+    const emailResponse = sent.ok ? { data: { id: sent.id }, error: null } : { data: null, error: { message: sent.error ?? "send failed" } };
 
     // Check if email sending failed
     if (emailResponse.error) {

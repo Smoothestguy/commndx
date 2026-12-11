@@ -95,6 +95,7 @@ const PersonnelInviteRegister = lazy(() => import("./pages/PersonnelInviteRegist
 const BadgeTemplates = lazy(() => import("./pages/BadgeTemplates"));
 const BadgeTemplateEditor = lazy(() => import("./pages/BadgeTemplateEditor"));
 const QuickBooksSettings = lazy(() => import("./pages/QuickBooksSettings"));
+const EmailSettings = lazy(() => import("./pages/EmailSettings"));
 const ExpenseCategories = lazy(() => import("./pages/ExpenseCategories"));
 const Messages = lazy(() => import("./pages/Messages"));
 const Conversations = lazy(() => import("./pages/Conversations"));
@@ -609,6 +610,7 @@ const App = () => {
                         path="/permissions"
                         element={<PermissionsManagement />}
                       />
+                      <Route path="/settings/emails" element={<EmailSettings />} />
                       <Route
                         path="/settings/quickbooks"
                         element={<QuickBooksSettings />}

@@ -5,7 +5,9 @@
 // funnel (invited -> opened -> applied). The apply link points at the public
 // posting with ?inv=<invite_token> so the form can prefill and skip the express gate.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
-import { reportEmailRejection } from "../_shared/emailDelivery.ts";
+import { isNoEmail } from "../_shared/noEmail.ts";
+import { contentFor } from "../_shared/emailTemplates.ts";
+import { loadTemplate, sendTemplateEmail } from "../_shared/emailSend.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -112,7 +114,7 @@ Deno.serve(async (req) => {
     // ---- Recipients ----
     const { data: applicants, error: appErr } = await service
       .from("applicants")
-      .select("id, first_name, last_name, phone, email, do_not_rehire, sms_opted_out")
+      .select("id, first_name, last_name, phone, email, do_not_rehire, sms_opted_out, consent_language")
       .in("id", ids);
     if (appErr) return json({ error: appErr.message }, 500);
 
@@ -210,6 +212,14 @@ Deno.serve(async (req) => {
 
     const expiresAt = new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString();
 
+    // Email wording: the owner's saved template, or this batch's own text when the sender changed it.
+    const savedInvite = wantsEmail ? await loadTemplate(service, "workforce_invite") : null;
+    const builtIn = contentFor("workforce_invite", "en", savedInvite);
+    const typedSubject = (body.email_subject ?? "").trim(), typedBody = (body.email_body ?? "").trim();
+    const customEmail = typedBody && (typedBody !== builtIn.body.trim() || (typedSubject && typedSubject !== builtIn.subject.trim()))
+      ? { subject_en: (typedSubject || builtIn.subject).slice(0, 200), preheader_en: builtIn.preheader, body_en: typedBody.slice(0, 6000) }
+      : null;
+
     for (const a of eligible) {
       const name = `${a.first_name ?? ""} ${a.last_name ?? ""}`.trim();
       const result: Result = {
@@ -297,28 +307,16 @@ Deno.serve(async (req) => {
       }
 
       // ---- Email (silently skipped when Resend isn't configured) ----
-      if (wantsEmail && resendKey && a.email && body.email_body) {
-        const subject = fill(body.email_subject ?? "");
-        const html = fill(body.email_body).replace(/\n/g, "<br/>");
-        try {
-          const res = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${resendKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              from: "Fairfield Response Group <careers@fairfieldrg.com>",
-              to: [a.email],
-              subject,
-              html,
-            }),
-          });
-          result.email_status = res.ok ? "sent" : "failed";
-          if (!res.ok) result.reason = await reportEmailRejection(res, "send-workforce-invites") ?? `email HTTP ${res.status}`;
-        } catch (e) {
-          result.email_status = "failed";
-          result.reason = String(e);
+      if (wantsEmail && resendKey && a.email && !isNoEmail(a.email)) {
+        // Spanish speakers get the saved Spanish wording unless the sender rewrote the text for this batch.
+        const lang = !customEmail && a.consent_language === "es" ? "es" : "en";
+        const sent = await sendTemplateEmail(service, "workforce_invite", lang, a.email,
+          { first_name: a.first_name, position: facts.title, pay: facts.pay, report_date: facts.start, city_state: facts.location, link },
+          {}, { stored: customEmail ?? savedInvite });
+        const subject = sent.subject;
+        result.email_status = sent.ok ? "sent" : "failed";
+        if (!sent.ok) {
+          result.reason = sent.error ?? "email failed";
           console.error("[send-workforce-invites] Email delivery failed:", result.reason);
         }
         const { error: emailLogError } = await service.from("applicant_messages").insert({
@@ -326,7 +324,7 @@ Deno.serve(async (req) => {
           job_posting_id: body.job_posting_id ?? null,
           channel: "email",
           subject,
-          body: fill(body.email_body),
+          body: sent.text,
           status: result.email_status,
           error: result.email_status === "failed" ? result.reason : null,
           created_by: user.id,

@@ -8,6 +8,7 @@ import { service, json } from '../_shared/signinJobs.ts';
 import { insertPhoneProof, randomToken, sha256Hex } from '../_shared/applyShortcuts.ts';
 import { hashCode } from '../_shared/contactVerification.ts';
 import { sendText, siteUrl } from '../_shared/twilioSend.ts';
+import { sendTemplateEmail } from '../_shared/emailSend.ts';
 import {
   CODE_MINUTES, LINK_KINDS, MAX_CODES_PER_CONTACT_PER_HOUR, MAX_CODES_PER_LINK_PER_HOUR, MAX_CODE_ATTEMPTS,
   Devices, codeText, deviceDays, deviceOk, hintOf, lockedInfo, resolveLink, type Contact,
@@ -20,23 +21,12 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('check'), challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }).strict(),
 ]);
 
-async function deliver(c: Contact, code: string, lang: 'en' | 'es'): Promise<boolean> {
+// deno-lint-ignore no-explicit-any
+async function deliver(db: any, c: Contact, code: string, lang: 'en' | 'es'): Promise<boolean> {
   // The site address may be stored with or without https://.
   const host = siteUrl().replace(/^https?:\/\//i, '').split('/')[0];
   if (c.type === 'phone') return (await sendText(`+1${c.value}`, codeText(code, lang, host))).ok;
-  const key = Deno.env.get('RESEND_API_KEY');
-  if (!key) return false;
-  try {
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: 'Fairfield Response Group <admin@fairfieldrg.com>', to: [c.value],
-        subject: lang === 'es' ? 'Tu código de Fairfield' : 'Your Fairfield code',
-        text: lang === 'es' ? `Tu código de Fairfield es ${code}. Vence en ${CODE_MINUTES} minutos. No lo compartas.` : `Your Fairfield code is ${code}. It expires in ${CODE_MINUTES} minutes. Do not share it.`,
-      }),
-    });
-    return r.ok;
-  } catch { return false; }
+  return (await sendTemplateEmail(db, 'verification_code', lang, c.value, { code, expires_minutes: CODE_MINUTES })).ok;
 }
 
 Deno.serve(async (req) => {
@@ -67,7 +57,7 @@ Deno.serve(async (req) => {
           expires_at: new Date(Date.now() + CODE_MINUTES * 60_000).toISOString(),
         });
         if (ins.error) throw ins.error;
-        const ok = await deliver(c, code, lang);
+        const ok = await deliver(db, c, code, lang);
         await db.from('link_codes').update({ send_status: ok ? 'sent' : 'failed' }).eq('id', id);
         // A text that cannot be delivered (for example after STOP) falls back to the email on file.
         if (ok) return json({ sent: true, challenge_id: id, channel: c.type === 'phone' ? 'sms' : 'email', hint: hintOf(c) });
