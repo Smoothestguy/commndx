@@ -1,3 +1,4 @@
+import { HireCancelledError } from "@/lib/hireMatch";
 import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
 import { useSessionState } from "@/hooks/useSessionState";
@@ -362,7 +363,7 @@ export function ProjectApplicantsSection({
       
       setPendingApprovalApp(null);
     } catch (error: any) {
-      toast.error(error.message || "Failed to approve application");
+      if (!(error instanceof HireCancelledError)) toast.error(error.message || "Failed to approve application");
     }
   };
 

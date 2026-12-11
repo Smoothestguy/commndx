@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { createPersonnelOverride, findContactMatches, logCreateAnyway, parseDuplicateError } from "@/lib/contactMatches";
 import { askHireMatch, HireCancelledError, hireMatchesFrom } from "@/lib/hireMatch";
+import { askMoveOnApprove, fetchOtherJobs, hasOtherJob, runMoves, type Move, type OtherJobsPreset } from "@/lib/moveOnApprove";
 // The public apply page's reads/writes live in usePublicApply so applicants never download staff code.
 export { jobPostingByTokenQuery, useJobPostingByToken, useSubmitApplication, VerificationRequiredError, InviteUsedError } from './usePublicApply';
 export type { GeoSubmissionData } from './usePublicApply';
@@ -475,11 +476,13 @@ export const useApproveApplicationWithType = () => {
     mutationFn: async ({ 
       applicationId, 
       recordType,
-      notes 
+      notes,
+      otherJobs,
     }: { 
       applicationId: string; 
       recordType: ApprovalRecordType;
       notes?: string;
+      otherJobs?: OtherJobsPreset;
     }) => {
       // Get the application with applicant data
       const { data: application, error: fetchError } = await supabase
@@ -501,6 +504,8 @@ export const useApproveApplicationWithType = () => {
       const applicant = application.applicants as Applicant;
       // Ask about matching personnel before any write, so Cancel leaves the application untouched.
       const hireDecision = recordType === "personnel" || recordType === "personnel_vendor" ? await resolveHireDecision(applicant) : null;
+      // Still before any write: Cancel on the "on another job" prompt leaves everything untouched.
+      const moves = hireDecision ? await resolveOtherJobs(applicationId, hireDecision, otherJobs) : [];
 
       // Update application status
       const { error: appUpdateError } = await supabase
@@ -520,6 +525,7 @@ export const useApproveApplicationWithType = () => {
       // Saved: move the row to Approved now; creating the worker, the email and syncs below must not hold the list back.
       if (hireDecision) markWorkerPending(queryClient, application.applicant_id);
       await moveApplicationStatus(queryClient, applicationId, 'approved', 'approved');
+      await unassignOtherJobs(queryClient, applicationId, moves);
 
       let createdPersonnel = null;
       let createdVendor = null;
@@ -698,7 +704,7 @@ export const useApproveApplication = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ applicationId, notes }: { applicationId: string; notes?: string }) => {
+    mutationFn: async ({ applicationId, notes, otherJobs }: { applicationId: string; notes?: string; otherJobs?: OtherJobsPreset }) => {
       // Get the application with applicant data
       const { data: application, error: fetchError } = await supabase
         .from("applications")
@@ -719,6 +725,7 @@ export const useApproveApplication = () => {
       const applicant = application.applicants as Applicant;
 
       const hireDecision = await resolveHireDecision(applicant);
+      const moves = await resolveOtherJobs(applicationId, hireDecision, otherJobs);
 
       // Update application status
       const { error: appUpdateError } = await supabase
@@ -738,6 +745,7 @@ export const useApproveApplication = () => {
       // Saved: move the row to Approved now; creating the worker and the email below must not hold the list back.
       markWorkerPending(queryClient, application.applicant_id);
       await moveApplicationStatus(queryClient, applicationId, 'approved', 'approved');
+      await unassignOtherJobs(queryClient, applicationId, moves);
 
       const hired = await hirePersonnel(applicant, hireDecision);
       if (hired.linked) return hired.personnel;
@@ -1213,6 +1221,29 @@ async function resolveHireDecision(applicant: Applicant): Promise<HireDecisionRe
   if (!decision) throw new HireCancelledError();
   if (decision.action !== "link" && noEmail) throw new Error(NO_EMAIL_HIRE_MESSAGE);
   return decision;
+}
+
+/** Asks, before any write, whether to move the person off another active job. Bulk approve passes its combined answer as `preset`. */
+async function resolveOtherJobs(applicationId: string, decision: HireDecisionResolved, preset?: OtherJobsPreset): Promise<Move[]> {
+  const linkId = decision.action === "link" ? decision.personnelId : null;
+  // The bulk answer only covers workers it checked; a worker linked just now is asked about on their own.
+  if (preset && (!linkId || preset.known.includes(linkId))) return preset.moves;
+  const people = (await fetchOtherJobs([applicationId], linkId ? { [applicationId]: linkId } : {})).filter(hasOtherJob);
+  if (!people.length) return [];
+  const answer = await askMoveOnApprove(people, false);
+  if (!answer) throw new HireCancelledError();
+  return answer[applicationId] ?? [];
+}
+
+/** The approval is already saved: a failed unassign is reported, never rolled into an approval failure. Nothing is sent to the worker. */
+async function unassignOtherJobs(queryClient: ReturnType<typeof useQueryClient>, applicationId: string, moves: Move[]) {
+  if (!moves.length) return;
+  try {
+    const moved = await runMoves(queryClient, applicationId, moves);
+    if (moved) toast.success(moved === 1 ? "Unassigned from the other job" : `Unassigned from ${moved} other jobs`);
+  } catch (e: any) {
+    toast.error(`Approved, but they are still on the other job: ${e?.message ?? "the unassign failed"}`);
+  }
 }
 
 /** The worker record is being created right now: keep "Approved, not hired" off the row meanwhile. The settle refetch restores the truth if the hire fails. */

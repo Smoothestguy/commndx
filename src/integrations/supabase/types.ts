@@ -15162,6 +15162,10 @@ export type Database = {
         }
         Returns: Json
       }
+      approval_other_jobs: {
+        Args: { p_application_ids: string[]; p_links?: Json }
+        Returns: Json
+      }
       approve_join_request: { Args: { p_request: string }; Returns: Json }
       asset_catalog: { Args: Record<PropertyKey, never>; Returns: Json }
       asset_number_suggestion: {
@@ -15932,6 +15936,10 @@ export type Database = {
       }
       move_onboarding_to_personnel: {
         Args: { p_choices: Json; p_source: string; p_target: string }
+        Returns: Json
+      }
+      move_personnel_on_approval: {
+        Args: { p_application_id: string; p_moves: Json }
         Returns: Json
       }
       normalize_application_source: { Args: { p: string }; Returns: string }

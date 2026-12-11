@@ -1,3 +1,4 @@
+import { HireCancelledError } from "@/lib/hireMatch";
 import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
@@ -315,7 +316,7 @@ export default function JobPostingEntries() {
               approveApplication
                 .mutateAsync({ applicationId: app.id, notes: "" })
                 .then(() => toast.success("Application approved!"))
-                .catch(() => toast.error("Failed to approve"));
+                .catch((e) => { if (!(e instanceof HireCancelledError)) toast.error("Failed to approve"); });
             }}
             onReject={(app) => {
               rejectApplication

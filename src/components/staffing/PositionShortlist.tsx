@@ -1,3 +1,4 @@
+import { HireCancelledError } from "@/lib/hireMatch";
 import { useState } from "react";
 import { CheckCircle, ChevronDown, MessageSquare, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -33,7 +34,7 @@ export function PositionShortlist({ positions, applications, onApprove, onView }
       if (kind === "approve") { await approve.mutateAsync({ applicationId: app.id, notes: "" }); toast.success("Approved"); }
       else { await notAFit.mutateAsync({ applicationId: app.id }); toast.success("Marked not a fit"); }
     } catch (e) {
-      if ((e as Error)?.message !== "cancelled") toast.error((e as Error)?.message || "Action failed");
+      if (!(e instanceof HireCancelledError)) toast.error((e as Error)?.message || "Action failed");
     } finally {
       setBusyId(null);
     }

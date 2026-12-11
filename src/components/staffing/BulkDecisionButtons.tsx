@@ -5,6 +5,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { useApproveApplication, useRejectApplication, type Application } from "@/integrations/supabase/hooks/useStaffingApplications";
 import { HireCancelledError } from "@/lib/hireMatch";
 import { awaitsDecision } from "@/lib/applicationTabs";
+import { askMoveOnApprove, fetchOtherJobs, hasOtherJob, type OtherJobsPreset } from "@/lib/moveOnApprove";
 
 /** Approve or mark Not selected for every ticked row, one after another, after an explicit confirmation. Each row moves tabs as soon as it is saved. */
 export function BulkDecisionButtons({ rows, clear }: { rows: Application[]; clear: () => void }) {
@@ -18,9 +19,22 @@ export function BulkDecisionButtons({ rows, clear }: { rows: Application[]; clea
   const run = async (kind: "approve" | "reject") => {
     setAsk(null); setBusy(true);
     let done = 0; const failed: string[] = [];
+    // One combined "on another job" prompt for everyone, before anything is saved; Cancel stops the whole run.
+    const presets: Record<string, OtherJobsPreset> = {};
+    if (kind === "approve") {
+      try {
+        const checked = await fetchOtherJobs(targets.map((t) => t.id));
+        const flagged = checked.filter(hasOtherJob);
+        const answer = flagged.length ? await askMoveOnApprove(flagged, flagged.length > 1) : {};
+        if (!answer) { setBusy(false); return; }
+        for (const c of checked) presets[c.application_id] = { known: c.personnel_ids, moves: answer[c.application_id] ?? [] };
+      } catch (e) {
+        setBusy(false); toast.error(e instanceof Error ? e.message : "Could not check other jobs"); return;
+      }
+    }
     for (const app of targets) {
       try {
-        if (kind === "approve") await approve.mutateAsync({ applicationId: app.id, notes: "" });
+        if (kind === "approve") await approve.mutateAsync({ applicationId: app.id, notes: "", otherJobs: presets[app.id] });
         else await reject.mutateAsync({ applicationId: app.id, notes: "" });
         done += 1;
       } catch (e) {

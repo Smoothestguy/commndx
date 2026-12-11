@@ -1,3 +1,4 @@
+import { HireCancelledError } from "@/lib/hireMatch";
 import { ANSWER_LABELS } from "@/lib/applyFlow";
 import { realEmail } from "@/lib/noEmail";
 import { ApplicationSource } from "./ApplicationSource";
@@ -343,7 +344,7 @@ function ApplicationDetailDialogBody({
       setShowTypeSelectionDialog(false);
       onOpenChange(false);
     } catch (error) {
-      toast.error("Failed to approve application");
+      if (!(error instanceof HireCancelledError)) toast.error("Failed to approve application");
     }
   };
 
@@ -497,7 +498,7 @@ function ApplicationDetailDialogBody({
       onOpenChange(false);
     } catch (error: any) {
       console.error("Error during admin bypass:", error);
-      toast.error(error.message || "Failed to complete admin bypass");
+      if (!(error instanceof HireCancelledError)) toast.error(error.message || "Failed to complete admin bypass");
     } finally {
       setIsSavingBypass(false);
     }

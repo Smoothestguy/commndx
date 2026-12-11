@@ -1,3 +1,4 @@
+import { HireCancelledError } from "@/lib/hireMatch";
 import { useSelectedRecord } from "@/hooks/useSelectedRecord";
 import { useSessionState } from "@/hooks/useSessionState";
 import { useTransientSelection } from "@/hooks/useTransientSelection";
@@ -228,7 +229,7 @@ export default function StaffingApplications() {
       
       toast.success(`Application approved! Created as ${typeLabels[recordType]}.`);
     } catch (error) {
-      toast.error("Failed to approve application");
+      if (!(error instanceof HireCancelledError)) toast.error("Failed to approve application");
     } finally {
       setShowTypeSelectionDialog(false);
       setAppToApprove(null);
