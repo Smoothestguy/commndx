@@ -96,6 +96,8 @@ interface ApplicationsTableProps {
   statusTabs?: string;
   /** Every application the page loaded, before its own filters: decides who is already approved, so a page filter cannot put them back in New. */
   foldScope?: Application[];
+  /** Server paging: the page owns the tab, the database supplies the tab totals, and `applications` holds only the rows loaded so far. */
+  server?: { tab: AppTab; onTabChange: (tab: AppTab) => void; counts?: Record<AppTab, number>; total: number; onShowMore: () => void; onShowAll: () => void; loadingMore: boolean };
 }
 
 const ONBOARDING_TONE: Record<OnboardingStage, string> = {
@@ -126,9 +128,10 @@ export function ApplicationsTable({
   triage = false,
   statusTabs,
   foldScope,
+  server,
 }: ApplicationsTableProps) {
   const [tabState, setTabState] = useSessionState<AppTab>(`applications-tab:${statusTabs ?? "off"}`, "new");
-  const tab: AppTab = APP_TABS.some(t => t.value === tabState) ? tabState : "new";
+  const tab: AppTab = server ? server.tab : APP_TABS.some(t => t.value === tabState) ? tabState : "new";
   const [unfinishedOnly, setUnfinishedOnly] = useState(false);
   const { data: onboarding } = useOnboardingProgress(!!statusTabs);
   const fold = useMemo(() => statusTabs ? foldUnderApproved(foldScope ?? rawApplications) : NO_FOLD, [statusTabs, foldScope, rawApplications]);
@@ -195,8 +198,8 @@ export function ApplicationsTable({
   const inTab = useMemo(() => statusTabs ? beforeTabs.filter(a => tabOf(a.status) === tab) : beforeTabs, [beforeTabs, statusTabs, tab]);
   const unfinishedCount = useMemo(() => statusTabs && tab === 'approved' ? inTab.filter(a => onboarding?.get(a.applicant_id) !== 'complete').length : 0, [inTab, statusTabs, tab, onboarding]);
   const applications = useMemo(() => statusTabs && tab === 'approved' && unfinishedOnly ? inTab.filter(a => onboarding?.get(a.applicant_id) !== 'complete') : inTab, [inTab, statusTabs, tab, unfinishedOnly, onboarding]);
-  const changeTab = (next: string) => { setTabState(next as AppTab); setFollowKeys(new Set()); setSelection(new Set()); setMobileShown(MOBILE_PAGE); };
-  const tabFilters = statusTabs ? APP_TABS.map(t => ({ ...t, count: counts[t.value] })) : undefined;
+  const changeTab = (next: string) => { if (server) server.onTabChange(next as AppTab); else setTabState(next as AppTab); setFollowKeys(new Set()); setSelection(new Set()); setMobileShown(MOBILE_PAGE); };
+  const tabFilters = statusTabs ? APP_TABS.map(t => ({ ...t, count: server?.counts ? server.counts[t.value] : counts[t.value] })) : undefined;
   const unfinishedChip = statusTabs && tab === 'approved' ? <Button size="sm" variant={unfinishedOnly ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={unfinishedOnly} onClick={() => setUnfinishedOnly(v => !v)}>Onboarding not finished ({unfinishedCount})</Button> : null;
   const decisionButtons = (rows: Application[], clear: () => void) => statusTabs && (isAdmin || isManager) ? <BulkDecisionButtons rows={rows} clear={clear} /> : null;
   const isMobile = useIsMobile();
@@ -496,6 +499,6 @@ export function ApplicationsTable({
       exportName="applicant-pool"
       bulkActions={(rows,clear)=>{const candidates=[...new Map(rows.filter(r=>r.applicants).map(r=>[r.applicant_id,r.applicants as MergeCandidate])).values()];return <>{decisionButtons(rows,clear)}{bulkActions?.(rows,clear)}{canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))&&<Button size="sm" variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>}</>;}}
       attention={app => !app.applicants?.phone ? "Missing phone" : null}
-    /><ApplicantMergeDialog candidates={mergePair} onClose={()=>setMergePair(null)} onMerged={()=>setSelection(new Set())}/></>
+    />{server && rawApplications.length < server.total && <div className="flex flex-wrap items-center justify-center gap-2 border-t px-3 py-2 text-sm text-muted-foreground" data-testid="applications-more"><span>Showing the newest {rawApplications.length} of {server.total}. Search looks through all of them; column filters, sorting and the chips above work on the ones shown.</span><Button size="sm" variant="outline" disabled={server.loadingMore} onClick={server.onShowMore}>{server.loadingMore ? "Loading…" : "Show 50 more"}</Button><Button size="sm" variant="ghost" disabled={server.loadingMore} onClick={server.onShowAll}>Show all</Button></div>}<ApplicantMergeDialog candidates={mergePair} onClose={()=>setMergePair(null)} onMerged={()=>setSelection(new Set())}/></>
   );
 }

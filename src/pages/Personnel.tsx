@@ -51,7 +51,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCustomers } from "@/integrations/supabase/hooks/useCustomers";
-import { useVendors } from "@/integrations/supabase/hooks/useVendors";
+import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 import { usePersonnelTags } from "@/hooks/usePersonnelTags";
 import { TagFilter } from "@/components/personnel/PersonnelTags";
 import { PersonnelBulkActions } from "@/components/personnel/PersonnelBulkActions";
@@ -165,7 +165,7 @@ const Personnel = () => {
   const { data: personnel, isLoading } = usePersonnel(filters);
   const { data: tagData } = usePersonnelTags();
   const { data: customers = [] } = useCustomers();
-  const { data: vendorList = [] } = useVendors();
+  const { data: vendorList = [] } = useVendorOptions();
   const customerName = (id: string) => customers.find((c) => c.id === id)?.name;
   const vendorName = (id: string) => vendorList.find((v) => v.id === id)?.name;
   const tagged = useMemo(() => (personnel ?? []).filter((p) => matchesAllTags(tagData?.byPerson[p.id], tagFilter)), [personnel, tagData, tagFilter]);

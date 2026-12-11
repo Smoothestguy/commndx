@@ -6,7 +6,7 @@ import { PersonnelGearCard } from "@/components/personnel/PersonnelGearCard";
 import { IntakeProfileCard } from "@/components/intake/IntakeProfileCard";
 import { ProfileGapsBadge } from "@/components/profile/ProfileGapsBadge";
 import { PersonnelAssetCare } from '@/components/personnel/PersonnelAssetCare';
-import { useVendors } from "@/integrations/supabase/hooks/useVendors";
+import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 import { useCustomers } from '@/integrations/supabase/hooks/useCustomers';
 import { employerIds } from '@/lib/personnelEmployer';
 import { NonBillableChip } from '@/components/personnel/NonBillableChip';
@@ -76,7 +76,7 @@ const PersonnelDetail = () => {
   const navigate = useNavigate();
   const defaultTab = searchParams.get("tab") || "overview";
   const { isAdmin, isManager, isAccounting } = useUserRole();
-  const { data: agencies = [] } = useVendors();
+  const { data: agencies = [] } = useVendorOptions();
   const { data: customers = [] } = useCustomers();
   const { data: personnel, isLoading } = usePersonnelById(id);
   const { data: existingInvitation } = usePersonnelInvitationCheck(id);

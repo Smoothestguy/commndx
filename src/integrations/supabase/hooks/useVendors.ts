@@ -74,12 +74,39 @@ async function isQuickBooksConnected(): Promise<boolean> {
   return data?.is_connected === true;
 }
 
+/** List columns: everything except bank numbers, signature images and the private sign-up token, which only the vendor's own page reads. */
+export const VENDOR_LIST_COLUMNS = "id,name,email,phone,company,specialty,status,rating,created_at,updated_at,insurance_expiry,license_number,w9_on_file,vendor_type,address,city,state,zip,tax_id,track_1099,billing_rate,payment_terms,account_number,default_expense_category_id,opening_balance,notes,user_id,is_active,merged_into_id,merged_at,merged_by,merge_reason,onboarding_status,onboarding_completed_at,business_type,contact_name,contact_title,years_in_business,website,bank_name,bank_account_type,w9_signed_at,vendor_agreement_signed_at,deleted_at,deleted_by,citizenship_status,immigration_status,itin,logo_url";
+
+/** Id and name only, for pickers and labels (the full list is over 1 MB). */
+export const useVendorOptions = () =>
+  useQuery({
+    queryKey: ["vendors", "options"],
+    staleTime: 300000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("vendors").select("id,name").order("created_at", { ascending: false });
+      if (error) throw error;
+      return data as Pick<Vendor, "id" | "name">[];
+    },
+  });
+
+/** One vendor with every field, for its own page. */
+export const useVendor = (id?: string) =>
+  useQuery({
+    queryKey: ["vendors", "detail", id],
+    enabled: !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("vendors").select("*").eq("id", id!).maybeSingle();
+      if (error) throw error;
+      return data as Vendor | null;
+    },
+  });
+
 export const useVendors = (projectId?: string | string[]) => {
   const projectIds = (Array.isArray(projectId) ? projectId : projectId ? [projectId] : []).filter(Boolean).sort();
   return useQuery({
     queryKey: projectIds.length ? ["project-vendors", ...projectIds, "details"] : ["vendors"],
     queryFn: async () => {
-      let request = supabase.from("vendors").select("*").order("created_at", { ascending: false });
+      let request = supabase.from("vendors").select(VENDOR_LIST_COLUMNS).order("created_at", { ascending: false });
       if (projectIds.length) {
         const memberships = await supabase.from('project_vendors').select('vendor_id,project_id').in('project_id', projectIds).eq('active', true);
         if (memberships.error) throw memberships.error;
@@ -91,7 +118,7 @@ export const useVendors = (projectId?: string | string[]) => {
       const { data, error } = await request;
 
       if (error) throw error;
-      return data as Vendor[];
+      return data as unknown as Vendor[];
     },
   });
 };

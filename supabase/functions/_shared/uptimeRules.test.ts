@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { INITIAL, nextUptime, uptimeMessage, type UptimeState } from './uptimeRules.ts';
+import { INITIAL, needsSave, nextUptime, uptimeMessage, type UptimeState } from './uptimeRules.ts';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 11, 3, min)).toISOString();
 function run(results: boolean[], start: UptimeState = INITIAL, step = 2) {
@@ -32,4 +32,21 @@ Deno.test('messages say what happened and never repeat a link or a secret', () =
   const text = uptimeMessage(alert)!.text;
   assertEquals(text.includes('the database did not answer'), true);
   assertEquals(/https?:/.test(text), false);
+});
+Deno.test('a steady "up" is saved only as a heartbeat, and never lets the gap alarm fire by itself', () => {
+  let saved: UptimeState = { ...INITIAL, last_check_at: at(0), last_ok_at: at(0) };
+  const writes: number[] = [];
+  for (let m = 2; m <= 20; m += 2) {
+    const r = nextUptime(saved, true, '', at(m));
+    assertEquals(r.actions, []);
+    if (needsSave(saved, r.state, r.actions.length, at(m))) { saved = r.state; writes.push(m); }
+  }
+  assertEquals(writes, [4, 8, 12, 16, 20]);
+});
+Deno.test('a miss, an alert and a recovery are always saved', () => {
+  const up: UptimeState = { ...INITIAL, last_check_at: at(0), last_ok_at: at(0) };
+  const miss = nextUptime(up, false, 'x', at(2));
+  assertEquals(needsSave(up, miss.state, miss.actions.length, at(2)), true);
+  const back = nextUptime(miss.state, true, '', at(4));
+  assertEquals(needsSave(miss.state, back.state, back.actions.length, at(4)), true);
 });

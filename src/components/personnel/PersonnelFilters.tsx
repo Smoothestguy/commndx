@@ -6,7 +6,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
-import { useVendors } from "@/integrations/supabase/hooks/useVendors";
+import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 
 interface PersonnelFiltersProps {
   search: string;
@@ -31,7 +31,7 @@ export const PersonnelFilters = ({
   onVendorChange,
   inline = false,
 }: PersonnelFiltersProps) => {
-  const { data: vendors } = useVendors();
+  const { data: vendors } = useVendorOptions();
 
   // Inline mode: render only the select filters without wrappers
   if (inline) {

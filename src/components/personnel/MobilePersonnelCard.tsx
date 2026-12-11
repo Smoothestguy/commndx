@@ -45,7 +45,7 @@ import {
   UserX,
   RotateCcw,
 } from "lucide-react";
-import { useVendors } from "@/integrations/supabase/hooks/useVendors";
+import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 import {
   useDeletePersonnel,
   useToggleDoNotHire,
@@ -74,7 +74,7 @@ export const MobilePersonnelCard = ({
 }: MobilePersonnelCardProps) => {
   const { isAdmin, isManager } = useUserRole();
   const navigate = useNavigate();
-  const { data: vendors } = useVendors();
+  const { data: vendors } = useVendorOptions();
   const deletePersonnel = useDeletePersonnel();
   const toggleDoNotHire = useToggleDoNotHire();
   const reactivatePersonnel = useReactivatePersonnel();

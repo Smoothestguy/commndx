@@ -44,6 +44,16 @@ export function nextUptime(prev: UptimeState | null | undefined, ok: boolean, de
   };
 }
 
+/** How stale the remembered check time may get before a steady "up" is written again; must stay well under GAP_MINUTES. */
+export const HEARTBEAT_MINUTES = 3.5;
+/** Whether this run has to be remembered: anything changed, something is being sent, or the heartbeat is due. */
+export function needsSave(prev: UptimeState | null | undefined, next: UptimeState, actions: number, nowIso: string): boolean {
+  const p: UptimeState = { ...INITIAL, ...(prev ?? {}) };
+  if (actions > 0 || !p.last_check_at) return true;
+  if (p.status !== next.status || p.misses !== next.misses || p.alerted !== next.alerted || p.first_miss_at !== next.first_miss_at || p.detail !== next.detail) return true;
+  return Date.parse(nowIso) - Date.parse(p.last_check_at) >= HEARTBEAT_MINUTES * 60000;
+}
+
 const hhmm = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }).format(new Date(iso));
 
 export function uptimeMessage(a: UptimeAction): { title: string; text: string } | null {

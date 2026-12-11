@@ -8,7 +8,7 @@ export interface ApplicantDuplicateGroup {
 export function useApplicantDuplicates() {
   const { isAdmin, isManager, isUser } = useUserRole();
   const query = useQuery({
-    queryKey: ['duplicate-applicant-groups'], enabled: isAdmin || isManager || isUser,
+    queryKey: ['duplicate-applicant-groups'], staleTime: 300000, enabled: isAdmin || isManager || isUser,
     queryFn: async () => {
       const { data, error } = await supabase.rpc('find_duplicate_applicant_groups');
       if (error) throw error;

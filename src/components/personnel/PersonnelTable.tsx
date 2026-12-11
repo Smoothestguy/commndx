@@ -39,7 +39,7 @@ import {
   Briefcase,
   RotateCcw,
 } from "lucide-react";
-import { useVendors } from "@/integrations/supabase/hooks/useVendors";
+import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 import {
   useDeletePersonnel,
   useToggleDoNotHire,
@@ -114,7 +114,7 @@ export function PersonnelTable({
   const statusUpdate = useBulkPersonnelUpdate();
   const [bulkAssignOpen,setBulkAssignOpen]=useState(false);
   const isMobile = useIsMobile();
-  const { data: vendors } = useVendors();
+  const { data: vendors } = useVendorOptions();
   const { data: qbConfig } = useQuickBooksConfig();
   const deletePersonnel = useDeletePersonnel();
   const toggleDoNotHire = useToggleDoNotHire();

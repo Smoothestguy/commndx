@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { useVendors } from '@/integrations/supabase/hooks/useVendors';
+import { useVendorOptions } from '@/integrations/supabase/hooks/useVendors';
 import { useCustomers } from '@/integrations/supabase/hooks/useCustomers';
 import { useDeletePersonnel, useUpdatePersonnel } from '@/integrations/supabase/hooks/usePersonnel';
 import { useSetStatus } from '@/integrations/supabase/hooks/usePersonnelStatus';
@@ -30,7 +30,7 @@ const REFRESH = ['personnel', 'personnel-stats', 'personnel-lite-active', 'perso
 export function OnProjectsActions({ person, projects }: { person: Person; projects: PersonProject[] }) {
   const qc = useQueryClient();
   const { logAction } = useAuditLog();
-  const { data: vendors = [] } = useVendors();
+  const { data: vendors = [] } = useVendorOptions();
   const { data: customers = [] } = useCustomers();
   const unassignSite = useUnassignPersonnel();
   const unassignProject = useUnassignPersonnelFromProject();

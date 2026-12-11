@@ -540,3 +540,12 @@
 - [x] Manager bottom bar, Menu sheet, Home tiles, wider Search
 - [x] Phone applicants list: paged cards, counts, server search, detail on open (10.3 MB → 14 KB first load)
 - [ ] Not exercised: pressing Approve / move and site prompts on live people; manager account
+
+# Speed fixes (2026-12-11)
+- [x] Desktop applications list paged by the database (50 at a time, tab counts, search): 10.4 MB → 0.8 MB
+- [x] People screens no longer load the full vendors list (1.4 MB → 74 KB); vendors list drops bank numbers and signatures
+- [x] Uptime check: one single-row read per run, heartbeat write every other run
+- [x] Scheduled-job run history older than 7 days removed (39,181 rows)
+- [x] Workforce list columns, batched name/photo lookups and the capped bell count were already live from Phase 15 part 1 (re-measured)
+- [ ] Daily automatic trim of scheduled-job history: the platform blocks jobs that touch that history; trimmed by hand for now
+- [ ] Offered, not done: move the three onboarding signature images out of the person record into private storage; page the vendors list

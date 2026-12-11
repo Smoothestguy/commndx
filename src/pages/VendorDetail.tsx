@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { useVendors } from "@/integrations/supabase/hooks/useVendors";
+import { useVendor } from "@/integrations/supabase/hooks/useVendors";
 import { useExpenseCategories } from "@/integrations/supabase/hooks/useExpenseCategories";
 import { usePurchaseOrders } from "@/integrations/supabase/hooks/usePurchaseOrders";
 import { useVendorBills } from "@/integrations/supabase/hooks/useVendorBills";
@@ -66,7 +66,7 @@ export default function VendorDetail() {
   const toggleReveal = (field: string) => {
     setRevealedFields(prev => ({ ...prev, [field]: !prev[field] }));
   };
-  const { data: vendors, isLoading } = useVendors();
+  const { data: vendor, isLoading } = useVendor(id);
   const { data: expenseCategories } = useExpenseCategories("vendor");
   const { data: purchaseOrders } = usePurchaseOrders();
   const { data: vendorBills } = useVendorBills({ vendor_id: id });
@@ -77,7 +77,6 @@ export default function VendorDetail() {
   const sendInvitation = useSendVendorPortalInvitation();
   const revokeAccess = useRevokeVendorPortalAccess();
   
-  const vendor = vendors?.find((v) => v.id === id);
   const expenseCategory = expenseCategories?.find((c) => c.id === vendor?.default_expense_category_id);
   
   // Filter purchase orders for this vendor

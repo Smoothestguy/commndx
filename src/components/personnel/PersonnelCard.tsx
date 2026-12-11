@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Mail, Phone, MapPin, AlertTriangle, Building2, Eye, Edit } from "lucide-react";
 import { useNavigate, Link } from "react-router-dom";
-import { useVendors } from "@/integrations/supabase/hooks/useVendors";
+import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 import { ComplianceBadge } from "./ComplianceBadge";
 import {
   ContextMenu,
@@ -30,7 +30,7 @@ export const PersonnelCard = ({
   onSelect,
 }: PersonnelCardProps) => {
   const navigate = useNavigate();
-  const { data: vendors } = useVendors();
+  const { data: vendors } = useVendorOptions();
   
   // Find the vendor for this personnel
   const vendor = vendors?.find((v) => v.id === (personnel as any).vendor_id);

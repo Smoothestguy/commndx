@@ -15495,6 +15495,127 @@ export type Database = {
         }
         Returns: string
       }
+      applications_fold_scope: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          admin_message: string | null
+          answers: Json | null
+          applicant_id: string
+          client_submitted_at: string | null
+          contacted_at: string | null
+          contacted_by: string | null
+          created_at: string
+          edit_token: string | null
+          edit_token_expires_at: string | null
+          form_version: number | null
+          geo_accuracy: number | null
+          geo_captured_at: string | null
+          geo_error: string | null
+          geo_lat: number | null
+          geo_lng: number | null
+          geo_source: string | null
+          id: string
+          intake_receipt_at: string | null
+          intake_token: string
+          job_posting_id: string
+          missing_fields: Json | null
+          notes: string | null
+          position_id: string | null
+          referrer_applicant_id: string | null
+          referrer_personnel_id: string | null
+          score: number | null
+          score_breakdown: Json | null
+          scored_at: string | null
+          shared_invite_link_id: string | null
+          sms_confirmation_sent_at: string | null
+          sms_consent: boolean | null
+          sms_consent_at: string | null
+          sms_consent_ip: string | null
+          sms_consent_method: string | null
+          sms_consent_phone: string | null
+          sms_consent_text_version: string | null
+          source: string
+          status: Database["public"]["Enums"]["application_status"]
+          submitted_at: string | null
+          submitted_by_user_id: string | null
+          updated_at: string
+          user_agent: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "applications"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      applications_tab_counts: {
+        Args: {
+          p_experience?: string
+          p_posting?: string
+          p_project?: string
+          p_search?: string
+        }
+        Returns: Json
+      }
+      applications_tab_rows: {
+        Args: {
+          p_experience?: string
+          p_posting?: string
+          p_project?: string
+          p_search?: string
+          p_tab: string
+        }
+        Returns: {
+          admin_message: string | null
+          answers: Json | null
+          applicant_id: string
+          client_submitted_at: string | null
+          contacted_at: string | null
+          contacted_by: string | null
+          created_at: string
+          edit_token: string | null
+          edit_token_expires_at: string | null
+          form_version: number | null
+          geo_accuracy: number | null
+          geo_captured_at: string | null
+          geo_error: string | null
+          geo_lat: number | null
+          geo_lng: number | null
+          geo_source: string | null
+          id: string
+          intake_receipt_at: string | null
+          intake_token: string
+          job_posting_id: string
+          missing_fields: Json | null
+          notes: string | null
+          position_id: string | null
+          referrer_applicant_id: string | null
+          referrer_personnel_id: string | null
+          score: number | null
+          score_breakdown: Json | null
+          scored_at: string | null
+          shared_invite_link_id: string | null
+          sms_confirmation_sent_at: string | null
+          sms_consent: boolean | null
+          sms_consent_at: string | null
+          sms_consent_ip: string | null
+          sms_consent_method: string | null
+          sms_consent_phone: string | null
+          sms_consent_text_version: string | null
+          source: string
+          status: Database["public"]["Enums"]["application_status"]
+          submitted_at: string | null
+          submitted_by_user_id: string | null
+          updated_at: string
+          user_agent: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "applications"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       apply_application_attribution: {
         Args: {
           p_agency?: boolean

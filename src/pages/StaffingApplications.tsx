@@ -65,7 +65,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useProjects } from "@/integrations/supabase/hooks/useProjects";
 import {
-  useApplications,
   useTaskOrders,
   useJobPostings,
   useCreateJobPosting,
@@ -82,6 +81,9 @@ import { useApplicationFormTemplates } from "@/integrations/supabase/hooks/useAp
 import { toast } from "sonner";
 import { NeedsSiteList } from "@/components/staffing/NeedsSiteList";
 import { useUserRole } from "@/hooks/useUserRole";
+import { DESKTOP_PAGE_SIZE, useApplicationFoldScope, useApplicationTabCounts, useApplicationsPage } from "@/hooks/useApplicationsPaged";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { APP_TABS, type AppTab } from "@/lib/applicationTabs";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
 import { TablePagination } from "@/components/shared/TablePagination";
 import { ApplicationDetailDialog } from "@/components/staffing/ApplicationDetailDialog";
@@ -158,13 +160,29 @@ export default function StaffingApplications() {
   const [invitePosting, setInvitePosting] = useState<any | null>(null);
   
   const { data: projects } = useProjects();
-  // One list for every tab and project: the status tabs and the project filter work on it in the browser,
-  // so a status change shows at once and their counts always agree.
-  const { data: allApplications, isLoading } = useApplications();
-  const applications = useMemo(
-    () => projectFilter === "all" ? allApplications : allApplications?.filter((app) => app.job_postings?.project_task_orders?.project_id === projectFilter),
-    [allApplications, projectFilter],
-  );
+  // One tab, 50 people at a time: the database applies the tab, search and filters and returns the tab totals,
+  // so the screen never downloads every application (about 10 MB before).
+  const [tabState, setTabState] = useSessionState<AppTab>("applications-tab:applicant-pool", "new");
+  const tab: AppTab = APP_TABS.some((t) => t.value === tabState) ? tabState : "new";
+  const [limit, setLimit] = useState(DESKTOP_PAGE_SIZE);
+  // Typing stays instant in the box; the list asks the server once typing pauses and keeps the previous rows meanwhile.
+  const settledSearch = useDebouncedValue(search);
+  const listQuery = useMemo(() => ({
+    search: settledSearch,
+    projectId: projectFilter === "all" ? undefined : projectFilter,
+    postingId: postingFilter === "all" ? undefined : postingFilter,
+    experience: experienceFilter === "all" ? undefined : experienceFilter,
+  }), [settledSearch, projectFilter, postingFilter, experienceFilter]);
+  const page = useApplicationsPage(tab, listQuery, limit);
+  const { data: tabCounts } = useApplicationTabCounts(listQuery);
+  const { data: foldRows } = useApplicationFoldScope();
+  const applications = page.data;
+  const isLoading = page.isLoading;
+  const foldScope = useMemo(() => {
+    const seen = new Set((applications ?? []).map((a) => a.id));
+    return [...(applications ?? []), ...(foldRows ?? []).filter((a) => !seen.has(a.id))];
+  }, [applications, foldRows]);
+  useEffect(() => { setLimit(DESKTOP_PAGE_SIZE); }, [tab, listQuery]);
   // Selection is an id; the record comes from the live list so the open dialog and the row always agree.
   const [selectedApp, setSelectedApp] = useSelectedRecord<Application>(applications);
   const { data: taskOrders } = useTaskOrders();
@@ -241,53 +259,15 @@ export default function StaffingApplications() {
     }
   };
 
-  // Get job postings that have applications for the filter dropdown
+  // Job postings that have applications, for the filter dropdown
   const postingsWithApplications = useMemo(() => {
-    if (!jobPostings || !applications) return [];
-    const postingIdsWithApps = new Set(applications.map(app => app.job_posting_id));
-    return jobPostings.filter(p => postingIdsWithApps.has(p.id));
-  }, [jobPostings, applications]);
+    if (!jobPostings || !tabCounts) return [];
+    const withApps = new Set(tabCounts.postings);
+    return jobPostings.filter(p => withApps.has(p.id));
+  }, [jobPostings, tabCounts]);
 
-  // Filter applications by search, experience, and job posting
-  // Which tab a person is in (and folding a second application under their approved one) is decided in the table.
-  const filteredApplications = useMemo(() => {
-    return applications?.filter((app) => {
-      const applicant = app.applicants;
-      if (!applicant) return false;
-      
-      // Job posting filter
-      if (postingFilter !== "all" && app.job_posting_id !== postingFilter) {
-        return false;
-      }
-      
-      // Search filter (name, email, phone)
-      const fullName = `${applicant.first_name} ${applicant.last_name}`.toLowerCase();
-      const email = (applicant.email || "").toLowerCase();
-      const searchLower = search.toLowerCase().trim();
-      const searchDigits = search.replace(/\D/g, "");
-      const phoneDigits = (applicant.phone || "").replace(/\D/g, "");
-      const matchesSearch =
-        !searchLower ||
-        fullName.includes(searchLower) ||
-        email.includes(searchLower) ||
-        (searchDigits.length > 0 && phoneDigits.includes(searchDigits));
-      if (!matchesSearch) return false;
-      
-      // Experience filter
-      if (experienceFilter !== "all") {
-        const experienceArray = findExperienceArray(
-          app.answers as Record<string, unknown>,
-          formTemplates as Array<{ id: string; fields: Array<{ id: string; type: string; label: string }> }>,
-          app.job_postings?.form_template_id
-        );
-        if (!experienceArray || !experienceArray.includes(experienceFilter)) {
-          return false;
-        }
-      }
-      
-      return true;
-    });
-  }, [applications, search, experienceFilter, postingFilter, formTemplates]);
+  // Search, project, posting and experience are applied by the database; the table folds and tabs what it is given.
+  const filteredApplications = applications;
 
   // Reset page when filters change
   useEffect(() => {
@@ -759,7 +739,8 @@ export default function StaffingApplications() {
           <ApplicationsTable
             applications={filteredApplications ?? []}
             statusTabs="applicant-pool"
-            foldScope={allApplications}
+            foldScope={foldScope}
+            server={{ tab, onTabChange: setTabState, counts: tabCounts, total: tabCounts?.[tab] ?? applications?.length ?? 0, onShowMore: () => setLimit((n) => n + DESKTOP_PAGE_SIZE), onShowAll: () => setLimit(5000), loadingMore: page.isFetching && page.isPlaceholderData }}
         isLoading={isLoading}
         selectable
         selectedIds={selectedIds}
