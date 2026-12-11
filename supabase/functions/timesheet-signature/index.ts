@@ -8,9 +8,6 @@ import { LOOKBACK_DAYS, localDay, requestMessage, resendWaitMs, unsignedDates } 
 // Missing-signature requests for daily timesheets. One link per person + location covers every
 // unsigned worked date (multi-day). Staff actions are role-checked; public reads/writes are scoped
 // to one unexpired token and only to the dates that token lists.
-// ROLLOUT ONLY: the page published before this change sends no device list and cannot show the code step.
-// True keeps that old page working until the new page is live; then this is set to false and redeployed.
-const LEGACY_PAGE_OK = true;
 const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const hm = (iso: string | null, zone: string) => iso ? new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)) : null;
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -210,7 +207,7 @@ Deno.serve(async req => {
     const list = datesOf(r);
     // The link alone shows only the site and the week. Names, days, hours and signing need a code-verified device.
     const link = await resolveLink(db, 'timesheet', v.token);
-    const verified = (LEGACY_PAGE_OK && v.devices === undefined) || (!!link && await deviceOk(db, link.contacts, v.devices, 'timesheet'));
+    const verified = !!link && await deviceOk(db, link.contacts, v.devices, 'timesheet');
     if (!verified) {
       const first = new Date(`${list[0]}T12:00:00Z`); first.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7));
       const lock = { ...lockedInfo(link?.contacts ?? []), location: loc?.name, brand: (loc?.worker_brand_name ?? '').trim() || null, week_of: first.toISOString().slice(0, 10) };

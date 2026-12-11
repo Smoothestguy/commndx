@@ -6,9 +6,6 @@ import { z } from 'npm:zod@3';
 import { canSendSignatures, signatureExpired, validSignaturePng } from './rules.ts';
 import { kioskMedia } from '../_shared/kioskMedia.ts';
 import { Devices, deviceOk, lockedInfo, resolveLink } from '../_shared/linkGate.ts';
-// ROLLOUT ONLY: the page published before this change sends no device list and cannot show the code step.
-// True keeps that old page working until the new page is live; then this is set to false and redeployed.
-const LEGACY_PAGE_OK = true;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('kiosk_media'), token: z.string().uuid(), personnel_id: z.string().uuid(), stay_id: z.string().uuid(), selfie: z.string().min(1).max(2000000), signature: z.string().min(1).max(280000) }),
@@ -115,7 +112,7 @@ Deno.serve(async req => {
     if (signatureExpired(signature.expires_at)) return json({ error: 'Signature link expired' }, 410);
     // The link alone shows only the document title. The person, the document and signing need a code-verified device.
     const link = await resolveLink(db, 'document', body.token);
-    if (!(LEGACY_PAGE_OK && body.devices === undefined) && (!link || !(await deviceOk(db, link.contacts, body.devices, 'document')))) {
+    if (!link || !(await deviceOk(db, link.contacts, body.devices, 'document'))) {
       const { data: d0 } = await db.from('project_documents').select('file_name').eq('id', signature.document_id).maybeSingle();
       const lock = { ...lockedInfo(link?.contacts ?? []), title: d0?.file_name ?? null };
       return body.action === 'info' ? json(lock) : json({ error: 'Verify this phone first', ...lock }, 403);
