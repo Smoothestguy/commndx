@@ -657,3 +657,5 @@
 - [x] Owner correction (Dec 11): no master agreement; the task order is the agreement and its current version must be signed before anyone can be proposed (server rule + portal/staff wording); tested with a made-up agency, nothing kept
 - [x] Owner priority change (Dec 11, later message): signing optional again ("Unsigned", no block); step 1 FF side: "Agency: name" on profile, site day list/roster, People → Assigned and Workforce list with agency filters; "Agency team" list on the vendor Agency tab. View-only check at 1280/390.
 - [ ] Waiting on owner: confirm which signing rule stands (21:09 "must be signed" vs 21:11 "does not block for now")
+- [x] Agency hours shared like the customer account: portal "Hours & timesheets" reusing Customer Ops Attendance / Missing signatures / export with agency-scoped hours-only functions; read-only roster. Server check on DOM data (rolled back), stubbed browser check at 1280/390.
+- [ ] Waiting on owner: should agencies see clock-in/out times like Patriot does (currently hidden per answer 9)?

@@ -39,7 +39,7 @@ export function AgencyShell() {
           </div>
         </div>
         <nav aria-label="Agency portal" className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2">
-          {[['/vendor/agency', 'Task orders'], ['/vendor/agency/team', 'Team']].map(([to, label]) => (
+          {[['/vendor/agency', 'Task orders'], ['/vendor/agency/team', 'Team'], ['/vendor/agency/hours', 'Hours & timesheets']].map(([to, label]) => (
             <NavLink key={to} to={to} end={to === '/vendor/agency'} className={({ isActive }) => `inline-flex min-h-10 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium ${isActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</NavLink>
           ))}
         </nav>

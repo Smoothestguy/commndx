@@ -17337,6 +17337,52 @@ export type Database = {
       }
       agency_invoices_portal: { Args: { p_task_order: string }; Returns: Json }
       agency_invoices_staff: { Args: { p_vendor: string }; Returns: Json }
+      agency_ops_attendance: {
+        Args: { _from: string; _location: string; _to: string }
+        Returns: {
+          first_name: string
+          hours: number
+          in_at: string
+          last_name: string
+          local_day: string
+          on_site: boolean
+          out_at: string
+          personnel_id: string
+          signed: boolean
+          visit_personnel_id: string
+        }[]
+      }
+      agency_ops_location_ok: { Args: { _location: string }; Returns: boolean }
+      agency_ops_locations: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          active_count: number
+          city: string
+          location_id: string
+          location_name: string
+          project_id: string
+          project_name: string
+          state: string
+          status: string
+          timezone: string
+        }[]
+      }
+      agency_ops_people_ok: {
+        Args: { _location: string; _personnel: string[] }
+        Returns: boolean
+      }
+      agency_ops_roster: {
+        Args: { _location: string }
+        Returns: {
+          arrived_today: boolean
+          checkin: string
+          first_name: string
+          last_name: string
+          personnel_id: string
+          role_label: string
+          roster: string
+        }[]
+      }
       agency_portal_me: { Args: Record<PropertyKey, never>; Returns: Json }
       agency_portal_overview: {
         Args: { p_date?: string; p_token: string }

@@ -9,12 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Download, Loader2, LogOut, MapPin, Phone, Send, UserMinus, UserPlus } from "lucide-react";
-import { buildAttendanceCsv, missingByPerson, type AttendanceRow } from "@/lib/customerOps";
+import { buildAttendanceCsv, missingByPerson, totalsByPerson, type AttendanceRow } from "@/lib/customerOps";
 
 // Customer Ops workspace: customer-scoped, dollar-free. Every read/write goes through
 // allow-listed server functions; this page never queries tables directly.
 const rpc = (fn: string, args?: Record<string, unknown>) => (supabase.rpc as any)(fn, args);
-type Loc = { location_id: string; location_name: string; project_name: string; city: string | null; state: string | null; status: string | null; timezone: string | null; active_count: number };
+export type Loc = { location_id: string; location_name: string; project_name: string; city: string | null; state: string | null; status: string | null; timezone: string | null; active_count: number };
 type Person = { personnel_id: string; first_name: string; last_name: string; phone: string | null; role_label: string | null; on_location: boolean };
 
 const ymd = (d: Date, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
@@ -88,18 +88,23 @@ function LocationView({ loc }: { loc: Loc }) {
   );
 }
 
-function useAttendance(locId: string, from: string, to: string) {
-  return useQuery({ queryKey: ["co-att", locId, from, to], queryFn: async () => { const { data, error } = await rpc("customer_ops_attendance", { _location: locId, _from: from, _to: to }); if (error) throw error; return (data ?? []) as AttendanceRow[]; } });
+/** Where the hours come from. Default = the customer account. The agency portal passes its own agency-scoped, hours-only source. */
+export type HoursSource = { attendanceRpc: string; hoursOnly?: boolean };
+const CUSTOMER_SOURCE: HoursSource = { attendanceRpc: "customer_ops_attendance" };
+
+function useAttendance(locId: string, from: string, to: string, fn = CUSTOMER_SOURCE.attendanceRpc) {
+  return useQuery({ queryKey: ["co-att", fn, locId, from, to], queryFn: async () => { const { data, error } = await rpc(fn, { _location: locId, _from: from, _to: to }); if (error) throw error; return (data ?? []) as AttendanceRow[]; } });
 }
 
-function Attendance({ loc, tz }: { loc: Loc; tz: string }) {
+export function Attendance({ loc, tz, source = CUSTOMER_SOURCE }: { loc: Loc; tz: string; source?: HoursSource }) {
   const today = ymd(new Date(), tz);
   const [from, setFrom] = useState(ymd(new Date(Date.now() - 6 * 86400000), tz));
   const [to, setTo] = useState(today);
-  const q = useAttendance(loc.location_id, from, to);
+  const q = useAttendance(loc.location_id, from, to, source.attendanceRpc);
+  const totals = useMemo(() => (source.hoursOnly ? totalsByPerson(q.data ?? []) : []), [q.data, source.hoursOnly]);
   const days = useMemo(() => { const m = new Map<string, AttendanceRow[]>(); for (const r of q.data ?? []) m.set(r.local_day, [...(m.get(r.local_day) ?? []), r]); return [...m.entries()]; }, [q.data]);
   const download = () => {
-    const blob = new Blob([buildAttendanceCsv(q.data ?? [], tz)], { type: "text/csv" });
+    const blob = new Blob([buildAttendanceCsv(q.data ?? [], tz, { hoursOnly: source.hoursOnly })], { type: "text/csv" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${loc.location_name}-attendance-${from}-to-${to}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
   return (
@@ -110,8 +115,12 @@ function Attendance({ loc, tz }: { loc: Loc; tz: string }) {
         <Button variant="outline" size="sm" onClick={download} disabled={!q.data?.length}><Download className="mr-1 h-4 w-4" />Download timesheet</Button>
       </div>
       {q.isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : q.error ? <p className="text-destructive">{(q.error as Error).message}</p> :
-       !days.length ? <p className="text-muted-foreground">No attendance in this range.</p> :
-       days.map(([day, rows]) => (
+       !days.length ? <p className="text-muted-foreground">No attendance in this range.</p> : <>
+       {totals.length > 0 && <section className="rounded-lg border bg-card" data-testid="hours-totals">
+          <h3 className="border-b px-3 py-2 text-sm font-medium">Totals for {from} to {to}</h3>
+          <ul className="divide-y">{totals.map(t => <li key={t.personnel_id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm"><span className="min-w-0 break-words">{t.name}</span><span className="shrink-0 tabular-nums">{t.hours} h · {t.days} {t.days === 1 ? "day" : "days"}</span></li>)}</ul>
+        </section>}
+       {days.map(([day, rows]) => (
         <section key={day} className="rounded-lg border bg-card">
           <h3 className="border-b px-3 py-2 text-sm font-medium">{day} <span className="text-muted-foreground">· {rows.length} {rows.length === 1 ? "stay" : "stays"}</span></h3>
           <ul className="divide-y">
@@ -119,23 +128,23 @@ function Attendance({ loc, tz }: { loc: Loc; tz: string }) {
               <li key={r.visit_personnel_id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span className="min-w-0 truncate">{r.first_name} {r.last_name}</span>
                 <span className="flex shrink-0 items-center gap-2 tabular-nums">
-                  {hm(r.in_at, tz)}–{hm(r.out_at, tz)}
+                  {source.hoursOnly ? <>{r.on_site ? <Badge variant="outline">On site now</Badge> : `${r.hours ?? "—"} h`}</> : <>{hm(r.in_at, tz)}–{hm(r.out_at, tz)}</>}
                   {r.signed ? <Badge variant="outline">Signed</Badge> : <Badge variant="destructive">Unsigned</Badge>}
                 </span>
               </li>
             ))}
           </ul>
         </section>
-      ))}
+      ))}</>}
     </div>
   );
 }
 
-function Missing({ loc, tz }: { loc: Loc; tz: string }) {
+export function Missing({ loc, tz, source = CUSTOMER_SOURCE }: { loc: Loc; tz: string; source?: HoursSource }) {
   const [params] = useSearchParams();
   const dryRun = params.get("dryRun") === "1";
   const from = ymd(new Date(Date.now() - 30 * 86400000), tz), to = ymd(new Date(), tz);
-  const q = useAttendance(loc.location_id, from, to);
+  const q = useAttendance(loc.location_id, from, to, source.attendanceRpc);
   const people = useMemo(() => missingByPerson(q.data ?? []), [q.data]);
   const ids = people.map(p => p.personnel_id);
   const status = useQuery({ enabled: ids.length > 0, queryKey: ["co-missing", loc.location_id, ids.join()], queryFn: async () => {

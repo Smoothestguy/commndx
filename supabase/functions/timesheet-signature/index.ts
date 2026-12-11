@@ -51,10 +51,17 @@ Deno.serve(async req => {
       const staff = roles?.some((r: any) => r.role === 'admin' || r.role === 'manager');
       if (!staff) {
         // Customer Ops accounts: only locations of their linked customer (checked server-side with their own session).
-        if (!roles?.some((r: any) => r.role === 'customer_ops')) return json({ error: 'Managers only' }, 403);
         const asUser = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
-        const { data: ok } = await asUser.rpc('customer_ops_location_ok', { _location: v.location_id });
-        if (ok !== true) return json({ error: 'Not authorized for this location' }, 403);
+        if (roles?.some((r: any) => r.role === 'customer_ops')) {
+          const { data: ok } = await asUser.rpc('customer_ops_location_ok', { _location: v.location_id });
+          if (ok !== true) return json({ error: 'Not authorized for this location' }, 403);
+        } else {
+          // Staffing agency accounts: only the agency's own people at a site they are rostered on (checked with their own session).
+          if (v.action === 'mark_onsite') return json({ error: 'Managers only' }, 403);
+          const people = v.action === 'resend' ? [v.personnel_id] : v.personnel_ids;
+          const { data: ok } = await asUser.rpc('agency_ops_people_ok', { _location: v.location_id, _personnel: people });
+          if (ok !== true) return json({ error: 'Managers only' }, 403);
+        }
       }
       if (v.action === 'mark_onsite') {
         if (!staff) return json({ error: 'Managers only' }, 403);
