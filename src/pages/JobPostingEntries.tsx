@@ -211,10 +211,10 @@ export default function JobPostingEntries() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="outline" onClick={() => setShowInvitePast(true)} disabled={!currentPosting}>
+          {(isAdmin || isManager) && <Button variant="outline" onClick={() => setShowInvitePast(true)} disabled={!currentPosting}>
             <Send className="h-4 w-4 mr-2" />
             Invite candidates
-          </Button>
+          </Button>}
           {(isAdmin || isManager) && staleCount > 0 && (
             <Button variant="outline" onClick={() => setShowCleanup(true)}>
               Clean up {staleCount} stale applicant{staleCount === 1 ? "" : "s"}

@@ -24,6 +24,7 @@ import {
   useRunWatchdog,
 } from "@/hooks/useApplicationWatchdog";
 import { formatDistanceToNow } from "date-fns";
+import { UptimeStatus } from "@/components/settings/UptimeStatus";
 
 const severityVariant = (severity: string) =>
   severity === "high" ? "destructive" : severity === "medium" ? "default" : "secondary";
@@ -256,6 +257,7 @@ export function ApplicationWatchdogCard() {
             </div>
           )}
         </div>
+        <UptimeStatus alertPhoneSet={!!settings?.alert_phone} />
       </CardContent>
     </Card>
   );

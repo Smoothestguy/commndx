@@ -14,7 +14,7 @@ export function ApplyLanguageToggle({ lang, onChange }: { lang: ApplyLang; onCha
           aria-checked={lang === l}
           lang={l}
           onClick={() => onChange(l)}
-          className={cn("min-h-9 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", lang === l ? "bg-primary text-black" : "text-white")}
+          className={cn("min-h-11 min-w-11 sm:min-h-9 sm:min-w-0 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", lang === l ? "bg-primary text-black" : "text-white")}
         >
           {/* Short labels on phones so the company name keeps its room. */}
           <span className="sm:hidden" aria-hidden>{l.toUpperCase()}</span>

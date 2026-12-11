@@ -20,20 +20,22 @@ export function BulkDecisionButtons({ rows, clear }: { rows: Application[]; clea
   const run = async (kind: "approve" | "reject") => {
     setAsk(null); setBusy(true);
     let done = 0; const failed: string[] = [];
-    // One combined "on another job" prompt for everyone, before anything is saved; Cancel stops the whole run.
+    // One combined "Which site?" and "on another job" prompt for everyone, before anything is saved; Cancel stops the whole run.
     const presets: Record<string, OtherJobsPreset> = {};
     let sites: SiteChoices = {};
     if (kind === "approve") {
       try {
-        const checked = await fetchOtherJobs(targets.map((t) => t.id));
+        // One "Which site?" question per posting without a site, before anything is saved. It comes first because
+        // a different site of the same project counts as another job in the question that follows.
+        const picked = await resolveSiteChoices(targets.map((t) => t.id));
+        if (!picked) { setBusy(false); return; }
+        sites = picked;
+        const siteIds = Object.fromEntries(Object.entries(picked).filter(([, c]) => c.location_id).map(([id, c]) => [id, c.location_id as string]));
+        const checked = await fetchOtherJobs(targets.map((t) => t.id), {}, siteIds);
         const flagged = checked.filter(hasOtherJob);
         const answer = flagged.length ? await askMoveOnApprove(flagged, flagged.length > 1) : {};
         if (!answer) { setBusy(false); return; }
         for (const c of checked) presets[c.application_id] = { known: c.personnel_ids, moves: answer[c.application_id] ?? [] };
-        // One "Which site?" question per posting without a site, also before anything is saved.
-        const picked = await resolveSiteChoices(targets.map((t) => t.id));
-        if (!picked) { setBusy(false); return; }
-        sites = picked;
       } catch (e) {
         setBusy(false); toast.error(e instanceof Error ? e.message : "Could not check other jobs"); return;
       }

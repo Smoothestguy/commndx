@@ -26,6 +26,11 @@ export function PageHeaderActionsProvider({ children }: { children: ReactNode })
   );
 }
 
+/** Same context, or null outside the provider. Use where the header may be absent; hooks must never sit inside try/catch. */
+export function useOptionalPageHeaderActions() {
+  return useContext(PageHeaderActionsContext) ?? null;
+}
+
 export function usePageHeaderActions() {
   const context = useContext(PageHeaderActionsContext);
   if (!context) {

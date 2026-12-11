@@ -36,7 +36,8 @@ export function NetSuiteLayout({ children }: NetSuiteLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(true);
   const isMobile = useIsMobile();
-  const phoneHome=isMobile&&useLocation().pathname==='/';
+  const { pathname } = useLocation();
+  const phoneHome = isMobile && pathname === '/';
 
   return (
     <WorkspaceNavigationProvider><SidebarProvider defaultOpen>

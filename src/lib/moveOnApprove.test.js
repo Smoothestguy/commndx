@@ -31,3 +31,21 @@ describe("approving someone who is active on another job", () => {
     expect(jobLabel(job("p2", { locations: [] }))).toBe("Project p2");
   });
 });
+
+describe("a different site of the same project is a different job", () => {
+  const sameProject = job("p1", { same_project: true, locations: ["Site A"], project_name: "Flood Event" });
+  test("active on Site A, approved for Site B in the same project: the prompt shows", () => {
+    expect(hasOtherJob(person([sameProject]))).toBe(true);
+    expect(jobLabel(sameProject)).toBe("Flood Event – Site A");
+  });
+  test("Move here is the default; Keep both unassigns nothing", () => {
+    const p = person([sameProject]);
+    expect(defaultMoves(p)).toEqual([{ personnel_id: "w1", project_id: "p1" }]);
+    expect(movesFor(p, [])).toEqual([]);
+  });
+  test("on site now at the other site: never moved", () => {
+    const p = person([job("p1", { same_project: true, on_site_at: "Site A" })]);
+    expect(defaultMoves(p)).toEqual([]);
+    expect(movesFor(p, ["p1"])).toEqual([]);
+  });
+});

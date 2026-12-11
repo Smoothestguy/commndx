@@ -302,6 +302,7 @@ const Personnel = () => {
                   {openReviews.length > 0 && <Badge variant="destructive" className="ml-1.5">{openReviews.length}</Badge>}
                 </Button>
               )}
+              {canManage && <>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -347,6 +348,7 @@ const Personnel = () => {
                   </Badge>
                 )}
               </Button>
+              </>}
             </>
           ) : (
             <Button
@@ -402,7 +404,7 @@ const Personnel = () => {
             tableId={seg === "on_projects" ? "personnel-on-projects" : "personnel"}
           />
         ) : (
-          <PersonnelEmptyState onAddClick={() => setAddDialogOpen(true)} />
+          <PersonnelEmptyState onAddClick={canManage ? () => setAddDialogOpen(true) : undefined} />
         )}
       </div>
 

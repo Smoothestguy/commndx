@@ -1,3 +1,4 @@
+import { DeciderGate } from "@/components/staffing/DeciderGate";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowUpDown, CheckCircle2, ChevronDown, ChevronLeft, Eye, Languages, Loader2, MessageSquare, Search, Send, SlidersHorizontal, Star, Users, X, XCircle } from "lucide-react";
@@ -39,7 +40,7 @@ interface Props {
  * server; the browser holds list keys only and the server re-checks every person again before texting.
  * Nothing is sent without the final confirmation that shows the message and the number of people.
  */
-export function InviteCandidatesDialog({ open, onOpenChange, ...rest }: Props) {
+function InviteCandidatesDialogInner({ open, onOpenChange, ...rest }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[100dvh] max-h-[100dvh] w-screen max-w-none flex-col gap-0 rounded-none p-0 sm:h-[92vh] sm:max-h-[92vh] sm:w-[96vw] sm:max-w-6xl sm:rounded-lg" data-testid="invite-candidates">
@@ -656,4 +657,9 @@ function AskConsentDialog({ keys, onClose }: { keys: string[]; onClose: () => vo
       </AlertDialogContent>
     </AlertDialog>
   );
+}
+
+/** Admins and managers only: everyone else gets "Ask a manager" instead of the dialog. */
+export function InviteCandidatesDialog(props: Props) {
+  return <DeciderGate open={props.open} onOpenChange={props.onOpenChange}><InviteCandidatesDialogInner {...props} /></DeciderGate>;
 }

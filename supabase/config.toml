@@ -257,3 +257,6 @@ verify_jwt = false
 
 [functions.email-template-test]
 verify_jwt = false
+
+[functions.uptime-check]
+verify_jwt = false

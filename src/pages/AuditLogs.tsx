@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Download, RefreshCw } from "lucide-react";
 import { useUserRole } from "@/hooks/useUserRole";
 import { usePermissionCheck } from "@/hooks/usePermissionCheck";
-import { supabase } from "@/integrations/supabase/client";
 
 const AuditLogs = () => {
   const navigate = useNavigate();
@@ -44,26 +43,10 @@ const AuditLogs = () => {
     }
   }, [isAdmin, isManager, canView, roleLoading, permLoading, navigate]);
 
-  // Subscribe to realtime updates
+  // Refreshed every minute while the page is open, plus the Refresh button; no live database subscription.
   useEffect(() => {
-    const channel = supabase
-      .channel("audit_logs_realtime")
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "audit_logs",
-        },
-        () => {
-          refetch();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    const timer = window.setInterval(() => { if (!document.hidden) refetch(); }, 60_000);
+    return () => window.clearInterval(timer);
   }, [refetch]);
 
   const handleExport = () => {

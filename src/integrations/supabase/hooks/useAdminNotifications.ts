@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useEffect, useId } from "react";
 
 export interface AdminNotification {
   id: string;
@@ -22,9 +21,14 @@ export interface AdminNotification {
   count?: number | null;
 }
 
+/** The bell is refreshed on a timer and when the window regains focus; it no longer holds a live database subscription. */
+const NOTIFICATION_REFRESH = { refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 30_000 } as const;
+/** Highest number the bell shows; anything above reads "99+". */
+export const UNREAD_BADGE_CAP = 99;
+export const unreadBadge = (n: number) => (n > UNREAD_BADGE_CAP ? `${UNREAD_BADGE_CAP}+` : String(n));
+
 export function useAdminNotifications() {
   const { user } = useAuth();
-  const channelId = useId();
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -43,39 +47,15 @@ export function useAdminNotifications() {
       return data as AdminNotification[];
     },
     enabled: !!user,
+    ...NOTIFICATION_REFRESH,
   });
 
-  // Subscribe to realtime updates
-  useEffect(() => {
-    if (!user) return;
-
-    const channel = supabase
-      .channel(`admin-notifications-changes-${user.id}-${channelId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "admin_notifications",
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["admin-notifications", user.id] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user, queryClient, channelId]);
 
   return query;
 }
 
 export function useUnreadNotificationCount() {
   const { user } = useAuth();
-  const channelId = useId();
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -83,42 +63,21 @@ export function useUnreadNotificationCount() {
     queryFn: async () => {
       if (!user) return 0;
       
-      const { count, error } = await supabase
+      // Capped, not exact: the badge only ever shows up to "99+", so the server stops counting at 100.
+      const { data, error } = await supabase
         .from("admin_notifications")
-        .select("id", { count: "exact", head: true })
+        .select("id")
         .eq("user_id", user.id)
-        .eq("is_read", false);
+        .eq("is_read", false)
+        .limit(UNREAD_BADGE_CAP + 1);
 
       if (error) throw error;
-      return count || 0;
+      return data?.length ?? 0;
     },
     enabled: !!user,
+    ...NOTIFICATION_REFRESH,
   });
 
-  // Subscribe to realtime updates for count
-  useEffect(() => {
-    if (!user) return;
-
-    const channel = supabase
-      .channel(`admin-notifications-count-changes-${user.id}-${channelId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "admin_notifications",
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["admin-notifications-unread-count", user.id] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user, queryClient, channelId]);
 
   return query;
 }

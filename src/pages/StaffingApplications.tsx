@@ -81,6 +81,7 @@ import { useToggleApplicationContacted } from "@/integrations/supabase/hooks/use
 import { useApplicationFormTemplates } from "@/integrations/supabase/hooks/useApplicationFormTemplates";
 import { toast } from "sonner";
 import { NeedsSiteList } from "@/components/staffing/NeedsSiteList";
+import { useUserRole } from "@/hooks/useUserRole";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
 import { TablePagination } from "@/components/shared/TablePagination";
 import { ApplicationDetailDialog } from "@/components/staffing/ApplicationDetailDialog";
@@ -173,6 +174,9 @@ export default function StaffingApplications() {
 
   const createJobPosting = useCreateJobPosting();
   const updateJobPosting = useUpdateJobPosting();
+  const { isAdmin, isManager } = useUserRole();
+  /** Staff without an admin or manager role read this screen; decisions and new requests are hidden. */
+  const canDecide = isAdmin || isManager;
   const approveApplicationWithType = useApproveApplicationWithType();
   const rejectApplication = useRejectApplication();
   const revokeApproval = useRevokeApproval();
@@ -402,15 +406,15 @@ export default function StaffingApplications() {
             <span className="hidden sm:inline">Form Templates</span>
             <span className="sm:hidden">Forms</span>
           </Button>
-          <Button className="flex-1 sm:flex-none h-10" onClick={() => setShowCreateDialog(true)}>
+          {canDecide && <Button className="flex-1 sm:flex-none h-10" onClick={() => setShowCreateDialog(true)}>
             <Plus className="h-4 w-4 mr-2" />
             <span className="hidden sm:inline">New staffing request</span>
             <span className="sm:hidden">New</span>
-          </Button>
+          </Button>}
         </div>
       </div>
 
-      <NeedsSiteList />
+      {canDecide && <NeedsSiteList />}
       <CompanyRecruitingMetricsCard />
       <StaleApplicationsCard />
 
@@ -510,7 +514,7 @@ export default function StaffingApplications() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button
+{canDecide && <Button
                         variant="outline"
                         size="sm"
                         className="h-9 px-2 text-xs sm:px-3 sm:text-sm"
@@ -521,7 +525,7 @@ export default function StaffingApplications() {
                         <Send className="h-4 w-4 sm:mr-1" />
                         <span className="hidden sm:inline">Invite candidates</span>
                         <span className="sm:hidden ml-1">Invite</span>
-                      </Button>
+                      </Button>}
                       <Button
                         variant="outline"
                         size="sm"

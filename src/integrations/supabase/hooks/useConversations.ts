@@ -70,83 +70,67 @@ export function useConversations() {
 
       if (error) throw error;
 
-      // Enrich with participant names
-      const enrichedConversations = await Promise.all(
-        (conversations || []).map(async (conv) => {
-          // Determine the "other" participant
-          const isParticipant1 = conv.participant_1_type === "user" && conv.participant_1_id === user.id;
-          const isParticipant2 = conv.participant_2_type === "user" && conv.participant_2_id === user.id;
-          let otherType = isParticipant1 ? conv.participant_2_type : conv.participant_1_type;
-          let otherId = isParticipant1 ? conv.participant_2_id : conv.participant_1_id;
-
-          if (!isParticipant1 && !isParticipant2) {
-            if (conv.participant_1_type !== "user") {
-              otherType = conv.participant_1_type;
-              otherId = conv.participant_1_id;
-            } else if (conv.participant_2_type !== "user") {
-              otherType = conv.participant_2_type;
-              otherId = conv.participant_2_id;
-            }
+      // Enrich with participant names: one lookup per kind of participant, never one per conversation
+      // (a full inbox used to fire ~100 requests on every screen and held every other request back).
+      const others = (conversations || []).map((conv) => {
+        const isParticipant1 = conv.participant_1_type === "user" && conv.participant_1_id === user.id;
+        const isParticipant2 = conv.participant_2_type === "user" && conv.participant_2_id === user.id;
+        let otherType = isParticipant1 ? conv.participant_2_type : conv.participant_1_type;
+        let otherId = isParticipant1 ? conv.participant_2_id : conv.participant_1_id;
+        if (!isParticipant1 && !isParticipant2) {
+          if (conv.participant_1_type !== "user") {
+            otherType = conv.participant_1_type;
+            otherId = conv.participant_1_id;
+          } else if (conv.participant_2_type !== "user") {
+            otherType = conv.participant_2_type;
+            otherId = conv.participant_2_id;
           }
-
-          let otherName = "Unknown";
-          let otherPhotoUrl: string | null = null;
-
-          if (otherType === "user") {
-            const { data: profile } = await supabase
-              .from("profiles")
-              .select("first_name, last_name")
-              .eq("id", otherId)
-              .maybeSingle();
-            if (profile) {
-              otherName = `${profile.first_name} ${profile.last_name}`.trim() || "Unknown User";
-            }
-          } else if (otherType === "personnel") {
-            const { data: personnel } = await supabase
-              .from("personnel")
-              .select("first_name, last_name, photo_url")
-              .eq("id", otherId)
-              .maybeSingle();
-            if (personnel) {
-              otherName = `${personnel.first_name} ${personnel.last_name}`.trim();
-              otherPhotoUrl = personnel.photo_url || null;
-            }
-          } else if (otherType === "customer") {
-            const { data: customer } = await supabase
-              .from("customers")
-              .select("name")
-              .eq("id", otherId)
-              .maybeSingle();
-            if (customer) {
-              otherName = customer.name;
-            }
-          } else if (otherType === "applicant") {
-            const { data: applicant } = await supabase
-              .from("applicants")
-              .select("first_name, last_name, photo_url")
-              .eq("id", otherId)
-              .maybeSingle();
-            if (applicant) {
-              otherName = `${applicant.first_name} ${applicant.last_name}`.trim();
-              otherPhotoUrl = applicant.photo_url || null;
-            }
-          }
-
-          // Get unread count for current user
-          const participantRecord = conv.conversation_participants?.find(
-            (p: any) => p.participant_type === "user" && p.participant_id === user.id
-          );
-
-          return {
-            ...conv,
-            other_participant_name: otherName,
-            other_participant_type: otherType,
-            other_participant_photo_url: otherPhotoUrl,
-            unread_count: participantRecord?.unread_count || 0,
-          };
-        })
-
-      );
+        }
+        return { otherType, otherId };
+      });
+      const idsOf = (type: string) => [...new Set(others.filter((o) => o.otherType === type && o.otherId).map((o) => o.otherId as string))];
+      const byId = async (source: "profiles" | "personnel" | "customers" | "applicants", columns: string, ids: string[]) => {
+        const out = new Map<string, any>();
+        for (let i = 0; i < ids.length; i += 150) {
+          const { data } = await (supabase as any).from(source).select(columns).in("id", ids.slice(i, i + 150));
+          for (const row of data ?? []) out.set(row.id, row);
+        }
+        return out;
+      };
+      const [profiles, people, customers, applicants] = await Promise.all([
+        byId("profiles", "id, first_name, last_name", idsOf("user")),
+        byId("personnel", "id, first_name, last_name, photo_url", idsOf("personnel")),
+        byId("customers", "id, name", idsOf("customer")),
+        byId("applicants", "id, first_name, last_name, photo_url", idsOf("applicant")),
+      ]);
+      const enrichedConversations = (conversations || []).map((conv, i) => {
+        const { otherType, otherId } = others[i];
+        let otherName = "Unknown";
+        let otherPhotoUrl: string | null = null;
+        if (otherType === "user") {
+          const profile = profiles.get(otherId);
+          if (profile) otherName = `${profile.first_name} ${profile.last_name}`.trim() || "Unknown User";
+        } else if (otherType === "personnel") {
+          const person = people.get(otherId);
+          if (person) { otherName = `${person.first_name} ${person.last_name}`.trim(); otherPhotoUrl = person.photo_url || null; }
+        } else if (otherType === "customer") {
+          const customer = customers.get(otherId);
+          if (customer) otherName = customer.name;
+        } else if (otherType === "applicant") {
+          const applicant = applicants.get(otherId);
+          if (applicant) { otherName = `${applicant.first_name} ${applicant.last_name}`.trim(); otherPhotoUrl = applicant.photo_url || null; }
+        }
+        const participantRecord = conv.conversation_participants?.find(
+          (p: any) => p.participant_type === "user" && p.participant_id === user.id
+        );
+        return {
+          ...conv,
+          other_participant_name: otherName,
+          other_participant_type: otherType,
+          other_participant_photo_url: otherPhotoUrl,
+          unread_count: participantRecord?.unread_count || 0,
+        };
+      });
 
       return enrichedConversations as Conversation[];
     },

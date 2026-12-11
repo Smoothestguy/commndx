@@ -2,7 +2,8 @@ import { Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface PersonnelEmptyStateProps {
-  onAddClick: () => void;
+  /** Left out for staff who can only read: the Add button is not offered. */
+  onAddClick?: () => void;
 }
 
 export const PersonnelEmptyState = ({
@@ -17,12 +18,15 @@ export const PersonnelEmptyState = ({
         No personnel found
       </h3>
       <p className="text-sm sm:text-base text-muted-foreground mb-4 sm:mb-6 max-w-md">
-        Get started by adding your first personnel member. Track their
-        information, certifications, and assignments.
+        {onAddClick
+          ? "Get started by adding your first personnel member. Track their information, certifications, and assignments."
+          : "There are no personnel records you can open here. Ask a manager if you need one added."}
       </p>
-      <Button onClick={onAddClick} className="min-h-[44px] sm:min-h-[40px]">
-        Add Personnel
-      </Button>
+      {onAddClick && (
+        <Button onClick={onAddClick} className="min-h-[44px] sm:min-h-[40px]">
+          Add Personnel
+        </Button>
+      )}
     </div>
   );
 };

@@ -1,3 +1,4 @@
+import { useUserRole } from "@/hooks/useUserRole";
 import { ApplicantTagBadges, ApplicantNoteLine } from "@/components/staffing/ApplicantMetaInline";
 import type { CertSummary } from "@/hooks/useApplicantCertSummary";
 import { format } from "date-fns";
@@ -66,6 +67,8 @@ export function PostingEntryCard({
   onSelectionChange,
   certs,
 }: PostingEntryCardProps) {
+  const { isAdmin, isManager } = useUserRole();
+  const canDecide = isAdmin || isManager;
   const answers = application.answers as Record<string, unknown> | null;
   const profilePic = getProfilePicture(answers, formFields, (application.applicants as any)?.photo_url);
 
@@ -191,7 +194,7 @@ export function PostingEntryCard({
           <Eye className="h-4 w-4 mr-1.5" />
           View
         </Button>
-        {application.status === "submitted" && (
+        {canDecide && application.status === "submitted" && (
           <>
             <Button
               variant="ghost"

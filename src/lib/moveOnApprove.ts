@@ -2,7 +2,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 /** One other project the person is actively assigned to (its sites grouped under it). */
-export interface OtherJob { personnel_id: string; project_id: string; project_name: string; locations: string[]; since: string | null; on_site_at: string | null }
+export interface OtherJob { personnel_id: string; project_id: string; project_name: string; locations: string[]; since: string | null; on_site_at: string | null;
+  /** True when this is another site of the project being approved for: Move takes them off those sites only, never off the project. */
+  same_project?: boolean }
 export interface PersonOtherJobs { application_id: string; name: string; this_job: string; personnel_ids: string[]; jobs: OtherJob[]; also_approved: string[] }
 export interface Move { personnel_id: string; project_id: string }
 /** Decided up front (bulk approve): the worker ids that were checked and what to unassign; empty moves = keep both. */
@@ -41,9 +43,17 @@ export function subscribeMoveOnApprove(fn: (r: Request | null) => void) {
 }
 
 /** Every application asked about comes back, with empty lists when the person has no other job. */
-export async function fetchOtherJobs(applicationIds: string[], links: Record<string, string> = {}): Promise<PersonOtherJobs[]> {
+/** The server function is missing the newer argument (database update not applied yet): repeat the call the older way. */
+const isOlderServer = (error: { code?: string; message?: string } | null) => error?.code === "PGRST202" || /could not find the function/i.test(String(error?.message ?? ""));
+
+/**
+ * `sites` maps an application to the site the person will land on (the posting's site or the "Which site?" answer):
+ * with it, being active on a different site of the same project counts as another job.
+ */
+export async function fetchOtherJobs(applicationIds: string[], links: Record<string, string> = {}, sites: Record<string, string> = {}): Promise<PersonOtherJobs[]> {
   if (!applicationIds.length) return [];
-  const { data, error } = await (supabase as any).rpc("approval_other_jobs", { p_application_ids: applicationIds, p_links: links });
+  let { data, error } = await (supabase as any).rpc("approval_other_jobs", { p_application_ids: applicationIds, p_links: links, p_sites: sites });
+  if (isOlderServer(error)) ({ data, error } = await (supabase as any).rpc("approval_other_jobs", { p_application_ids: applicationIds, p_links: links }));
   if (error) throw new Error("Could not check whether this person is on another job. Nothing was changed — please try again.");
   return (data ?? []) as PersonOtherJobs[];
 }
@@ -51,9 +61,10 @@ export async function fetchOtherJobs(applicationIds: string[], links: Record<str
 const ROSTER_KEYS = ["personnel-project-assignments", "personnel-with-assets", "location-assignments", "location-requirements", "location-staffing-summary", "attendance-roster", "assignment-confirmations", "home-daily", "phone-today", "project-locations", "location-authorization", "customer-project-counts", "deployment-alerts", "asset-assignments", "location-roster-assets", "personnel", "workforce"];
 
 /** Unassign from the chosen other jobs (history kept, audited server-side) and refresh every crew list and count. */
-export async function runMoves(queryClient: QueryClient, applicationId: string, moves: Move[]) {
+export async function runMoves(queryClient: QueryClient, applicationId: string, moves: Move[], toLocationId: string | null = null) {
   if (!moves.length) return 0;
-  const { data, error } = await (supabase as any).rpc("move_personnel_on_approval", { p_application_id: applicationId, p_moves: moves });
+  let { data, error } = await (supabase as any).rpc("move_personnel_on_approval", { p_application_id: applicationId, p_moves: moves, p_to_location: toLocationId });
+  if (isOlderServer(error)) ({ data, error } = await (supabase as any).rpc("move_personnel_on_approval", { p_application_id: applicationId, p_moves: moves }));
   for (const key of ROSTER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
   if (error) throw error;
   return Number(data?.moved ?? 0);

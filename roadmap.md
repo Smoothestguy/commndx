@@ -485,23 +485,24 @@
 
 # Phase 15 — hardening
 - [x] 0a Saved code matches live build before start (App-CXSNyAXj.js, index-C4UjPNU3.js identical)
-- [ ] 0b Re-check before publish
-- [ ] 1 Onboarding completion requires verified device (server)
-- [ ] 2 Move prompt for different site in same project
-- [ ] 3 Staff read-only recruiting; decisions admin/manager only (server + UI)
-- [ ] 4 Detail-dialog approve creates vendor only for Personnel + Vendor
-- [ ] 5 Remove false "Existing worker found"
-- [ ] 6 Stop 406 permissions request for non-admins
-- [ ] 7 44px tap targets (header, apply language switch, footer links)
-- [ ] 8 rules-of-hooks fixes (2 dashboards, 1 layout)
-- [ ] 9 Slow requests (project agencies, people lists) with before/after
-- [ ] 10 Realtime publication trimmed; Audit Logs on interval/Refresh
-- [ ] 11 RLS initplan wrapping with policy diff + role matrix
-- [ ] 12 Cron: one watchdog (18), one scheduled_close_punches
-- [ ] 13 check_returning_contact uniform + rate limit
-- [ ] 14 Drop old complete_personnel_onboarding overload
-- [ ] 15 Notification pruning monthly + capped badge
-- [ ] 16 Uptime alert
-- [ ] 17 Active on closed sites review card
-- [ ] 18 One-click unsubscribe on job invite email; all sends respect opt-out
+- [x] 0b Re-checked before publish
+- [ ] 1 Onboarding device check: app sends the proof; SERVER part waits on migration-history repair (docs/proposals/phase15/02)
+- [ ] 2 Same-project move prompt: app ready; server part waits on repair (docs/proposals/phase15/01)
+- [x] 3 Staff read-only recruiting; decisions admin/manager only (server + UI)
+- [x] 4 Detail-dialog approve creates vendor only for Personnel + Vendor
+- [x] 5 Remove false "Existing worker found"
+- [x] 6 Stop 406 permissions request for non-admins
+- [x] 7 44px tap targets (header, apply language switch, footer links)
+- [x] 8 rules-of-hooks fixes (2 dashboards, 1 layout)
+- [x] 9 Slow requests: per-conversation lookups batched, agencies lookup; indexes wait on repair
+- [ ] 10 App no longer listens; publication change waits on repair (02)
+- [ ] 11 RLS rewrite generated + verified offline (03, 656 policies); apply waits on repair
+- [x] 12 Cron: one watchdog (18), one scheduled_close_punches
+- [ ] 13 Prepared (02), neutral wording shipped; waits on repair
+- [ ] 14 Prepared (02); waits on repair
+- [x] 15 Notification pruning monthly + capped badge
+- [x] 16 Uptime alert (owner: save alert phone, add outside monitor)
+- [ ] 17 Server functions prepared (01); card not built; waits on repair
+- [ ] 18 Opt-out storage prepared (01); link + send checks not built; waits on repair
 - [ ] Verify 390/1280, role matrix, tests, typecheck, security scan, publish, confirm live
+- BLOCKER: migration-history repair (lov_database--migration_history repair) needs the owner in the editor; then apply 01, 02, 03 in order.

@@ -124,7 +124,8 @@ function ApplicationDetailDialogBody({
     home_zip: "",
   });
 
-  const { isAdmin } = useUserRole();
+  const { isAdmin, isManager } = useUserRole();
+  const canDecide = isAdmin || isManager;
 
   // Application notes
   const { data: notes = [], isLoading: notesLoading } = useApplicationNotes(application?.id);
@@ -888,6 +889,11 @@ function ApplicationDetailDialogBody({
                 </Button>
               </div>
             ) : (
+              !canDecide ? (
+                <p className="w-full text-right text-sm text-muted-foreground" data-testid="ask-manager-note">
+                  You can view this application. Ask a manager to approve, reject or request more information.
+                </p>
+              ) : (
               <>
                 {(application.status === "submitted" ||
                   application.status === "updated") && (
@@ -1147,6 +1153,7 @@ function ApplicationDetailDialogBody({
                   </div>
                 )}
               </>
+              )
             )}
           </DialogFooter>
         </DialogContent>

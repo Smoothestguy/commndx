@@ -49,7 +49,7 @@ export function TopNavBar({ onMobileMenuToggle }: TopNavBarProps) {
 
   if(mobile&&location.pathname==='/')return <header className="h-20 flex items-center justify-between px-5"><Link to="/"><img src={logoDark} alt="Fairfield" className="w-24 h-9 object-contain"/></Link><div className="flex gap-2"><Button size="icon" variant="ghost" className="h-11 w-11" aria-label="Refresh Home" onClick={()=>void qc.invalidateQueries()}><RefreshCw className="h-5 w-5"/></Button><Button asChild size="icon" variant="ghost" className="h-11 w-11"><Link to={isAdmin||isManager?'/approvals':'/?mobile=signatures'} aria-label="Notifications"><Bell className="h-5 w-5"/></Link></Button></div></header>;
   return (
-    <header className="sticky top-0 z-50 h-12 bg-header border-b border-border">
+    <header className="tap-targets sticky top-0 z-50 h-12 bg-header border-b border-border">
       <div className="flex items-center justify-between h-full px-3">
         {/* Left Section: Mobile Menu + Logo + Navigation */}
         <div className="flex items-center gap-2">

@@ -27,11 +27,12 @@ export function useSessionAccess() {
           .from("user_roles")
           .select("role")
           .eq("user_id", user.id)
-          .single();
+          .in("role", ["admin", "manager"])
+          .limit(1);
 
         if (!isMounted) return;
 
-        if (roleData?.role === "admin" || roleData?.role === "manager") {
+        if (roleData?.length) {
           setHasAccess(true);
           setIsChecking(false);
           return;
@@ -43,7 +44,7 @@ export function useSessionAccess() {
           .select("can_view")
           .eq("user_id", user.id)
           .eq("module", "user_management")
-          .single();
+          .maybeSingle();
 
         if (!isMounted) return;
 

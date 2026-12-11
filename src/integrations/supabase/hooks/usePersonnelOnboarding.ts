@@ -229,7 +229,7 @@ export function useCompleteOnboarding() {
 
       // Use the security definer function to complete onboarding
       // This bypasses RLS policies after validating the token
-      const { data, error } = await supabase.rpc("complete_personnel_onboarding", {
+      const completionArgs = {
         p_token: token,
         p_personnel_id: personnelId,
         p_first_name: formData.first_name,
@@ -259,8 +259,13 @@ export function useCompleteOnboarding() {
         p_ica_signature: icaSignature || null,
         p_documents: JSON.parse(JSON.stringify(documentsPayload)),
         p_itin: itin || null,
-
-      });
+      };
+      // The server finishes onboarding only for a device that passed the code step: the link alone is refused.
+      let { data, error } = await (supabase as any).rpc("complete_personnel_onboarding", { ...completionArgs, p_devices: readDevices() });
+      // Until the database update that adds the device check is applied, the older call is the only one the server knows.
+      if (error && ((error as any).code === "PGRST202" || /could not find the function/i.test(String(error.message ?? "")))) {
+        ({ data, error } = await (supabase as any).rpc("complete_personnel_onboarding", completionArgs));
+      }
 
       if (error) {
         console.error("[Onboarding] RPC error:", error);

@@ -81,6 +81,8 @@ interface MobileApplicationCardProps {
   followUp?: React.ReactNode;
   /** Offer Approve / Reject for every application still waiting on a decision, not only brand-new ones. */
   quickDecision?: boolean;
+  /** Staff without an admin or manager role: no approve or reject buttons. */
+  readOnly?: boolean;
 }
 
 export function MobileApplicationCard({
@@ -98,6 +100,7 @@ export function MobileApplicationCard({
   extraFields,
   followUp,
   quickDecision,
+  readOnly,
 }: MobileApplicationCardProps) {
   const handleClick = () => {
     onView(application);
@@ -146,7 +149,7 @@ export function MobileApplicationCard({
                       <Eye className="mr-2 h-4 w-4" />
                       View Details
                     </DropdownMenuItem>
-                    {(quickDecision || application.status === "submitted") && (
+                    {!readOnly && (quickDecision || application.status === "submitted") && (
                       <>
                         <DropdownMenuItem 
                           onClick={() => onApprove(application)}

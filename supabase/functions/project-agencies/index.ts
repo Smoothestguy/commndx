@@ -21,19 +21,21 @@ Deno.serve(async req => {
   if(!roles?.some(r=>['admin','manager','user'].includes(r.role)))return json({error:'Forbidden'},403);
   const {data:project,error:projectError}=await caller.from('projects').select('id').eq('id',parsed.data.project_id).maybeSingle();
   if(projectError || !project)return json({error:'Project not accessible'},403);
+  // Access is settled above (staff role + the caller can read this project). The id lookups below run with the service
+  // client: under the caller's row rules each lookup re-checked the role on every row and the call took up to 11s.
   const pid=project.id;
-  const {data:locs,error:locError}=await caller.from('project_locations').select('id').eq('project_id',pid);
+  const {data:locs,error:locError}=await db.from('project_locations').select('id').eq('project_id',pid);
   if(locError)throw locError;
   const ids=new Set<string>();
   const add=async(q:PromiseLike<{data:any[]|null;error:any}>)=>{const {data,error}=await q;if(error)throw error;for(const r of data||[])if(r.personnel_id)ids.add(r.personnel_id);};
   await Promise.all([
-   add(caller.from('personnel_project_assignments').select('personnel_id').eq('project_id',pid)),
-   add(caller.from('personnel_location_trail').select('personnel_id').eq('project_id',pid).limit(10000)),
-   add(caller.from('personnel_status_log').select('personnel_id').eq('project_id',pid)),
-   locs?.length?add(caller.from('location_assignments').select('personnel_id').in('location_id',locs.map(l=>l.id))):Promise.resolve(),
+   add(db.from('personnel_project_assignments').select('personnel_id').eq('project_id',pid)),
+   add(db.from('personnel_location_trail').select('personnel_id').eq('project_id',pid).limit(10000)),
+   add(db.from('personnel_status_log').select('personnel_id').eq('project_id',pid)),
+   locs?.length?add(db.from('location_assignments').select('personnel_id').in('location_id',locs.map(l=>l.id))):Promise.resolve(),
   ]);
-  const {data:crews,error:crewError}=await caller.from('crews').select('id').eq('project_id',pid);if(crewError)throw crewError;
-  if(crews?.length)await add(caller.from('crew_members').select('personnel_id').in('crew_id',crews.map(c=>c.id)));
+  const {data:crews,error:crewError}=await db.from('crews').select('id').eq('project_id',pid);if(crewError)throw crewError;
+  if(crews?.length)await add(db.from('crew_members').select('personnel_id').in('crew_id',crews.map(c=>c.id)));
   const people:{id:string;vendor_id:string|null;employer_customer_id:string|null;non_billable:boolean}[]=[];
   const list=[...ids];
   for(let i=0;i<list.length;i+=200){const {data,error}=await db.from('personnel').select('id,vendor_id,employer_customer_id,non_billable').in('id',list.slice(i,i+200));if(error)throw error;people.push(...(data||[]));}

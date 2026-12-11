@@ -14,6 +14,7 @@ import { useNavigate } from "react-router-dom";
 import {
   useAdminNotifications,
   useUnreadNotificationCount,
+  unreadBadge,
   useMarkNotificationRead,
   useMarkAllNotificationsRead,
   useDeleteNotification,
@@ -191,13 +192,13 @@ export function AdminNotificationBell() {
           )} />
           {unreadCount > 0 && (
             <span className={cn(
-              "absolute -top-0.5 -right-0.5 h-5 w-5 rounded-full text-xs font-medium flex items-center justify-center",
+              "absolute -top-0.5 -right-0.5 h-5 min-w-5 px-1 rounded-full text-[11px] leading-none font-medium flex items-center justify-center",
               badgeState.color === "destructive" 
                 ? "bg-destructive text-destructive-foreground" 
                 : "bg-primary text-primary-foreground",
               badgeState.pulse && "animate-pulse"
             )}>
-              {unreadCount > 9 ? "9+" : unreadCount}
+              {unreadBadge(unreadCount)}
             </span>
           )}
           <span className="sr-only">Notifications</span>

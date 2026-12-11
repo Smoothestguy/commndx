@@ -392,6 +392,21 @@
 }
 
 @layer utilities {
+  /* Phones: every button and link inside gets a 44px tap area without growing on screen
+     (an invisible, centered pad around the icon). Used by the compact top bar. */
+  @media (max-width: 767px) {
+    .tap-targets :where(button, a, [role="button"]) { position: relative; }
+    .tap-targets :where(button, a, [role="button"])::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+
   @media (max-width: 1179px) {
     .location-request-summary:not([open]) > ul { display: block; }
   }

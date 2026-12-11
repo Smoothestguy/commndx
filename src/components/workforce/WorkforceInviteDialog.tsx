@@ -1,3 +1,4 @@
+import { DeciderGate } from "@/components/staffing/DeciderGate";
 import { useEffect, useMemo, useState } from "react";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -32,7 +33,7 @@ interface Props {
   defaultPostingId?: string | null;
 }
 
-export function WorkforceInviteDialog({ open, onOpenChange, applicants, defaultPostingId }: Props) {
+function WorkforceInviteDialogInner({ open, onOpenChange, applicants, defaultPostingId }: Props) {
   const { data: postings = [], isLoading: postingsLoading } = useJobPostings();
   const { data: templates = [] } = useMessageTemplates();
   // The invite email wording is the one saved under Settings → Emails (or the default).
@@ -295,4 +296,9 @@ export function WorkforceInviteDialog({ open, onOpenChange, applicants, defaultP
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Admins and managers only: everyone else gets "Ask a manager" instead of the dialog. */
+export function WorkforceInviteDialog(props: Props) {
+  return <DeciderGate open={props.open} onOpenChange={props.onOpenChange}><WorkforceInviteDialogInner {...props} /></DeciderGate>;
 }

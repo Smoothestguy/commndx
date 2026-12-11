@@ -46,7 +46,8 @@ export const useQuickBooksConfig = () => {
       const { data, error } = await supabase
         .from("quickbooks_config")
         .select("id, realm_id, company_name, is_connected, last_sync_at, created_at, updated_at")
-        .single();
+        // No readable row (not connected, or a role without access) is an answer, not an error.
+        .maybeSingle();
 
       if (error && error.code !== 'PGRST116') throw error;
       return data as QuickBooksConfig | null;

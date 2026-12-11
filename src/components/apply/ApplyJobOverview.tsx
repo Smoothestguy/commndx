@@ -156,9 +156,9 @@ export function ApplyTrustFooter({ lang }: { lang: ApplyLang }) {
       <p>{t.trust}</p>
       <p>
         Fairfield Response Group · {t.questions}{" "}
-        <CompanyTextLink />
+        <CompanyTextLink className="inline-flex min-h-11 items-center px-1 font-medium underline underline-offset-2 sm:min-h-0" />
         {" · "}
-        <a className="underline underline-offset-2" href="/legal/privacy">{t.privacy}</a>
+        <a className="inline-flex min-h-11 items-center px-1 underline underline-offset-2 sm:min-h-0" href="/legal/privacy">{t.privacy}</a>
       </p>
     </footer>
   );

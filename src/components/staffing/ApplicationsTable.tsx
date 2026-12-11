@@ -185,6 +185,8 @@ export function ApplicationsTable({
   const [mergePair, setMergePair] = useState<MergeCandidate[] | null>(null);
   const { groupsFor } = useApplicantDuplicates();
   const { isAdmin, isManager } = useUserRole();
+  /** Approve, reject and reverse are for admins and managers; staff see the list read-only. */
+  const canDecide = isAdmin || isManager;
   const [localSelected, setLocalSelected] = useState<Set<string>>(new Set());
   const selection = selectedIds ?? localSelected;
   const setSelection = onSelectionChange ?? setLocalSelected;
@@ -371,7 +373,7 @@ export function ApplicationsTable({
       filterable: false,
       render: (app: Application) => (
         <div className="flex items-center justify-end gap-1">
-          {(statusTabs ? awaitsDecision(app.status) : app.status === "submitted") && (
+          {canDecide && (statusTabs ? awaitsDecision(app.status) : app.status === "submitted") && (
             <>
               <Button
                 variant="ghost"
@@ -399,7 +401,7 @@ export function ApplicationsTable({
               </Button>
             </>
           )}
-          {app.status === "approved" && onReverseApproval && (
+          {canDecide && app.status === "approved" && onReverseApproval && (
             <Button
               variant="ghost"
               size="icon"
@@ -413,7 +415,7 @@ export function ApplicationsTable({
               <Undo2 className="h-4 w-4" />
             </Button>
           )}
-          {onRevokeApproval && (
+          {canDecide && onRevokeApproval && (
             <Button
               variant="ghost"
               size="icon"
@@ -460,13 +462,14 @@ export function ApplicationsTable({
               onView={onViewApplication}
               onApprove={onApprove}
               onReject={onReject}
-              onRevokeApproval={onRevokeApproval}
+              readOnly={!canDecide}
+              onRevokeApproval={canDecide ? onRevokeApproval : undefined}
               onToggleContacted={onToggleContacted}
               fieldTypeMap={fieldTypeMap}
               certs={certSummary[app.applicant_id]}
               possibleDuplicate={groupsFor(app.applicant_id).length > 0}
               followUp={<span className="flex flex-col items-start gap-1">{followUpCell(app, isAdmin||isManager)}{onboardingChip(app)}{alsoApplied(app)}</span>}
-              quickDecision={!!statusTabs && awaitsDecision(app.status)}
+              quickDecision={canDecide && !!statusTabs && awaitsDecision(app.status)}
               extraFields={extraColumns.length>0?<details><summary>Application answers</summary><dl className="space-y-2">{extraColumns.map(c=><div key={String(c.key)}><dt>{c.header}</dt><dd>{c.render?.(app)}</dd></div>)}</dl></details>:undefined}
               selected={selection.has(app.id)} onSelect={selectable && (isAdmin||isManager) ? ()=>{const next=new Set(selection);if(next.has(app.id))next.delete(app.id);else next.add(app.id);setSelection(next);} : undefined}
             />
