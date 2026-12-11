@@ -967,6 +967,27 @@
       "when": 1796967066080,
       "tag": "0137_email_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1796995036627,
+      "tag": "0138_phase15_move_sites_closed_sites_optout",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796995114579,
+      "tag": "0139_phase15_onboarding_device_gate_contact_check_realtime",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1796995236382,
+      "tag": "0140_phase15_rls_role_checks_once_per_query",
+      "breakpoints": true
     }
   ]
 }

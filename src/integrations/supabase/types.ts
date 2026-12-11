@@ -631,6 +631,7 @@ export type Database = {
           do_not_rehire: boolean
           do_not_rehire_reason: string | null
           email: string
+          email_opted_out_at: string | null
           first_name: string
           gender: string | null
           geocode_source: string | null
@@ -681,6 +682,7 @@ export type Database = {
           do_not_rehire?: boolean
           do_not_rehire_reason?: string | null
           email: string
+          email_opted_out_at?: string | null
           first_name: string
           gender?: string | null
           geocode_source?: string | null
@@ -730,6 +732,7 @@ export type Database = {
           do_not_rehire?: boolean
           do_not_rehire_reason?: string | null
           email?: string
+          email_opted_out_at?: string | null
           first_name?: string
           gender?: string | null
           geocode_source?: string | null
@@ -7230,6 +7233,7 @@ export type Database = {
           direct_deposit_signed_at: string | null
           email: string
           email_bounced_at: string | null
+          email_opted_out_at: string | null
           email_verified_at: string | null
           email_verified_source: string | null
           employer_customer_id: string | null
@@ -7339,6 +7343,7 @@ export type Database = {
           direct_deposit_signed_at?: string | null
           email: string
           email_bounced_at?: string | null
+          email_opted_out_at?: string | null
           email_verified_at?: string | null
           email_verified_source?: string | null
           employer_customer_id?: string | null
@@ -7447,6 +7452,7 @@ export type Database = {
           direct_deposit_signed_at?: string | null
           email?: string
           email_bounced_at?: string | null
+          email_opted_out_at?: string | null
           email_verified_at?: string | null
           email_verified_source?: string | null
           employer_customer_id?: string | null
@@ -14988,6 +14994,14 @@ export type Database = {
     }
     Functions: {
       _archived_purge_snapshot: { Args: { p_ids: string[] }; Returns: Json }
+      _closed_site_end: {
+        Args: { p_location: string }
+        Returns: {
+          end_date: string
+          end_source: string
+          tz: string
+        }[]
+      }
       _guard_punch_recount: {
         Args: { p_in: string; p_out: string; p_stay: string }
         Returns: undefined
@@ -15241,7 +15255,7 @@ export type Database = {
         Returns: Json
       }
       approval_other_jobs: {
-        Args: { p_application_ids: string[]; p_links?: Json }
+        Args: { p_application_ids: string[]; p_links?: Json; p_sites?: Json }
         Returns: Json
       }
       approval_site_options: {
@@ -15302,74 +15316,45 @@ export type Database = {
           phone: string
         }[]
       }
-      complete_personnel_onboarding:
-        | {
-            Args: {
-              p_address?: string
-              p_bank_account_number?: string
-              p_bank_account_type?: string
-              p_bank_name?: string
-              p_bank_routing_number?: string
-              p_citizenship_status?: string
-              p_city?: string
-              p_date_of_birth?: string
-              p_direct_deposit_signature?: string
-              p_documents?: Json
-              p_email: string
-              p_emergency_contacts?: Json
-              p_first_name: string
-              p_ica_signature?: string
-              p_immigration_status?: string
-              p_last_name: string
-              p_personnel_id: string
-              p_phone?: string
-              p_photo_url?: string
-              p_ssn_full?: string
-              p_state?: string
-              p_tax_business_name?: string
-              p_tax_classification?: string
-              p_tax_ein?: string
-              p_token: string
-              p_w9_certification?: boolean
-              p_w9_signature?: string
-              p_zip?: string
-            }
-            Returns: Json
-          }
-        | {
-            Args: {
-              p_address?: string
-              p_bank_account_number?: string
-              p_bank_account_type?: string
-              p_bank_name?: string
-              p_bank_routing_number?: string
-              p_citizenship_status?: string
-              p_city?: string
-              p_date_of_birth?: string
-              p_direct_deposit_signature?: string
-              p_documents?: Json
-              p_email: string
-              p_emergency_contacts?: Json
-              p_first_name: string
-              p_ica_signature?: string
-              p_immigration_status?: string
-              p_itin?: string
-              p_last_name: string
-              p_personnel_id: string
-              p_phone?: string
-              p_photo_url?: string
-              p_ssn_full?: string
-              p_state?: string
-              p_tax_business_name?: string
-              p_tax_classification?: string
-              p_tax_ein?: string
-              p_token: string
-              p_w9_certification?: boolean
-              p_w9_signature?: string
-              p_zip?: string
-            }
-            Returns: Json
-          }
+      closed_site_active_assignments: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      complete_personnel_onboarding: {
+        Args: {
+          p_address?: string
+          p_bank_account_number?: string
+          p_bank_account_type?: string
+          p_bank_name?: string
+          p_bank_routing_number?: string
+          p_citizenship_status?: string
+          p_city?: string
+          p_date_of_birth?: string
+          p_devices?: string[]
+          p_direct_deposit_signature?: string
+          p_documents?: Json
+          p_email: string
+          p_emergency_contacts?: Json
+          p_first_name: string
+          p_ica_signature?: string
+          p_immigration_status?: string
+          p_itin?: string
+          p_last_name: string
+          p_personnel_id: string
+          p_phone?: string
+          p_photo_url?: string
+          p_ssn_full?: string
+          p_state?: string
+          p_tax_business_name?: string
+          p_tax_classification?: string
+          p_tax_ein?: string
+          p_token: string
+          p_w9_certification?: boolean
+          p_w9_signature?: string
+          p_zip?: string
+        }
+        Returns: Json
+      }
       complete_to_sheet: {
         Args: {
           p_person: string
@@ -15594,6 +15579,11 @@ export type Database = {
           p_values: Json
         }
         Returns: undefined
+      }
+      email_opted_out: { Args: { p_email: string }; Returns: boolean }
+      end_closed_site_assignments: {
+        Args: { p_assignment_ids: string[] }
+        Returns: Json
       }
       event_move_asset: {
         Args: {
@@ -16021,7 +16011,11 @@ export type Database = {
         Returns: Json
       }
       move_personnel_on_approval: {
-        Args: { p_application_id: string; p_moves: Json }
+        Args: {
+          p_application_id: string
+          p_moves: Json
+          p_to_location?: string
+        }
         Returns: Json
       }
       normalize_application_source: { Args: { p: string }; Returns: string }
@@ -16338,6 +16332,10 @@ export type Database = {
         Returns: Json
       }
       score_application: { Args: { p_application_id: string }; Returns: Json }
+      set_email_opt_out: {
+        Args: { p_email: string; p_out: boolean }
+        Returns: number
+      }
       set_my_sms_consent: { Args: { p_on: boolean }; Returns: boolean }
       set_photo_by_token: {
         Args: { _photo_url: string; _token: string }

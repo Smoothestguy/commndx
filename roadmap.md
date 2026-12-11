@@ -505,11 +505,13 @@
 - [ ] 17 Server functions prepared (01); card not built; waits on repair
 - [ ] 18 Opt-out storage prepared (01); link + send checks not built; waits on repair
 - [ ] Verify 390/1280, role matrix, tests, typecheck, security scan, publish, confirm live
-- BLOCKER: migration-history repair (lov_database--migration_history repair) needs the owner in the editor; then apply 01, 02, 03 in order.
 
-# Phase 15 part 2 — blocked
-- [ ] Migration history repair (refused: needs an interactive editor session in build mode; this run is not one)
-- [ ] Apply docs/proposals/phase15 01 → 02 → 03, then indexes
+# Phase 15 part 2
+- [x] Migration history repair (done 2026-12-11)
+- [x] Applied 01 (0138), 02 without the per-address limit (0139), 03 as an in-database rewrite (0140): 656 rules changed, 0 logic differences, identical to the prepared file
+- [ ] Indexes
+- [ ] Device check for the two other onboarding token writes (text consent, contact verification)
+- [ ] Owner decision: per-address attempt limit on the contact checker
 - [ ] Closed-site review card; one-click unsubscribe
 - [ ] Verify, scan, publish
 
