@@ -654,3 +654,4 @@
 - [ ] Owner answers still open: plan questions 2 and 4–10
 - Not built in phase 1: agency uploading its own COI/W-9 (FF adds them under vendor Documents), a PDF copy of signed terms, switching off the old hours-only link
 - [x] Owner answers (Dec 11): agency admins sign in with email code + phone code, coordinators email only; no MSA (task order is the agreement), "Additional terms" box shown only when filled, signing optional ("Unsigned"), priority = phase 2 team onboarding
+- [x] Owner correction (Dec 11): no master agreement; the task order is the agreement and its current version must be signed before anyone can be proposed (server rule + portal/staff wording); tested with a made-up agency, nothing kept

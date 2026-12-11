@@ -1240,6 +1240,13 @@
       "when": 1797022828600,
       "tag": "0176_agency_portal_phase4_hours_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1797023403620,
+      "tag": "0177_agency_sign_before_proposing",
+      "breakpoints": true
     }
   ]
 }

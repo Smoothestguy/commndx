@@ -95,7 +95,7 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
 
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-            <div><CardTitle className="text-lg">Agency task orders</CardTitle><CardDescription>What FF pays {vendorName} per site, and the task order is the agreement. The agency can sign it in the portal; unsigned blocks nothing.</CardDescription></div>
+            <div><CardTitle className="text-lg">Agency task orders</CardTitle><CardDescription>What FF pays {vendorName} per site, and the task order is the agreement. The agency admin signs each version in the portal; nobody can be proposed until the current version is signed.</CardDescription></div>
             <Button className="min-h-10" onClick={() => setEditing('new')}><Plus className="mr-2 h-4 w-4" aria-hidden />New task order</Button>
           </CardHeader>
           <CardContent>
