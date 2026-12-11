@@ -563,3 +563,11 @@
 - [x] Site chips per card (active/pending, "+N more"), one request per page
 - [x] Assign to site from the card menu and Application Details (admin/manager): posting's site, same project, other projects (confirm); approved only; no texts or emails
 - [ ] Not exercised: a real assignment or unassignment pressed in the browser on a committed record (rule proven in a rolled-back run; buttons proven against a stand-in answer); a read-only staff account in the browser
+
+# Send next step after Assign to site (2026-12-11)
+- [x] After assigning: preview per message type and language, editable wording, Send or Skip; onboarding link / confirm link with report time and check-in deadline / punch link
+- [x] Channel line per person (text, email, not allowed); opt-outs, quiet hours, email-off and assignment-messages-off respected; several people at once from the desktop list
+- [x] Every send logged in message history and the audit trail with the staff member
+- [ ] Not exercised: a real text or email leaving (test runs contact no one); Spanish wording on a saved record; a manager (non-admin) account
+- [ ] Gaps: no email wording yet for "job already started" or for a booking on a site without first-day check-in (text only there); texts held by quiet hours are not queued; worker_messages is not yet shown on the worker profile (Phase 16 D)
+

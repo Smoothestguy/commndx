@@ -3,6 +3,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { locationZone,localStamp } from '../_shared/locationTime.ts';
 import { sendJoinApproval } from '../_shared/joinApproval.ts';
+import { handleNextStep } from '../_shared/nextStepSend.ts';
 import { randomToken, sha256Hex } from '../_shared/applyShortcuts.ts';
 import { confirmationExpiry } from '../_shared/assignmentConfirm.ts';
 
@@ -29,6 +30,11 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     if (body?.action === 'join_approval') return sendJoinApproval(service, user.id, body);
+    // Send next step after "Assign to site": admins and managers only; nothing goes out until staff press Send.
+    if (body?.action === 'next_step') {
+      if (!roles?.some((r: any) => ["admin", "manager"].includes(r.role))) return json({ error: "Forbidden" }, 403);
+      return handleNextStep(service, { id: user.id, email: user.email ?? "", admin: roles.some((r: any) => r.role === "admin") }, authHeader, body);
+    }
     const { location_id, personnel_ids, report_at, include = {}, custom_note } = body ?? {};
     if (typeof location_id !== "string" || !UUID.test(location_id)) return json({ error: "location_id required" }, 400);
     if (!Array.isArray(personnel_ids) || personnel_ids.length === 0 || personnel_ids.length > 100 ||

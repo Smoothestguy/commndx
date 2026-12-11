@@ -81,6 +81,7 @@ import { useApplicationFormTemplates } from "@/integrations/supabase/hooks/useAp
 import { toast } from "sonner";
 import { NeedsSiteList } from "@/components/staffing/NeedsSiteList";
 import { useUserRole } from "@/hooks/useUserRole";
+import { AssignToSiteDialog, type AssignPerson } from "@/components/staffing/AssignToSiteDialog";
 import { useApplicationFoldScope, useApplicationTabCounts, useApplicationsPage } from "@/hooks/useApplicationsPaged";
 import { useApplicantThumbs } from "@/hooks/useApplicationCardExtras";
 import { DESKTOP_DEFAULT_SIZE, DESKTOP_SIZE_KEY, pageWindow, readPageSize, savePageSize } from "@/lib/pageSize";
@@ -145,6 +146,7 @@ export default function StaffingApplications() {
   const selectedIds = new Set(selected);
   const setSelectedIds = (next: Set<string> | ((prev: Set<string>) => Set<string>)) => setSelected(prev => [...(typeof next === "function" ? next(new Set(prev)) : next)]);
   const [activePostingsOpen, setActivePostingsOpen] = useState(false);
+  const [bulkAssign, setBulkAssign] = useState<AssignPerson[] | null>(null);
   
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -756,7 +758,7 @@ export default function StaffingApplications() {
         selectable
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
-        bulkActions={(rows) => <Button size="sm" variant="outline" onClick={() => exportApplicationsToPDF(rows)}><File className="h-3.5 w-3.5 mr-1" />Selected PDF</Button>}
+        bulkActions={(rows) => <>{canDecide && <Button size="sm" variant="outline" onClick={() => setBulkAssign(rows.map((r) => ({ applicationId: r.id, name: [r.applicants?.first_name, r.applicants?.last_name].filter(Boolean).join(" ") || "Applicant" })))}><MapPin className="h-3.5 w-3.5 mr-1" />Assign to site</Button>}<Button size="sm" variant="outline" onClick={() => exportApplicationsToPDF(rows)}><File className="h-3.5 w-3.5 mr-1" />Selected PDF</Button></>}
         onViewApplication={(app) => {
           setSelectedApp(app);
           setShowDetailDialog(true);
@@ -831,6 +833,7 @@ export default function StaffingApplications() {
         isLoading={reverseApproval.isPending}
       />
 
+      {bulkAssign && bulkAssign.length > 0 && canDecide && <AssignToSiteDialog open applicationId={bulkAssign[0].applicationId} name={bulkAssign[0].name} others={bulkAssign.slice(1)} onOpenChange={(v) => { if (!v) setBulkAssign(null); }} />}
       {/* Application Detail Dialog */}
       <ApplicationDetailDialog
         open={showDetailDialog}
