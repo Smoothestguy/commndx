@@ -7,7 +7,7 @@ import { formatLocalDate } from '@/lib/dateUtils';
 const TONE = { draft: 'secondary', changed: 'destructive', awaiting: 'outline', accepted: 'default', closed: 'secondary' } as const;
 
 /** One agency task order in a list: number, title, terms status and what is still missing. Office staff only. */
-export function AgencyTaskOrderRow({ order: o, showSite, showAgency, onOpen }: { order: StaffTaskOrder; showSite?: boolean; showAgency?: boolean; onOpen: () => void }) {
+export function AgencyTaskOrderRow({ order: o, showSite, showAgency, counts, onOpen }: { order: StaffTaskOrder; showSite?: boolean; showAgency?: boolean; counts?: { proposed: number; approved: number; active: number }; onOpen: () => void }) {
   const state = termsState(o);
   const missing = o.company_documents.filter((d) => !d.on_file);
   return (
@@ -22,6 +22,7 @@ export function AgencyTaskOrderRow({ order: o, showSite, showAgency, onOpen }: {
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={TONE[state]}>{TERMS_LABEL[state]}{state === 'accepted' || state === 'awaiting' ? ` (v${o.current_version})` : ''}</Badge>
           {o.accepted_by && state === 'accepted' && <span className="text-xs text-muted-foreground">by {o.accepted_by.name}, {new Date(o.accepted_by.at).toLocaleDateString()}</span>}
+          {counts && <Badge variant="outline" data-testid="ato-counts">{counts.proposed} proposed · {counts.approved} approved · {counts.active} active</Badge>}
           {missing.length > 0 && <Badge variant="outline">Missing: {missing.map((d) => d.label).join(', ')}</Badge>}
         </div>
       </div>

@@ -13,6 +13,7 @@ import { isLocked } from "@/lib/linkGate";
 import { CompanyTextLink } from "@/components/contact/TextUs";
 import { PROFILE_TEXT } from "@/lib/profileGaps";
 import { fetchProfileGaps } from "@/lib/profileUpdateApi";
+import { AgencyWorkerExtras } from "@/components/profile/AgencyWorkerExtras";
 
 // Public page behind the personal link staff text with "Request profile update". No sign-in: the token is the
 // key (stored hashed, expires after 14 days). It shows only what this one person's profile is missing.
@@ -51,7 +52,7 @@ export default function ProfileUpdate() {
           ) : (
             <>
               <h1 className="text-xl font-semibold leading-tight" data-testid="profile-greeting">{q.data.first_name ? t.hi(q.data.first_name) : t.pageTitle}</h1>
-              {q.data.gaps.length === 0 ? (
+              {q.data.gaps.length === 0 && q.data.extras ? null : q.data.gaps.length === 0 ? (
                 <Card><CardContent className="space-y-2 p-5 text-center" data-testid="profile-complete">
                   <CheckCircle2 aria-hidden className="mx-auto h-8 w-8 text-emerald-400" />
                   <h2 className="text-lg font-semibold">{t.doneTitle}</h2>
@@ -60,6 +61,7 @@ export default function ProfileUpdate() {
               ) : (
                 <FinishProfilePanel auth={{ token }} cacheKey={token} lang={lang} />
               )}
+              {q.data.extras && <AgencyWorkerExtras auth={{ token }} lang={lang} initial={q.data.extras} />}
             </>
           )}
           <p className="pb-4 text-center text-xs text-muted-foreground">{lang === "es" ? "¿Preguntas? Envíanos un mensaje al" : "Questions? Text us at"} {phone}</p>

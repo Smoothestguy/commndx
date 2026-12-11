@@ -11,9 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useUserRole } from '@/hooks/useUserRole';
-import { useAgencyTaskOrdersStaff, useAgencyTeamRequests, useAgencyUsers, useHandleAgencyTeamRequest, useInviteAgencyUser, useRevokeAgencyUser, useSetStaffingAgency, type AgencyUserRow } from '@/hooks/useAgencyPortal';
+import { useAgencyProposalsStaff, useAgencyTaskOrdersStaff, useAgencyTeamRequests, useAgencyUsers, useHandleAgencyTeamRequest, useInviteAgencyUser, useRevokeAgencyUser, useSetStaffingAgency, type AgencyUserRow } from '@/hooks/useAgencyPortal';
 import { AgencyTaskOrderEditor } from './AgencyTaskOrderEditor';
 import { AgencyTaskOrderRow } from './AgencyTaskOrderRow';
+import { AgencyProposalsCard } from './AgencyProposalsCard';
+import { proposalCounts } from '@/lib/agencyTaskOrder';
 
 const ROLE = { agency_admin: 'Agency admin', agency_coordinator: 'Coordinator' } as const;
 const STATUS = { invited: 'Invited, not signed in yet', active: 'Active', revoked: 'Access removed' } as const;
@@ -31,6 +33,8 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
   const [removing, setRemoving] = useState<AgencyUserRow | null>(null);
   const reviews = useAgencyTeamRequests(isAgency && canManage ? vendorId : undefined), handle = useHandleAgencyTeamRequest(vendorId);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const proposals = useAgencyProposalsStaff({ vendorId }, isAgency && canManage);
+  const counts = proposalCounts(proposals.data ?? []);
 
   if (!canManage) return <p className="text-sm text-muted-foreground">Agency portal settings are available to admins and managers.</p>;
   const copyLink = async () => { try { await navigator.clipboard.writeText(loginUrl()); toast.success('Sign-in link copied'); } catch { toast.error('Could not copy. The link is ' + loginUrl()); } };
@@ -96,9 +100,10 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
           <CardContent>
             {orders.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : orders.isError ? <p role="alert" className="text-sm text-destructive">Could not load task orders.</p>
               : !orders.data?.length ? <p className="text-sm text-muted-foreground">No agency task orders yet.</p>
-              : <ul className="divide-y rounded-md border" data-testid="agency-task-orders">{orders.data.map((o) => <AgencyTaskOrderRow key={o.id} order={o} showSite onOpen={() => setEditing(o.id)} />)}</ul>}
+              : <ul className="divide-y rounded-md border" data-testid="agency-task-orders">{orders.data.map((o) => <AgencyTaskOrderRow key={o.id} order={o} showSite counts={counts[o.id] ?? { proposed: 0, approved: 0, active: 0 }} onOpen={() => setEditing(o.id)} />)}</ul>}
           </CardContent>
         </Card>
+        <AgencyProposalsCard rows={proposals.data} loading={proposals.isLoading} failed={proposals.isError} />
         {!!reviews.data?.length && (
           <Card>
             <CardHeader><CardTitle className="text-lg">Team additions to review</CardTitle>

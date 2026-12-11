@@ -6,15 +6,20 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useAddAgencyWorker, useAgencyProfileLink, useAgencyTeam, type TeamPerson } from '@/hooks/useAgencyPortal';
+import { useAddAgencyWorker, useAgencyProfileLink, useAgencyTeam, useAgencyWorkerContact, type TeamPerson } from '@/hooks/useAgencyPortal';
 
 const GAP: Record<string, string> = { photo: 'Photo', biometric_consent: 'Photo consent', terms: 'Terms', zip: 'Home ZIP', sms_consent: 'Text consent', sex: 'Sex', shirt_size: 'Shirt size', boot_size: 'Boot size' };
-const missingText = (p: TeamPerson) => p.missing.filter((g) => g.gap !== 'sms_consent').map((g) => GAP[g.gap] ?? g.gap);
+const missingText = (p: TeamPerson) => [
+  ...p.missing.filter((g) => g.gap !== 'sms_consent').map((g) => GAP[g.gap] ?? g.gap),
+  ...(p.extras ? [!p.extras.emergency && 'Emergency contact', !p.extras.languages.length && 'Languages', !p.extras.id_on_file && 'Government ID'].filter(Boolean) as string[] : []),
+];
+const phoneText = (p: string) => (p.length === 10 ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : p);
 
 /** The agency's own people: add a worker, see what each profile still needs, and copy a personal profile link to send them. */
 export default function AgencyTeam() {
   const team = useAgencyTeam();
-  const add = useAddAgencyWorker(), link = useAgencyProfileLink();
+  const add = useAddAgencyWorker(), link = useAgencyProfileLink(), contact = useAgencyWorkerContact();
+  const [editing, setEditing] = useState<{ id: string; phone: string; email: string } | null>(null);
   const [form, setForm] = useState({ first: '', last: '', phone: '' });
   const [note, setNote] = useState<string | null>(null);
   const [shown, setShown] = useState<{ id: string; url: string } | null>(null);
@@ -67,21 +72,41 @@ export default function AgencyTeam() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="break-words font-medium">{p.first_name} {p.last_name}</p>
-                      <p className="text-sm text-muted-foreground">{p.phone_last4 ? `Mobile ending ${p.phone_last4}` : 'No mobile number on file'}</p>
+                      <p className="break-words text-sm text-muted-foreground" data-testid="team-contact">{[p.phone && phoneText(p.phone), p.email].filter(Boolean).join(' · ') || 'No contact details entered by your agency'}</p>
                     </div>
-                    <Button variant="outline" size="sm" className="min-h-10" disabled={link.isPending || !p.phone_last4} onClick={() => copy(p)}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy profile link</Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setEditing({ id: p.id, phone: p.phone ?? '', email: p.email ?? '' })}>{p.phone || p.email ? 'Edit contact' : 'Add contact'}</Button>
+                      <Button variant="outline" size="sm" className="min-h-10" disabled={link.isPending || !p.can_link} onClick={() => copy(p)}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy profile link</Button>
+                    </div>
                   </div>
+                  {editing?.id === p.id && (
+                    <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end" onSubmit={(e) => { e.preventDefault();
+                      contact.mutate(editing, { onSuccess: () => { toast.success('Contact saved'); setEditing(null); }, onError: (err) => toast.error((err as Error).message) }); }}>
+                      <div className="space-y-1"><Label htmlFor={`tc-phone-${p.id}`}>Mobile number</Label><Input id={`tc-phone-${p.id}`} type="tel" inputMode="tel" value={editing.phone} autoComplete="off" onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
+                      <div className="space-y-1"><Label htmlFor={`tc-email-${p.id}`}>Email</Label><Input id={`tc-email-${p.id}`} type="email" value={editing.email} autoComplete="off" onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></div>
+                      <Button type="submit" className="min-h-10" disabled={contact.isPending}>Save</Button>
+                      <Button type="button" variant="ghost" className="min-h-10" onClick={() => setEditing(null)}>Cancel</Button>
+                      <p className="text-xs text-muted-foreground sm:col-span-4">This is your agency's own record. The profile link code still goes to the mobile number Fairfield Response Group has for this person.</p>
+                    </form>
+                  )}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {missing.length === 0 ? <Badge><CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />Profile complete</Badge> : <Badge variant="outline" className="whitespace-normal text-left">Missing: {missing.join(', ')}</Badge>}
                     {p.link && <span className="text-xs text-muted-foreground">{p.link.completed_at ? 'Link used, profile finished' : p.link.opened_at ? 'Link opened' : `Link created ${new Date(p.link.created_at).toLocaleDateString()}, not opened yet`}</span>}
                   </div>
+                  {p.extras && (p.extras.emergency || p.extras.languages.length > 0 || p.extras.certifications.length > 0) && (
+                    <p className="break-words text-sm text-muted-foreground" data-testid="team-extras">{[
+                      p.extras.emergency && `Emergency contact: ${p.extras.emergency.name}${p.extras.emergency.relationship ? ` (${p.extras.emergency.relationship})` : ''}, ${phoneText(p.extras.emergency.phone)}`,
+                      p.extras.languages.length > 0 && `Languages: ${p.extras.languages.join(', ')}`,
+                      p.extras.certifications.length > 0 && `Certifications: ${p.extras.certifications.map((c) => c.name).join(', ')}`,
+                    ].filter(Boolean).join(' · ')}</p>
+                  )}
                   {shown?.id === p.id && <p className="break-all rounded-md border bg-muted/40 p-2 text-xs" data-testid="team-link">{shown.url}</p>}
                 </li>
               );
             })}</ul>}
         </>}
       </section>
-      <p className="text-sm text-muted-foreground">The link is personal: the worker confirms a code sent to their own mobile before anything is shown. Emergency contact, certifications and ID upload are coming to this page next.</p>
+      <p className="text-sm text-muted-foreground">The link is personal: the worker confirms a code sent to their own mobile before anything is shown. There they add a photo, sizes, an emergency contact, languages, certifications and a government ID. You see contact details only when your agency or the worker entered them.</p>
     </div>
   );
 }

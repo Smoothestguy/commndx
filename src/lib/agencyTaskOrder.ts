@@ -8,6 +8,7 @@ export type AgencyTerms = {
   site: { name: string | null; address: string | null; city: string | null; state: string | null };
   start_date: string | null; end_date: string | null; shifts: Shift[];
   positions: Omit<AgencyPosition, 'rate_bracket_id'>[];
+  ot_basis?: 'weekly' | 'daily' | 'none'; ot_after_hours?: number;
   per_diem_rate: number | null;
   lodging: 'not_included' | 'provided_by_ff' | 'allowance'; lodging_rate: number | null; lodging_note: string | null;
   mob_demob: 'not_paid' | 'paid'; mob_demob_amount: number | null; mob_demob_note: string | null;
@@ -27,6 +28,12 @@ export const WORKER_REQUIREMENTS: Requirement[] = [
   { key: 'ppe', label: 'PPE' },
 ];
 export const LODGING_LABEL = { not_included: 'Not included', provided_by_ff: 'Provided by Fairfield Response Group', allowance: 'Allowance per person per night' } as const;
+export const OT_BASIS_LABEL = { weekly: 'Weekly', daily: 'Daily', none: 'No overtime' } as const;
+/** How overtime is counted on this task order. Versions issued before the rule existed are weekly over 40. */
+export function otLine(t: { ot_basis?: string | null; ot_after_hours?: number | string | null }): string {
+  const basis = t.ot_basis ?? 'weekly', after = Number(t.ot_after_hours ?? (basis === 'daily' ? 8 : 40));
+  return basis === 'none' ? 'No overtime: every hour at the regular rate' : `Over ${after} hours per ${basis === 'daily' ? 'day' : 'week'}, per person`;
+}
 export const CADENCE_LABEL = { weekly: 'Weekly', biweekly: 'Every two weeks' } as const;
 
 export type TermsState = 'draft' | 'changed' | 'awaiting' | 'accepted' | 'closed';
@@ -80,4 +87,30 @@ export function forbiddenKeysIn(value: unknown, found: string[] = []): string[] 
   if (Array.isArray(value)) value.forEach((v) => forbiddenKeysIn(v, found));
   else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) { if (AGENCY_FORBIDDEN_KEYS.includes(k.toLowerCase())) found.push(k); forbiddenKeysIn(v, found); }
   return found;
+}
+
+// ---- Proposals: an agency puts its own workers on a task order position, FF approves each one -------------------
+export type ProposalStatus = 'proposed' | 'approved' | 'not_approved' | 'withdrawn' | 'unassigned';
+export type RosterState = 'active' | 'pending' | 'off' | null;
+export type WorkerReq = Requirement & { how: 'ff' | 'profile' | 'agency' | null };
+export const REQ_HOW = { ff: 'checked by FF', profile: 'on the worker profile', agency: 'confirmed by the agency' } as const;
+/** What a proposal is called. The agency never sees more than "Not approved" for a decline. */
+export function proposalLabel(status: ProposalStatus, roster: RosterState, unassignRequested = false): string {
+  if (status === 'proposed') return 'Proposed';
+  if (status === 'not_approved') return 'Not approved';
+  if (status === 'withdrawn') return 'Withdrawn';
+  if (status === 'unassigned') return 'Unassigned';
+  const base = roster === 'active' ? 'Approved, active on the roster' : roster === 'pending' ? 'Approved, pending requirements' : 'Approved, not on the roster now';
+  return unassignRequested ? `${base} · unassign requested` : base;
+}
+export const missingReqs = (reqs: WorkerReq[]) => reqs.filter((r) => !r.how);
+/** Proposed / approved / active per task order, for the site page and the vendor's Agency tab. */
+export function proposalCounts(rows: { task_order_id: string; status: ProposalStatus; roster: RosterState }[]): Record<string, { proposed: number; approved: number; active: number }> {
+  const out: Record<string, { proposed: number; approved: number; active: number }> = {};
+  for (const r of rows) {
+    const c = (out[r.task_order_id] ??= { proposed: 0, approved: 0, active: 0 });
+    if (r.status === 'proposed') c.proposed += 1;
+    if (r.status === 'approved') { c.approved += 1; if (r.roster === 'active') c.active += 1; }
+  }
+  return out;
 }

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import type { AgencyPosition, AgencyTerms, CompanyDoc, Requirement, Shift } from '@/lib/agencyTaskOrder';
+import type { AgencyPosition, AgencyTerms, CompanyDoc, ProposalStatus, Requirement, RosterState, Shift, WorkerReq } from '@/lib/agencyTaskOrder';
 
 // ---- FF office side (admins and managers) ---------------------------------------------------------------------
 export type AgencyUserRow = { id: string; full_name: string; email: string; role: 'agency_admin' | 'agency_coordinator'; status: 'invited' | 'active' | 'revoked'; invited_at: string; last_sign_in_at: string | null };
@@ -49,7 +49,7 @@ export function useAgencyTaskOrdersStaff(by: { vendorId?: string; locationId?: s
 export type TaskOrderDraft = {
   id?: string; vendor_id: string; location_id: string; title: string; start_date: string; end_date: string; shifts: Shift[];
   per_diem_rate: string; lodging: string; lodging_rate: string; lodging_note: string; mob_demob: string; mob_demob_amount: string; mob_demob_note: string;
-  payment_terms: string; timesheet_cadence: string; terms_text: string;
+  payment_terms: string; timesheet_cadence: string; terms_text: string; ot_basis: string; ot_after_hours: string;
   positions: AgencyPosition[]; company: Requirement[]; worker: Requirement[];
 };
 export type TaskOrderVersion = { id: string; version: number; sha256: string; issued_at: string; snapshot: AgencyTerms; acceptance: { signer_name: string; signer_title: string; accepted_at: string; signature_png: string } | null };
@@ -128,7 +128,8 @@ export const checkAgencyPhoneCode = (email: string, verification_id: string, cod
 export const resendAgencyPhoneCode = (email: string) => access<CodeCheck>({ action: 'resend_phone', email });
 
 // ---- Agency team ---------------------------------------------------------------------------------------------
-export type TeamPerson = { id: string; first_name: string; last_name: string; phone_last4: string; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
+export type TeamExtras = { emergency: { name: string; relationship: string | null; phone: string } | null; languages: string[]; certifications: { id: string; name: string; expiry_date: string | null }[]; id_on_file: boolean };
+export type TeamPerson = { id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
   link: { created_at: string; opened_at: string | null; completed_at: string | null; expires_at: string } | null };
 export function useAgencyTeam() {
   return useQuery({ queryKey: ['agency-team'], queryFn: async () => {
@@ -148,6 +149,12 @@ export function useAgencyProfileLink() {
     const { data, error } = await supabase.rpc('agency_team_link', { p_personnel: id }); if (error) throw error; return data as unknown as { path: string; expires_days: number };
   }, onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-team'] }) });
 }
+export function useAgencyWorkerContact() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (v: { id: string; phone: string; email: string }) => {
+    const { error } = await supabase.rpc('agency_team_contact', { p_personnel: v.id, p_phone: v.phone, p_email: v.email }); if (error) throw error;
+  }, onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-team'] }) });
+}
 // FF side: additions that matched someone already on file.
 export type TeamRequest = { id: string; first_name: string; last_name: string; phone: string; reason: string | null; matched_personnel_id: string | null; created_at: string };
 export function useAgencyTeamRequests(vendorId?: string) {
@@ -160,4 +167,38 @@ export function useHandleAgencyTeamRequest(vendorId: string) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: async (id: string) => { const { error } = await supabase.from('agency_team_requests').update({ status: 'handled', handled_at: new Date().toISOString() }).eq('id', id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-team-requests', vendorId] }) });
+}
+
+// ---- Proposals ------------------------------------------------------------------------------------------------
+export type PortalProposal = { id: string; personnel_id: string; name: string; position: string; status: ProposalStatus; shared_note: string | null; proposed_at: string; decided_at: string | null;
+  roster: RosterState; unassign_requested: boolean; requirements: WorkerReq[] };
+export type PortalProposals = { blocked: 'closed' | 'documents' | null; positions: { label: string; headcount: number; filled: number }[]; worker_requirements: Requirement[];
+  proposals: PortalProposal[]; team: { id: string; name: string }[] };
+const rpc = async <T,>(fn: string, args: Record<string, unknown>): Promise<T> => {
+  const { data, error } = await supabase.rpc(fn as never, args as never); if (error) throw error; return data as unknown as T;
+};
+export function useAgencyProposalsPortal(taskOrderId?: string) {
+  return useQuery({ queryKey: ['agency-proposals-portal', taskOrderId], enabled: !!taskOrderId, queryFn: () => rpc<PortalProposals>('agency_proposals_portal', { p_task_order: taskOrderId }) });
+}
+export function useAgencyProposalAction(taskOrderId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { kind: 'propose'; position: string; personnel: string; attested: string[] } | { kind: 'withdraw'; id: string } | { kind: 'unassign'; id: string; note: string }): Promise<unknown> =>
+    v.kind === 'propose' ? rpc('agency_propose', { p_task_order: taskOrderId, p_position: v.position, p_personnel: v.personnel, p_attested: v.attested })
+      : v.kind === 'withdraw' ? rpc('agency_proposal_withdraw', { p_id: v.id }) : rpc('agency_unassign_request', { p_id: v.id, p_note: v.note }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-proposals-portal', taskOrderId] }) });
+}
+export type StaffProposal = { id: string; task_order_id: string; task_order_number: string; vendor_id: string; vendor_name: string; location_id: string; location_name: string; personnel_id: string; name: string;
+  position: string; status: ProposalStatus; proposed_at: string; decided_at: string | null; decision_reason: string | null; shared_note: string | null; roster: RosterState;
+  unassign_requested_at: string | null; unassign_note: string | null; profile_missing: string[]; requirements: WorkerReq[] };
+export function useAgencyProposalsStaff(by: { vendorId?: string; locationId?: string }, enabled = true) {
+  return useQuery({ queryKey: ['agency-proposals-staff', by.vendorId ?? null, by.locationId ?? null], enabled: enabled && !!(by.vendorId || by.locationId),
+    queryFn: () => rpc<StaffProposal[]>('agency_proposals_staff', { p_vendor: by.vendorId ?? null, p_location: by.locationId ?? null }) });
+}
+export function useAgencyProposalDecision() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { kind: 'decide'; id: string; approve: boolean; reason: string; shared: string; checks: string[] } | { kind: 'checks'; id: string; checks: string[] } | { kind: 'unassign'; id: string; confirm: boolean }): Promise<unknown> =>
+    v.kind === 'decide' ? rpc('agency_proposal_decide', { p_id: v.id, p_approve: v.approve, p_reason: v.reason, p_shared_note: v.shared, p_ff_checks: v.checks })
+      : v.kind === 'checks' ? rpc('agency_proposal_checks', { p_id: v.id, p_ff_checks: v.checks })
+      : rpc('agency_unassign_decide', { p_id: v.id, p_confirm: v.confirm }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-proposals-staff'] }); qc.invalidateQueries({ queryKey: ['location-staffing-summary'] }); } });
 }

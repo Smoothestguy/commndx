@@ -13,12 +13,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useAgencyTaskOrder, useIssueAgencyTaskOrder, useSaveAgencyTaskOrder, useSetAgencyTaskOrderStatus, type TaskOrderDraft } from '@/hooks/useAgencyPortal';
-import { CADENCE_LABEL, COMPANY_REQUIREMENTS, LODGING_LABEL, WORKER_REQUIREMENTS, money, positionProblem, requirementKey, type AgencyPosition, type Requirement } from '@/lib/agencyTaskOrder';
+import { OT_BASIS_LABEL, CADENCE_LABEL, COMPANY_REQUIREMENTS, LODGING_LABEL, WORKER_REQUIREMENTS, money, positionProblem, requirementKey, type AgencyPosition, type Requirement } from '@/lib/agencyTaskOrder';
 
 const blank = (vendorId: string): TaskOrderDraft => ({
   vendor_id: vendorId, location_id: '', title: '', start_date: '', end_date: '', shifts: [{ name: 'Day', start: '07:00', end: '19:00' }],
   per_diem_rate: '', lodging: 'not_included', lodging_rate: '', lodging_note: '', mob_demob: 'not_paid', mob_demob_amount: '', mob_demob_note: '',
-  payment_terms: '', timesheet_cadence: 'weekly', terms_text: '',
+  payment_terms: '', timesheet_cadence: 'weekly', terms_text: '', ot_basis: 'weekly', ot_after_hours: '40',
   positions: [{ label: '', headcount: 1, agency_rate: 0, ot_multiplier: 1.5, rate_bracket_id: null }],
   company: COMPANY_REQUIREMENTS.map((r) => ({ ...r })), worker: WORKER_REQUIREMENTS.slice(0, 1).map((r) => ({ ...r })),
 });
@@ -72,7 +72,7 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
     const o = loaded.data.order;
     setD({ id: o.id, vendor_id: o.vendor_id, location_id: o.location_id, title: o.title, start_date: str(o.start_date), end_date: str(o.end_date),
       shifts: Array.isArray(o.shifts) ? (o.shifts as never) : [], per_diem_rate: str(o.per_diem_rate), lodging: o.lodging, lodging_rate: str(o.lodging_rate), lodging_note: str(o.lodging_note),
-      mob_demob: o.mob_demob, mob_demob_amount: str(o.mob_demob_amount), mob_demob_note: str(o.mob_demob_note), payment_terms: str(o.payment_terms), timesheet_cadence: o.timesheet_cadence, terms_text: str(o.terms_text),
+      mob_demob: o.mob_demob, mob_demob_amount: str(o.mob_demob_amount), mob_demob_note: str(o.mob_demob_note), payment_terms: str(o.payment_terms), timesheet_cadence: o.timesheet_cadence, terms_text: str(o.terms_text), ot_basis: o.ot_basis, ot_after_hours: str(o.ot_after_hours),
       positions: loaded.data.positions, company: loaded.data.company, worker: loaded.data.worker });
   }, [loaded.data, dirty]);
 
@@ -170,6 +170,13 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
                   </div>
                 );
               })}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1"><Label htmlFor="ato-otb">Overtime is counted</Label>
+                  <Select value={d.ot_basis} onValueChange={(ot_basis) => set({ ot_basis, ot_after_hours: ot_basis === 'daily' ? '8' : '40' })}><SelectTrigger id="ato-otb"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(OT_BASIS_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select></div>
+                {d.ot_basis !== 'none' && <div className="space-y-1"><Label htmlFor="ato-ota">Overtime starts after (hours per {d.ot_basis === 'daily' ? 'day' : 'week'})</Label>
+                  <Input id="ato-ota" type="number" inputMode="decimal" min={1} step="0.5" value={d.ot_after_hours} onChange={(e) => set({ ot_after_hours: e.target.value })} /></div>}
+              </div>
               <Button type="button" variant="outline" size="sm" className="min-h-10" onClick={() => set({ positions: [...d.positions, { label: '', headcount: 1, agency_rate: 0, ot_multiplier: 1.5, rate_bracket_id: null }] })}><Plus className="mr-1 h-4 w-4" />Add position</Button>
             </section>
 

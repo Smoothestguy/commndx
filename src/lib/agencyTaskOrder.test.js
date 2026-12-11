@@ -36,3 +36,23 @@ it('times read as 12-hour and typed requirements get a stable key',()=>{
  expect(clock12('07:00')).toBe('7:00 AM');expect(clock12('19:00')).toBe('7:00 PM');expect(clock12('00:30')).toBe('12:30 AM');
  expect(requirementKey('OSHA 10 card')).toBe('osha_10_card');
 });
+import {proposalLabel,proposalCounts,missingReqs,otLine} from './agencyTaskOrder';
+it('overtime is weekly over 40 unless the task order says otherwise',()=>{
+ expect(otLine({})).toBe('Over 40 hours per week, per person');
+ expect(otLine({ot_basis:'weekly',ot_after_hours:40})).toBe('Over 40 hours per week, per person');
+ expect(otLine({ot_basis:'daily',ot_after_hours:10})).toBe('Over 10 hours per day, per person');
+ expect(otLine({ot_basis:'none'})).toBe('No overtime: every hour at the regular rate');
+});
+it('an approved worker is pending until requirements are met, then active; a decline reads only "Not approved"',()=>{
+ expect(proposalLabel('proposed',null)).toBe('Proposed');
+ expect(proposalLabel('approved','pending')).toBe('Approved, pending requirements');
+ expect(proposalLabel('approved','active')).toBe('Approved, active on the roster');
+ expect(proposalLabel('approved','active',true)).toBe('Approved, active on the roster · unassign requested');
+ expect(proposalLabel('not_approved',null)).toBe('Not approved');
+ expect(missingReqs([{key:'gov_id',label:'ID',how:'profile'},{key:'ppe',label:'PPE',how:null}]).map(r=>r.key)).toEqual(['ppe']);
+});
+it('site counts: proposed, approved and active per task order',()=>{
+ expect(proposalCounts([
+  {task_order_id:'a',status:'proposed',roster:null},{task_order_id:'a',status:'approved',roster:'pending'},{task_order_id:'a',status:'approved',roster:'active'},
+  {task_order_id:'a',status:'not_approved',roster:null},{task_order_id:'b',status:'unassigned',roster:null}])).toEqual({a:{proposed:1,approved:2,active:1},b:{proposed:0,approved:0,active:0}});
+});

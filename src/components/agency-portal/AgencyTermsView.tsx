@@ -1,4 +1,4 @@
-import { CADENCE_LABEL, LODGING_LABEL, money, shiftLine, type AgencyTerms } from '@/lib/agencyTaskOrder';
+import { CADENCE_LABEL, LODGING_LABEL, money, otLine, shiftLine, type AgencyTerms } from '@/lib/agencyTaskOrder';
 import { formatLocalDate } from '@/lib/dateUtils';
 
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
@@ -27,6 +27,7 @@ export function AgencyTermsView({ terms: t }: { terms: AgencyTerms }) {
         </ul>
       </div>
       <dl className="divide-y">
+        <Row label="Overtime">{otLine(t)}</Row>
         <Row label="Per diem">{t.per_diem_rate ? `${money(t.per_diem_rate)} per person per day worked` : 'None'}</Row>
         <Row label="Lodging">{LODGING_LABEL[t.lodging]}{t.lodging === 'allowance' && t.lodging_rate ? `: ${money(t.lodging_rate)} per night` : ''}{t.lodging_note ? `. ${t.lodging_note}` : ''}</Row>
         <Row label="Mobilization / demobilization">{t.mob_demob === 'paid' ? `Paid${t.mob_demob_amount ? `: ${money(t.mob_demob_amount)} per person` : ''}` : 'Not paid'}{t.mob_demob_note ? `. ${t.mob_demob_note}` : ''}</Row>

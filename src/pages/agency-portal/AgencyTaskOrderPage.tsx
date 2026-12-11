@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { SignatureCanvas, type SignatureCanvasHandle } from '@/components/documents/SignatureCanvas';
 import type { AgencyOutlet } from '@/components/agency-portal/AgencyShell';
 import { AgencyTermsView } from '@/components/agency-portal/AgencyTermsView';
+import { AgencyWorkersCard } from '@/components/agency-portal/AgencyWorkersCard';
 import { useAcceptAgencyTerms, useAgencyPortalTaskOrders } from '@/hooks/useAgencyPortal';
 
 /** One task order as issued, with the acceptance step for the agency admin. */
@@ -56,6 +57,8 @@ export default function AgencyTaskOrderPage() {
           ))}</ul>{missing.length === 0 && <p className="mt-2 text-sm text-muted-foreground">All required documents are on file.</p>}</CardContent>
         </Card>
       )}
+
+      <AgencyWorkersCard taskOrderId={o.id} />
 
       {o.status !== 'closed' && o.needs_acceptance && (
         <Card data-testid="agency-accept">

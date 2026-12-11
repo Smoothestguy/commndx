@@ -362,6 +362,102 @@ export type Database = {
           },
         ]
       }
+      agency_proposals: {
+        Row: {
+          attested: NonNullable<Json>
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          ff_checks: NonNullable<Json>
+          id: string
+          personnel_id: string
+          position_label: string
+          proposed_at: string
+          proposed_by: string | null
+          shared_note: string | null
+          status: string
+          task_order_id: string
+          unassign_note: string | null
+          unassign_requested_at: string | null
+          unassign_requested_by: string | null
+          unassigned_at: string | null
+          unassigned_by: string | null
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attested?: NonNullable<Json>
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_reason?: string | null
+          ff_checks?: NonNullable<Json>
+          id?: string
+          personnel_id: string
+          position_label: string
+          proposed_at?: string
+          proposed_by?: string | null
+          shared_note?: string | null
+          status?: string
+          task_order_id: string
+          unassign_note?: string | null
+          unassign_requested_at?: string | null
+          unassign_requested_by?: string | null
+          unassigned_at?: string | null
+          unassigned_by?: string | null
+          vendor_id: string
+        }
+        Update: {
+          attested?: NonNullable<Json>
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_reason?: string | null
+          ff_checks?: NonNullable<Json>
+          id?: string
+          personnel_id?: string
+          position_label?: string
+          proposed_at?: string
+          proposed_by?: string | null
+          shared_note?: string | null
+          status?: string
+          task_order_id?: string
+          unassign_note?: string | null
+          unassign_requested_at?: string | null
+          unassign_requested_by?: string | null
+          unassigned_at?: string | null
+          unassigned_by?: string | null
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_proposals_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_proposals_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_proposals_task_order_id_fkey"
+            columns: ["task_order_id"]
+            isOneToOne: false
+            referencedRelation: "agency_task_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_proposals_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agency_requirements: {
         Row: {
           id: string
@@ -504,6 +600,8 @@ export type Database = {
           mob_demob_amount: number | null
           mob_demob_note: string | null
           number: string
+          ot_after_hours: number
+          ot_basis: string
           payment_terms: string | null
           per_diem_rate: number | null
           shifts: NonNullable<Json>
@@ -533,6 +631,8 @@ export type Database = {
           mob_demob_amount?: number | null
           mob_demob_note?: string | null
           number?: string
+          ot_after_hours?: number
+          ot_basis?: string
           payment_terms?: string | null
           per_diem_rate?: number | null
           shifts?: NonNullable<Json>
@@ -561,6 +661,8 @@ export type Database = {
           mob_demob_amount?: number | null
           mob_demob_note?: string | null
           number?: string
+          ot_after_hours?: number
+          ot_basis?: string
           payment_terms?: string | null
           per_diem_rate?: number | null
           shifts?: NonNullable<Json>
@@ -713,6 +815,59 @@ export type Database = {
             columns: ["version_id"]
             isOneToOne: true
             referencedRelation: "agency_task_order_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_worker_contacts: {
+        Row: {
+          created_at: string
+          email: string | null
+          entered_by: string | null
+          personnel_id: string
+          phone: string | null
+          updated_at: string
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email?: string | null
+          entered_by?: string | null
+          personnel_id: string
+          phone?: string | null
+          updated_at?: string
+          vendor_id: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          entered_by?: string | null
+          personnel_id?: string
+          phone?: string | null
+          updated_at?: string
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_worker_contacts_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: true
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_worker_contacts_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: true
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_worker_contacts_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
             referencedColumns: ["id"]
           },
         ]
@@ -16750,9 +16905,47 @@ export type Database = {
       }
     }
     Functions: {
+      _agency_audit: {
+        Args: { p_action: string; p_meta: Json; p_proposal: string }
+        Returns: undefined
+      }
       _agency_company_docs: { Args: { p_task_order: string }; Returns: Json }
+      _agency_place: {
+        Args: {
+          p_active: boolean
+          p_by: string
+          p_location: string
+          p_person: string
+          p_role: string
+        }
+        Returns: string
+      }
+      _agency_reqs_met: { Args: { p: Json }; Returns: boolean }
+      _agency_roster_state: {
+        Args: { p_location: string; p_personnel: string }
+        Returns: string
+      }
       _agency_sha: { Args: { p: Json }; Returns: string }
+      _agency_staff_bell: {
+        Args: {
+          p_message: string
+          p_related: string
+          p_title: string
+          p_type: string
+          p_vendor: string
+        }
+        Returns: undefined
+      }
       _agency_to_snapshot: { Args: { p_id: string }; Returns: Json }
+      _agency_worker_reqs: {
+        Args: {
+          p_attested: Json
+          p_ff: Json
+          p_personnel: string
+          p_task_order: string
+        }
+        Returns: Json
+      }
       _archived_purge_snapshot: { Args: { p_ids: string[] }; Returns: Json }
       _attempt_lock: {
         Args: {
@@ -17064,6 +17257,36 @@ export type Database = {
         Args: { p_token: string; p_week_start: string }
         Returns: Json
       }
+      agency_proposal_checks: {
+        Args: { p_ff_checks: Json; p_id: string }
+        Returns: Json
+      }
+      agency_proposal_counts: { Args: { p_task_order: string }; Returns: Json }
+      agency_proposal_decide: {
+        Args: {
+          p_approve: boolean
+          p_ff_checks?: Json
+          p_id: string
+          p_reason: string
+          p_shared_note: string
+        }
+        Returns: Json
+      }
+      agency_proposal_withdraw: { Args: { p_id: string }; Returns: Json }
+      agency_proposals_portal: { Args: { p_task_order: string }; Returns: Json }
+      agency_proposals_staff: {
+        Args: { p_location?: string; p_vendor?: string }
+        Returns: Json
+      }
+      agency_propose: {
+        Args: {
+          p_attested: Json
+          p_personnel: string
+          p_position: string
+          p_task_order: string
+        }
+        Returns: Json
+      }
       agency_role_for: { Args: { _user: string }; Returns: string }
       agency_task_order_issue: { Args: { p_id: string }; Returns: Json }
       agency_task_order_save: {
@@ -17083,9 +17306,26 @@ export type Database = {
         Args: { p_first: string; p_last: string; p_phone: string }
         Returns: Json
       }
+      agency_team_contact: {
+        Args: { p_email: string; p_personnel: string; p_phone: string }
+        Returns: Json
+      }
       agency_team_link: { Args: { p_personnel: string }; Returns: Json }
       agency_team_list: { Args: Record<PropertyKey, never>; Returns: Json }
+      agency_unassign_decide: {
+        Args: { p_confirm: boolean; p_id: string }
+        Returns: Json
+      }
+      agency_unassign_request: {
+        Args: { p_id: string; p_note: string }
+        Returns: Json
+      }
       agency_vendor_for: { Args: { _user: string }; Returns: string }
+      agency_worker_extras: { Args: { p_personnel: string }; Returns: Json }
+      agency_worker_extras_save: {
+        Args: { p: Json; p_personnel: string }
+        Returns: Json
+      }
       ai_usage_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       ai_watch_scan: {
         Args: { p_test?: boolean }

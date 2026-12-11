@@ -17,6 +17,14 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('get'), ...Who }).strict(),
   z.object({ action: z.literal('photo'), ...Who, type: z.enum(['image/jpeg', 'image/png', 'image/webp']), bytes: z.string().min(8).max(11000000) }).strict(),
   z.object({ action: z.literal('save'), ...Who, patch: ProfilePatch }).strict(),
+  // Agency workers only: emergency contact, languages, certifications and a government ID.
+  z.object({ action: z.literal('extras_save'), ...Who, extras: z.object({
+    emergency: z.object({ name: z.string().trim().min(2).max(120), relationship: z.string().trim().max(60).optional(), phone: z.string().trim().min(7).max(25) }).strict().optional(),
+    languages: z.array(z.enum(['English', 'Spanish', 'Portuguese', 'Haitian Creole', 'Other'])).max(5).optional(),
+    add_certifications: z.array(z.object({ name: z.string().trim().min(2).max(160), organization: z.string().trim().max(160).optional(), expiry_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict()).max(10).optional(),
+    remove_certifications: z.array(z.string().uuid()).max(30).optional(),
+  }).strict() }).strict(),
+  z.object({ action: z.literal('id_upload'), ...Who, type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']), bytes: z.string().min(8).max(11000000) }).strict(),
   z.object({ action: z.literal('request_preview'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('request_send'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
 ]);
@@ -52,6 +60,14 @@ async function gapsOf(db: any, e: Entity) {
   const { data, error } = await db.rpc('_profile_gaps_core', { p_type: e.type, p_id: e.id, p_posting_id: null });
   if (error) throw error;
   return ((data ?? []) as { gap: string; level: string; reason: string; ord: number }[]).sort((a, b) => a.ord - b.ord).map(({ gap, level, reason }) => ({ gap, level, reason }));
+}
+
+// deno-lint-ignore no-explicit-any
+async function extrasOf(db: any, e: Entity) {
+  if (e.type !== 'personnel') return null;
+  const { data, error } = await db.rpc('agency_worker_extras', { p_personnel: e.id });
+  if (error) throw error;
+  return data ?? null;
 }
 
 // Who we may text and in which language. Same rules as every other recruiting text: a mobile number,
@@ -150,7 +166,28 @@ Deno.serve(async (req) => {
       const first = who.type === 'personnel'
         ? (await db.from('personnel').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name
         : (await db.from('applicants').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name;
-      return json({ ok: true, first_name: first ?? '', gaps: await gapsOf(db, who) });
+      return json({ ok: true, first_name: first ?? '', gaps: await gapsOf(db, who), extras: await extrasOf(db, who) });
+    }
+
+    if (v.action === 'extras_save' || v.action === 'id_upload') {
+      // Only a worker of a staffing agency has these; everyone else gets the normal onboarding instead.
+      if (who.type !== 'personnel' || !(await extrasOf(db, who))) return json({ error: 'Not available for this profile' }, 409);
+      if (v.action === 'extras_save') {
+        const { data, error } = await db.rpc('agency_worker_extras_save', { p_personnel: who.id, p: v.extras });
+        if (error) return json({ error: error.code === 'P0001' ? error.message : 'Could not save' }, error.code === 'P0001' ? 400 : 500);
+        return json({ ok: true, extras: data });
+      }
+      const bytes = Uint8Array.from(atob(v.bytes), (c) => c.charCodeAt(0));
+      if (bytes.length > 8 * 1024 * 1024) return json({ error: 'File too large' }, 400);
+      const ext = v.type === 'application/pdf' ? 'pdf' : v.type === 'image/png' ? 'png' : v.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = `agency/${who.id}/government_id-${crypto.randomUUID()}.${ext}`;
+      const up = await db.storage.from('personnel-documents').upload(path, bytes, { contentType: v.type, upsert: false });
+      if (up.error) throw up.error;
+      // The newest ID replaces the row; older files stay in private storage.
+      await db.from('personnel_documents').delete().eq('personnel_id', who.id).eq('document_type', 'government_id').like('file_path', `agency/${who.id}/%`);
+      const ins = await db.from('personnel_documents').insert({ personnel_id: who.id, document_type: 'government_id', file_name: `government_id.${ext}`, file_path: path, file_type: v.type, file_size: bytes.length });
+      if (ins.error) throw ins.error;
+      return json({ ok: true, extras: await extrasOf(db, who) });
     }
 
     if (v.action === 'photo') {

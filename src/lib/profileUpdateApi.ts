@@ -18,7 +18,19 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-export const fetchProfileGaps = (auth: ProfileAuth) => call<{ ok: true; first_name: string; gaps: Gap[] } & Partial<LinkLock>>({ action: "get", ...auth });
+/** Agency workers only: what they put on file besides the shared profile items. */
+export type WorkerExtras = { emergency: { name: string; relationship: string | null; phone: string } | null; languages: string[];
+  certifications: { id: string; name: string; organization: string | null; expiry_date: string | null }[]; id_on_file: boolean };
+export type ExtrasPatch = { emergency?: { name: string; relationship?: string; phone: string }; languages?: string[];
+  add_certifications?: { name: string; organization?: string; expiry_date?: string }[]; remove_certifications?: string[] };
+export const fetchProfileGaps = (auth: ProfileAuth) => call<{ ok: true; first_name: string; gaps: Gap[]; extras?: WorkerExtras | null } & Partial<LinkLock>>({ action: "get", ...auth });
+export const saveWorkerExtras = (auth: ProfileAuth, extras: ExtrasPatch) => call<{ ok: true; extras: WorkerExtras }>({ action: "extras_save", ...auth, extras });
+export const uploadWorkerId = async (auth: ProfileAuth, file: File) => {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return call<{ ok: true; extras: WorkerExtras }>({ action: "id_upload", ...auth, type: file.type, bytes: btoa(binary) });
+};
 export const saveProfileGaps = (auth: ProfileAuth, patch: ProfilePatch) => call<{ ok: true; gaps: Gap[]; errors: string[] }>({ action: "save", ...auth, patch });
 
 /** Square-crops the photo and stores it through the profile service; returns the private reference to save. */
