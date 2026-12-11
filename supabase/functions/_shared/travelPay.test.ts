@@ -13,7 +13,7 @@ Deno.test('travel pay is off until a rule is switched on; site override beats pr
   assertEquals(resolveRule([company, proj, { ...company, scope: 'location', location_id: 'L', enabled: false }], { locationId: 'L', projectId: 'P' }), null);
 });
 
-Deno.test('the toggle is offered only when the one-way estimate from home is over the threshold', () => {
+Deno.test('a trip is a Travel line for staff only when the one-way estimate from home is over the threshold', () => {
   assertEquals(eligible(company, 61), true);
   assertEquals(eligible(company, 60), false);
   assertEquals(eligible(company, null), false);
@@ -56,7 +56,7 @@ Deno.test('a trip is flagged for review: over 1.5x the estimate, far from home, 
   assertEquals(tripMinutes(t0, null), null);
 });
 
-Deno.test('return travel is offered only to opted-in people who are clocked out, within 6 hours of clocking out', () => {
+Deno.test('the trip home is offered once the commute question is answered, only to people who are clocked out, within 6 hours of clocking out', () => {
   const base = { on: true, clockedIn: false, lastOutAt: t0, arrivedAt: null, hasReturn: false };
   assertEquals(returnAllowed(base, t0 + H), true);
   assertEquals(returnAllowed({ ...base, on: false }, t0 + H), false);

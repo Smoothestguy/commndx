@@ -17,7 +17,7 @@ import { callAssignmentLink as call, siteStamp } from "@/lib/assignmentLink";
 import { CHECKIN_TEXT, CantMakeIt, CheckinCards, type WorkerCheckin } from "@/components/checkin/WorkerCheckinCards";
 import { clockLabel, type MapApp } from "../../supabase/functions/_shared/arrival";
 import { StartRouteCard, type RouteArrival } from "@/components/checkin/StartRouteCard";
-import { TravelLinkCard, type LinkTravel } from "@/components/travel/TravelLinkCard";
+import { CommuteLinkCard, type LinkCommute } from "@/components/commute/CommuteLinkCard";
 
 // Arrival page behind the personal link in the assignment message. The link alone shows the site, city and report
 // time. After the code on this phone: POC, "Start route" (leaving now: the time, one optional location point, an ETA
@@ -26,7 +26,7 @@ import { TravelLinkCard, type LinkTravel } from "@/components/travel/TravelLinkC
 // An arrival is not a clock-in.
 type Arrival = RouteArrival & { in_geofence: boolean | null; needs_review: boolean; has_fence: boolean };
 type Base = { ok: true; location: { name: string; city?: string }; report_at: string | null; zone: string };
-type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null; travel?: LinkTravel; punch_path?: string | null };
+type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null; travel?: LinkCommute; punch_path?: string | null };
 type Locked = Base & LinkLock;
 
 const TEXT = {
@@ -64,7 +64,7 @@ export default function ArrivalLink() {
   const locked = isLocked(q.data) ? (q.data as Locked) : null;
   const info = q.data && !isLocked(q.data) ? (q.data as Info) : undefined;
   const setArrival = (a?: Arrival) => { if (a) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, arrival: a } : old)); };
-  const setTravel = (tr?: LinkTravel) => { if (tr) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, travel: tr } : old)); };
+  const setTravel = (tr?: LinkCommute) => { if (tr) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, travel: tr } : old)); };
 
   const a = info?.arrival;
   const [declined, setDeclined] = useState(false);
@@ -138,7 +138,7 @@ export default function ArrivalLink() {
           {info.role && <><dt className="text-muted-foreground">{t.role}</dt><dd className="font-medium">{info.role}</dd></>}
           {info.poc && <><dt className="text-muted-foreground">{t.poc}</dt><dd className="font-medium break-words">{info.poc.name}{info.poc.phone && <a className="ml-2 inline-flex items-center gap-1 text-primary underline" href={`tel:${info.poc.phone.replace(/[^\d+]/g, "")}`}><Phone aria-hidden className="h-3.5 w-3.5" />{info.poc.phone}</a>}</dd></>}
         </dl>
-        {!declined && <StartRouteCard token={token} lang={lang} zone={info.zone} reportAt={info.report_at} route={info.route} mapApp={info.map_app} arrival={a} onArrival={setArrival} />}
+        {!declined && <StartRouteCard usePoint={!!info.travel?.on} token={token} lang={lang} zone={info.zone} reportAt={info.report_at} route={info.route} mapApp={info.map_app} arrival={a} onArrival={setArrival} />}
       </CardContent></Card>
 
       {declined ? (
@@ -187,7 +187,7 @@ export default function ArrivalLink() {
           <CantMakeIt token={token} lang={lang} onDone={() => setDeclined(true)} />
         </>
       )}
-      {!declined && info.travel && <TravelLinkCard token={token} lang={lang} zone={info.zone} travel={info.travel} onTravel={setTravel} />}
+      {!declined && info.travel && <CommuteLinkCard token={token} lang={lang} zone={info.zone} commute={info.travel} onCommute={setTravel} />}
     </>,
   );
 }

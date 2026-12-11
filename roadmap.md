@@ -584,3 +584,15 @@
 - [x] Approved travel goes out as its own "Travel Time" line on agency bills made from time and as its own payment in weekly payroll
 - [ ] Not exercised: creating a real agency bill or running weekly payroll with approved travel (rules unit-tested only); the worker profile card with a real worker sign-in; the return-trip link after a real clock-out on the punch page; a manager (non-admin) account; a fresh security scan
 - [ ] Gaps: people with no home location on file never see the switch; the return-trip link after clock-out needs an arrival link to have been sent; travel is not on the customer sheets or the weekly timesheet grid (it is its own list); QuickBooks category mapping for "Travel Time" is the owner's to set
+
+# Commute wording correction (2026-12-11): workers never see pay
+- [x] One neutral question on the arrival page for everyone (EN/ES), Allow / Don't allow; a no is remembered on that assignment; profile switch renamed "Commute logging"
+- [x] Allowed = one point per tap; declined or unanswered = times only; trips logged for everyone, shown to the worker as "Commute" with times only
+- [x] Workers can no longer read trip records directly; staff see only trips over the threshold as Travel lines; Settings → Travel time (admin)
+- [ ] Check in the browser at 390 with a made-up person, tests, publish
+
+# People tab: Recruiting | Assigned (2026-12-11)
+- [ ] Segmented switch at the top of the project People tab, default Assigned, remembered per device, counts in each label
+- [ ] Recruiting: Postings & applications content (per-location blocks, "No site yet" with Link to site, full titles, duplicate badges; counts new / needs info / approved / pending onboarding); people on a roster are not listed; approved with no site shows "Approved – not assigned" with Assign to site
+- [ ] Assigned: current roster grouped by location (active, then pending onboarding) with sizes, check-in status and the existing People content
+- [ ] Replaces the collapsed-section idea

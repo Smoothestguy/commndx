@@ -1,6 +1,6 @@
-// Opt-in travel pay rules (no I/O), shared by the worker's arrival link, the staff review action and the app.
-// Location is read only when the worker taps: leaving and arriving, in each direction. Travel time is stored apart
-// from worked hours, starts as Pending and counts for pay only after staff approve it.
+// Travel time rules (no I/O), office side only: workers never see any of this (their side is commute.ts).
+// Every commute is logged as times; a trip becomes a Travel line for staff only where a rule is on and the home
+// estimate is over the threshold. It starts as Pending and counts for pay only after staff approve it.
 import { distanceM, driveMinutes, type Point } from './arrival.ts';
 
 export const TRAVEL_CONSENT_VERSION = 'travel-v1-2026-12';
@@ -25,7 +25,7 @@ const isPoint = (p?: { lat?: number | null; lng?: number | null } | null): p is 
 export function homeEstimate(home: { lat?: number | null; lng?: number | null } | null | undefined, site: { lat?: number | null; lng?: number | null }): number | null {
   return isPoint(home) && isPoint(site) ? driveMinutes(home, site) : null;
 }
-/** The toggle is offered only where travel pay is on and the estimate from home is over the threshold. */
+/** A trip is a Travel line for staff only where travel time is on and the estimate from home is over the threshold. */
 export const eligible = (rule: Rule | null, estimateMin: number | null) => !!rule && estimateMin != null && estimateMin > rule.threshold_minutes;
 
 export type TripFlag = 'over_estimate' | 'far_from_home' | 'overlaps_clock' | 'no_end' | 'no_location';
@@ -62,7 +62,7 @@ export function travelRate(rule: Pick<Rule, 'rate_source' | 'travel_rate'>, pers
   return r != null && Number(r) > 0 ? Number(r) : null;
 }
 export const payAmount = (payableMin: number, rate: number) => Math.round((payableMin / 60) * rate * 100) / 100;
-/** "Heading home?" after clock-out: opted in, not clocked in now, and a clock-out in the last 6 hours. */
+/** "Heading home" after clock-out: the commute question was answered (`on`), not clocked in now, and a clock-out in the last 6 hours. */
 export function returnAllowed(o: { on: boolean; clockedIn: boolean; lastOutAt: number | null; arrivedAt: number | null; hasReturn: boolean }, now: number): boolean {
   if (!o.on || o.clockedIn || o.hasReturn) return false;
   if (o.lastOutAt != null) return now >= o.lastOutAt && now - o.lastOutAt <= RETURN_AFTER_OUT_MS;

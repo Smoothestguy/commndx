@@ -11,6 +11,7 @@ import { MAP_APPS, arrivalAllowed, clampEta, commuteFromTrip, currentTrip, estim
 import { shiftAt } from '../_shared/rosterRules.ts';
 import { addDay, dayAt } from '../_shared/reconciliation.ts';
 import { savedCommute } from '../_shared/arrivalTrip.ts';
+import { commutePoint } from '../_shared/commute.ts';
 import { closeTrip, openTrip, openTripFor, setTracking, travelState } from '../_shared/travelRun.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
@@ -23,7 +24,7 @@ export const arrivalActions = [
   z.object({ action: z.literal('arrival_check'), token, devices: Devices, ...gps }),
   z.object({ action: z.literal('arrived'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy,
     reason: z.string().trim().max(300).optional(), signature_png_base64: z.string().min(100).max(280000) }),
-  // Opt-in travel pay: the worker's own switch, and the return trip (leaving the site, then "I'm home").
+  // Commute logging: the worker's answer to the one permission question, and the return trip (leaving the site, then "I'm home").
   z.object({ action: z.literal('travel_opt'), token, devices: Devices, on: z.boolean() }),
   z.object({ action: z.literal('travel_return_start'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy }),
   z.object({ action: z.literal('travel_home'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy }),
@@ -78,7 +79,7 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('[arrival] late notice failed', n.error.code); }
   };
 
-  const travel = (arrivedAt = row?.arrived_at ?? null) => travelState(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, arrivedAt, now });
+  const travel = (arrivedAt = row?.arrived_at ?? null) => travelState(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, declinedAt: x.asg.commute_declined_at ?? null, arrivedAt, now });
   if (v.action === 'arrival_get') {
     // "Clock in now?" after arriving: the person's own existing punch link, when they have one. Nothing is minted here.
     const punch = await db.from('site_checkin_tokens').select('id').eq('personnel_id', x.person.id).eq('location_id', x.loc.id).gt('expires_at', nowIso).order('created_at', { ascending: false }).limit(1);
@@ -99,10 +100,10 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   const tap = pos ? { ...pos, accuracy: v.accuracy as number | undefined } : null;
 
   if (v.action === 'travel_opt') {
-    // Turning it on needs the offer (travel pay on at this site and a commute over the threshold); off is always allowed.
-    const cur = await travel();
-    if (v.on && !cur.offered) return json({ error: 'not_available' }, 409);
-    if (!!x.person.travel_tracking !== v.on) { await setTracking(db, x.person, v.on, 'worker link'); x.person.travel_tracking = v.on; }
+    // Everyone is asked, whatever the distance. "Don't allow" is remembered on this assignment so it does not ask again.
+    await setTracking(db, x.person, v.on, 'worker link', v.on ? [] : [x.c.location_assignment_id]);
+    x.person.travel_tracking = v.on;
+    if (!v.on) x.asg.commute_declined_at = x.asg.commute_declined_at ?? nowIso;
     return json({ ok: true, travel: await travel() });
   }
   if (v.action === 'travel_return_start') {
@@ -127,14 +128,16 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     if (row?.arrived_at || row?.departed_at) return json({ ok: true, arrival: state(row) });
     const allowed = arrivalAllowed(reportAt, x.zone, now);
     if (allowed !== 'ok') return json({ error: allowed }, 409);
-    const est = estimateCommute({ saved: await savedCommute(db, x.person.id, x.loc.id), from: pos, home: { lat: x.person.home_lat, lng: x.person.home_lng }, site });
-    await patch({ departed_at: nowIso, departed_lat: pos?.lat ?? null, departed_lng: pos?.lng ?? null, departed_accuracy_m: pos ? v.accuracy ?? null : null,
+    const est = estimateCommute({ saved: await savedCommute(db, x.person.id, x.loc.id), from: commutePoint(!!x.person.travel_tracking, pos), home: { lat: x.person.home_lat, lng: x.person.home_lng }, site });
+    // Not allowed (or not answered yet): the time only, no point.
+    const from = commutePoint(!!x.person.travel_tracking, pos);
+    await patch({ departed_at: nowIso, departed_lat: from?.lat ?? null, departed_lng: from?.lng ?? null, departed_accuracy_m: from ? v.accuracy ?? null : null,
       eta_at: est ? new Date(now + est.minutes * 60_000).toISOString() : null, eta_source: est?.source ?? null, eta_confirmed_at: null });
     // Only the latest trip keeps its departure: earlier days keep their arrival record and nothing else.
     const old = await db.from('assignment_arrivals').update({ departed_at: null, departed_lat: null, departed_lng: null, departed_accuracy_m: null, eta_at: null, eta_source: null, eta_confirmed_at: null, leave_by_at: null, updated_at: nowIso })
       .eq('location_assignment_id', x.c.location_assignment_id).lt('work_date', workDate).not('departed_at', 'is', null);
     if (old.error) console.error('[arrival] old trip cleanup failed', old.error.code);
-    // Opted in for travel pay: the same tap opens the trip to work (its own record, kept for pay).
+    // The same tap opens the commute record to work (its own record; silent, no extra screen).
     try { await openTrip(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, workDate, direction: 'to_work', at: nowIso, pos: tap }); } catch (e) { console.error('[arrival] travel trip open failed', (e as Error).message); }
     await lateNotice();
     return json({ ok: true, arrival: state(row) });

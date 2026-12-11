@@ -10,8 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { Rule } from "@/lib/travelPay";
 
-// Settings → Travel pay (admins only). Off until the owner turns it on. One company rule, plus overrides per project
-// or site (an override replaces the company rule there, including switching travel pay off for that place).
+// Settings → Travel time (admins only). Off until the owner turns it on. One company rule, plus overrides per project
+// or site (an override replaces the company rule there, including switching travel time off for that place).
 type Saved = Rule & { id: string; project?: { name: string } | null; location?: { name: string } | null };
 type Draft = { enabled: boolean; threshold_minutes: string; pay_basis: Rule["pay_basis"]; rate_source: Rule["rate_source"]; travel_rate: string; daily_cap_hours: string };
 const blank: Draft = { enabled: false, threshold_minutes: "60", pay_basis: "over_threshold", rate_source: "own", travel_rate: "", daily_cap_hours: "" };
@@ -30,7 +30,7 @@ const selectCls = "h-10 w-full rounded-md border border-input bg-background px-3
 function RuleForm({ id, draft, onChange }: { id: string; draft: Draft; onChange: (d: Draft) => void }) {
   const set = (p: Partial<Draft>) => onChange({ ...draft, ...p });
   return <div className="grid gap-3 sm:grid-cols-2">
-    <label className="flex min-h-11 items-center gap-3 sm:col-span-2"><Switch checked={draft.enabled} onCheckedChange={(v) => set({ enabled: v })} aria-label="Travel pay on" data-testid={`${id}-enabled`} /><span className="text-sm font-medium">{draft.enabled ? "Travel pay is on" : "Travel pay is off"}</span></label>
+    <label className="flex min-h-11 items-center gap-3 sm:col-span-2"><Switch checked={draft.enabled} onCheckedChange={(v) => set({ enabled: v })} aria-label="Travel time on" data-testid={`${id}-enabled`} /><span className="text-sm font-medium">{draft.enabled ? "Travel time is on" : "Travel time is off"}</span></label>
     <div className="space-y-1"><Label htmlFor={`${id}-th`}>Eligible when one-way commute is over (minutes)</Label><Input id={`${id}-th`} inputMode="numeric" value={draft.threshold_minutes} onChange={(e) => set({ threshold_minutes: e.target.value })} /><p className="text-xs text-muted-foreground">Compared with the estimate from the person's home address.</p></div>
     <div className="space-y-1"><Label htmlFor={`${id}-basis`}>Pay basis</Label><select id={`${id}-basis`} className={selectCls} value={draft.pay_basis} onChange={(e) => set({ pay_basis: e.target.value as Rule["pay_basis"] })}><option value="over_threshold">Minutes over the threshold</option><option value="full">Full travel time</option></select></div>
     <div className="space-y-1"><Label htmlFor={`${id}-rate`}>Rate</Label><select id={`${id}-rate`} className={selectCls} value={draft.rate_source} onChange={(e) => set({ rate_source: e.target.value as Rule["rate_source"] })}><option value="own">The person's own rate</option><option value="travel">A separate travel rate</option></select></div>
@@ -67,10 +67,10 @@ export function TravelPaySettings() {
         travel_rate: o.draft.rate_source === "travel" ? Number(o.draft.travel_rate) : null, daily_cap_hours: o.draft.daily_cap_hours === "" ? null : Number(o.draft.daily_cap_hours), updated_by: u.user?.id ?? null, updated_at: new Date().toISOString() };
       const res = o.id ? await tbl().update(row).eq("id", o.id).select("id") : await tbl().insert({ ...row, ...(o.target ?? { scope: "company", project_id: null, location_id: null }) }).select("id");
       if (res.error) throw res.error;
-      if (!res.data?.length) throw new Error("Only an admin can change travel pay.");
+      if (!res.data?.length) throw new Error("Only an admin can change travel time.");
     },
-    onSuccess: () => { toast.success("Travel pay saved"); setAdding(false); setProjectId(""); setLocationId(""); void qc.invalidateQueries({ queryKey: ["travel-pay-rules"] }); },
-    onError: (e: any) => toast.error(e?.message ?? "Could not save travel pay"),
+    onSuccess: () => { toast.success("Travel time saved"); setAdding(false); setProjectId(""); setLocationId(""); void qc.invalidateQueries({ queryKey: ["travel-pay-rules"] }); },
+    onError: (e: any) => toast.error(e?.message ?? "Could not save travel time"),
   });
   const remove = useMutation({
     mutationFn: async (id: string) => { const { error } = await tbl().delete().eq("id", id); if (error) throw error; },
@@ -81,12 +81,12 @@ export function TravelPaySettings() {
 
   return <Card className="overflow-hidden" data-testid="travel-pay-settings">
     <CardHeader className="border-b bg-muted/30">
-      <CardTitle className="flex items-center gap-2 text-lg"><Car className="h-5 w-5" />Travel pay</CardTitle>
-      <CardDescription>Opt-in commute tracking for people who live far from a site. Off until you turn it on. Travel time is kept apart from worked hours and counts only after staff approve each trip.</CardDescription>
+      <CardTitle className="flex items-center gap-2 text-lg"><Car className="h-5 w-5" />Travel time</CardTitle>
+      <CardDescription>Internal only: workers never see this or anything about pay. Everyone's commute times are logged; where this is on, trips of people whose one-way commute is over the threshold appear for staff as Travel lines marked Pending. Kept apart from worked hours; counts only after staff approve each trip.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-5 pt-5">
       <RuleForm id="travel-company" draft={draft} onChange={setDraft} />
-      <Button className="h-10" disabled={save.isPending || rules.isLoading} onClick={() => save.mutate({ id: company?.id, draft })} data-testid="travel-save">Save travel pay</Button>
+      <Button className="h-10" disabled={save.isPending || rules.isLoading} onClick={() => save.mutate({ id: company?.id, draft })} data-testid="travel-save">Save travel time</Button>
       <div className="space-y-2 border-t pt-4">
         <p className="text-sm font-medium">Overrides per project or site</p>
         {!overrides.length && <p className="text-sm text-muted-foreground">None. Every project and site follows the rule above.</p>}

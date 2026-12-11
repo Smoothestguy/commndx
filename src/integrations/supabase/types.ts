@@ -6353,6 +6353,7 @@ export type Database = {
         Row: {
           assigned_at: string
           assigned_by: string | null
+          commute_declined_at: string | null
           commute_minutes: number | null
           commute_updated_at: string | null
           created_at: string
@@ -6372,6 +6373,7 @@ export type Database = {
         Insert: {
           assigned_at?: string
           assigned_by?: string | null
+          commute_declined_at?: string | null
           commute_minutes?: number | null
           commute_updated_at?: string | null
           created_at?: string
@@ -6390,6 +6392,7 @@ export type Database = {
         Update: {
           assigned_at?: string
           assigned_by?: string | null
+          commute_declined_at?: string | null
           commute_minutes?: number | null
           commute_updated_at?: string | null
           created_at?: string
@@ -13648,6 +13651,7 @@ export type Database = {
           ended_lng: number | null
           estimate_minutes: number | null
           flags: string[]
+          for_review: boolean
           id: string
           location_assignment_id: string
           location_id: string
@@ -13680,6 +13684,7 @@ export type Database = {
           ended_lng?: number | null
           estimate_minutes?: number | null
           flags?: string[]
+          for_review?: boolean
           id?: string
           location_assignment_id: string
           location_id: string
@@ -13711,6 +13716,7 @@ export type Database = {
           ended_lng?: number | null
           estimate_minutes?: number | null
           flags?: string[]
+          for_review?: boolean
           id?: string
           location_assignment_id?: string
           location_id?: string

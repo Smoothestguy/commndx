@@ -12,7 +12,7 @@ type Lang = "en" | "es";
 const TEXT = {
   en: {
     route: "Start route", noRoute: "Directions are not available yet. Text us for help.",
-    why: "Tap when you leave. We note the time and, if you allow it, one location point so the crew lead knows your ETA. Nothing is tracked after that.",
+    why: "Tap when you leave. We note the time so the crew lead knows your ETA. Nothing is tracked after that.",
     later: "On the day of your shift, this button also tells the site you have left.",
     pick: "Which map app do you use?", pickNote: "We'll remember it. You can change it any time.", change: "Change map app", leaving: "Noting that you left…",
     left: (t: string) => `Left ${t}`, eta: "ETA", noEta: "Set your arrival time", earlier: "5 minutes earlier", laterBtn: "5 minutes later",
@@ -21,7 +21,7 @@ const TEXT = {
   },
   es: {
     route: "Iniciar ruta", noRoute: "Las indicaciones aún no están disponibles. Envíanos un mensaje.",
-    why: "Toca al salir. Anotamos la hora y, si lo permites, un punto de ubicación para que el jefe de cuadrilla sepa a qué hora llegas. Después no se rastrea nada.",
+    why: "Toca al salir. Anotamos la hora para que el jefe de cuadrilla sepa a qué hora llegas. Después no se rastrea nada.",
     later: "El día de tu turno, este botón también avisa al sitio que ya saliste.",
     pick: "¿Qué aplicación de mapas usas?", pickNote: "La recordaremos. Puedes cambiarla cuando quieras.", change: "Cambiar aplicación de mapas", leaving: "Anotando que saliste…",
     left: (t: string) => `Saliste ${t}`, eta: "Llegada", noEta: "Pon tu hora de llegada", earlier: "5 minutos antes", laterBtn: "5 minutos después",
@@ -35,8 +35,8 @@ const readPosition = () => new Promise<GeolocationPosition | null>((resolve) => 
   navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
 });
 
-export function StartRouteCard({ token, lang, zone, reportAt, route, mapApp, arrival, onArrival }: {
-  token: string; lang: Lang; zone: string; reportAt: string | null; route: Record<MapApp, string> | null; mapApp: MapApp | null; arrival: RouteArrival; onArrival: (a: any) => void;
+export function StartRouteCard({ usePoint, token, lang, zone, reportAt, route, mapApp, arrival, onArrival }: {
+  usePoint: boolean; token: string; lang: Lang; zone: string; reportAt: string | null; route: Record<MapApp, string> | null; mapApp: MapApp | null; arrival: RouteArrival; onArrival: (a: any) => void;
 }) {
   const t = TEXT[lang];
   const deviceApp: MapApp = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "apple" : "google";
@@ -50,7 +50,7 @@ export function StartRouteCard({ token, lang, zone, reportAt, route, mapApp, arr
   const leave = async () => {
     setBusy(true); setError(false);
     try {
-      const p = await readPosition(); // the phone asks for permission; a "no" still records the time
+      const p = usePoint ? await readPosition() : null; // one point only when they allowed commute logging; otherwise the time alone
       const d: any = await callAssignmentLink({ action: "arrival_depart", token, ...(p ? { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy } : {}) });
       onArrival(d?.arrival);
     } catch { setError(true); } finally { setBusy(false); }

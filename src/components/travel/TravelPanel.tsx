@@ -16,7 +16,7 @@ import { clockLabel } from "../../../supabase/functions/_shared/arrival";
 type Trip = { id: string; personnel_id: string; work_date: string; direction: "to_work" | "from_work"; departed_at: string; ended_at: string | null; estimate_minutes: number | null; minutes: number | null; auto_closed: boolean;
   flags: TripFlag[]; status: "open" | "pending" | "approved" | "rejected"; approved_minutes: number | null; payable_minutes: number | null; review_note: string | null; vendor_bill_id: string | null; payment_id: string | null;
   personnel: { first_name: string | null; last_name: string | null } | null };
-const ERR: Record<string, string> = { rule_off: "Travel pay is not turned on for this site (Settings → Travel pay).", minutes_required: "This trip has no end. Type the minutes to approve.", no_rate: "No rate is set for this person or for travel.", exported: "Already on a bill or payment.", still_open: "This trip is still in progress." };
+const ERR: Record<string, string> = { rule_off: "Travel time is not turned on for this site (Settings → Travel time).", minutes_required: "This trip has no end. Type the minutes to approve.", no_rate: "No rate is set for this person or for travel.", exported: "Already on a bill or payment.", still_open: "This trip is still in progress." };
 const badge: Record<Trip["status"], string> = { open: "text-muted-foreground", pending: "border-warning/60 text-warning font-medium", approved: "border-success/40 text-success", rejected: "border-destructive/50 text-destructive" };
 
 export function TravelPanel({ locationId, timezone }: { locationId: string; timezone?: string | null }) {
@@ -31,7 +31,7 @@ export function TravelPanel({ locationId, timezone }: { locationId: string; time
     const since = new Date(Date.now() - 21 * 86400_000).toISOString().slice(0, 10);
     const { data, error } = await (supabase as any).from("travel_trips")
       .select("id,personnel_id,work_date,direction,departed_at,ended_at,estimate_minutes,minutes,auto_closed,flags,status,approved_minutes,payable_minutes,review_note,vendor_bill_id,payment_id,personnel:personnel_id(first_name,last_name)")
-      .eq("location_id", locationId).or(`work_date.gte.${since},status.eq.pending`).order("work_date", { ascending: false }).order("departed_at", { ascending: false }).limit(300);
+      .eq("location_id", locationId).eq("for_review", true).or(`work_date.gte.${since},status.eq.pending`).order("work_date", { ascending: false }).order("departed_at", { ascending: false }).limit(300);
     if (error) throw error;
     return (data ?? []) as Trip[];
   } });
