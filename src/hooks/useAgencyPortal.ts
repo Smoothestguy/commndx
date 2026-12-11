@@ -172,7 +172,7 @@ export function useHandleAgencyTeamRequest(vendorId: string) {
 // ---- Proposals ------------------------------------------------------------------------------------------------
 export type PortalProposal = { id: string; personnel_id: string; name: string; position: string; status: ProposalStatus; shared_note: string | null; proposed_at: string; decided_at: string | null;
   roster: RosterState; unassign_requested: boolean; requirements: WorkerReq[] };
-export type PortalProposals = { blocked: 'closed' | 'unsigned' | 'documents' | null; positions: { label: string; headcount: number; filled: number }[]; worker_requirements: Requirement[];
+export type PortalProposals = { blocked: 'closed' | 'documents' | null; positions: { label: string; headcount: number; filled: number }[]; worker_requirements: Requirement[];
   proposals: PortalProposal[]; team: { id: string; name: string }[] };
 const rpc = async <T,>(fn: string, args: Record<string, unknown>): Promise<T> => {
   const { data, error } = await supabase.rpc(fn as never, args as never); if (error) throw error; return data as unknown as T;

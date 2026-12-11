@@ -25,6 +25,8 @@ import { NonBillableChip } from '@/components/personnel/NonBillableChip';
 import { TextedCaption } from './SendSiteTextDialog';
 import { ROSTER_STATUS, rosterStatus } from '@/lib/siteText';
 import { RoleSelect } from './RoleSelect';
+import { usePersonKinds, agencyLabel, agenciesAmong, matchesAgency } from '@/lib/personKind';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useOnSiteMap, useSetStatus } from '@/integrations/supabase/hooks/usePersonnelStatus';
 import { type LocationAssignment, useChangeAssignmentRole, useSetMission, useEndAssignment } from '@/integrations/supabase/hooks/useLocationStaffing';
 import { localDay, localTime, midnight, nextDay } from '@/lib/signinSheets';
@@ -68,6 +70,11 @@ export function LocationRoster({ locationId, projectId, timezone, mobeDate, canW
   const [demobOpen, setDemobOpen] = useState(false);
   const endAssignment = useEndAssignment();
   const [q, setQ] = useSessionState(`roster:${locationId}:search`, '');
+  const kinds = usePersonKinds().data;
+  const [agencyFilter, setAgencyFilter] = useSessionState(`roster:${locationId}:agency`, 'all');
+  const agencyNames = useMemo(() => agenciesAmong(assignments.map(x => x.personnel_id), kinds), [assignments, kinds]);
+  const agencyPick = agencyFilter === 'all' || agencyFilter === 'none' || agencyNames.includes(agencyFilter) ? agencyFilter : 'all';
+  const employerOf = (id: string) => agencies.employerName(id) || agencyLabel(kinds?.[id]) || agencies.agencyName(id) || 'FRG';
   const [selected, setSelected] = useTransientSelection<string[]>(`roster:${locationId}:selection`, []);
   const sel = new Set(selected);
   const setSel = (ids: Set<string>) => setSelected([...ids]);
@@ -108,7 +115,7 @@ export function LocationRoster({ locationId, projectId, timezone, mobeDate, canW
 
   const { groups, demob } = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const match = (a: LocationAssignment) => !needle || `${a.personnel?.first_name ?? ''} ${a.personnel?.last_name ?? ''} ${a.role_label ?? ''}`.toLowerCase().includes(needle);
+    const match = (a: LocationAssignment) => matchesAgency(a.personnel_id, agencyPick, kinds) && (!needle || `${a.personnel?.first_name ?? ''} ${a.personnel?.last_name ?? ''} ${a.role_label ?? ''}`.toLowerCase().includes(needle));
     const active = assignments.filter(a => !a.demobilized && match(a));
     const by = new Map<string, LocationAssignment[]>();
     for (const a of active) { const k = a.role_label || 'No role'; by.set(k, [...(by.get(k) ?? []), a]); }
@@ -128,7 +135,7 @@ export function LocationRoster({ locationId, projectId, timezone, mobeDate, canW
   const columns: EnhancedColumn<GridRow>[] = [
     { key: 'name', header: 'Name', width: 240, getValue: a => personName(a), render: a => <Link to={`/personnel/${a.personnel_id}`} className="hover:text-primary hover:underline">{personName(a)}</Link> },
     { key: 'role_label', header: 'Position' },
-    { key: 'employer', header: 'Agency / employer', getValue: a => agencies.employerName(a.personnel_id) || agencies.agencyName(a.personnel_id) || 'FRG', render: a => mobile ? <><AgencyChip name={agencies.agencyName(a.personnel_id)} /><NonBillableChip value={agencies.nonBillableByPerson[a.personnel_id]} employer={agencies.employerName(a.personnel_id)} /></> : <span className="block truncate" title={agencies.employerName(a.personnel_id) || agencies.agencyName(a.personnel_id) || 'FRG'}>{agencies.employerName(a.personnel_id) || agencies.agencyName(a.personnel_id) || 'FRG'}</span> },
+    { key: 'employer', header: 'Agency / employer', width: 220, getValue: a => employerOf(a.personnel_id), render: a => mobile ? <><AgencyChip name={agencyLabel(kinds?.[a.personnel_id]) || agencies.agencyName(a.personnel_id) || undefined} /><NonBillableChip value={agencies.nonBillableByPerson[a.personnel_id]} employer={agencies.employerName(a.personnel_id)} /></> : <span className="block truncate" title={employerOf(a.personnel_id)}>{employerOf(a.personnel_id)}</span> },
     ...(!mobile ? [{key:'flags',header:'Flags',width:100,getValue:(a:GridRow)=>agencies.nonBillableByPerson[a.personnel_id] ? 'Non-billable' : '',render:(a:GridRow)=><NonBillableChip value={agencies.nonBillableByPerson[a.personnel_id]}/>}]:[]),
     { key: 'phone', header: 'Phone', getValue: a => phones[a.personnel_id] ?? '' },
     { key: 'status', header: 'Today here', getValue: a => statusFor(a).kind, render: a => { const os = onSite[a.personnel_id]; const elsewhere = os && os.location_id !== locationId ? `${os.location_name ?? 'site'}${os.project_id !== projectId ? ` (${otherProjects.data?.[os.project_id] ?? 'other project'})` : ''}` : null; return <StatusPill s={statusFor(a)} tz={tz} elsewhere={elsewhere} beforeStart={rosterStatus({ status: a.status, today, startDate: a.report_date ?? mobeDate }) === 'before_start'} />; } },
@@ -159,11 +166,13 @@ export function LocationRoster({ locationId, projectId, timezone, mobeDate, canW
 
   const selectedPeople = assignments.filter((a, i, all) => sel.has(a.personnel_id) && all.findIndex(b => b.personnel_id === a.personnel_id) === i)
     .map(a => ({ id: a.personnel_id, first_name: a.personnel?.first_name ?? '', last_name: a.personnel?.last_name ?? '', phone: phones[a.personnel_id] ?? null }));
-  const worksFor = (p: { id: string }) => agencies.employerName(p.id) || agencies.agencyName(p.id) || 'FRG';
+  const worksFor = (p: { id: string }) => employerOf(p.id);
 
   return <div className="space-y-4">
     <div className="flex flex-wrap gap-2">{groups.map(([role, list]) => <Badge key={role} variant="outline">{role}: {list.length}{byRole[role]?.needed ? `/${byRole[role].needed}` : ''}</Badge>)}</div>
-    {mobile ? <div className="space-y-4"><Input aria-label="Search staffing roster" placeholder="Search roster…" value={q} onChange={e=>setQ(e.target.value)}/>{groups.map(([role,list])=><section key={role}><h3 className="font-semibold text-sm mb-2">{role} · {list.length}</h3><EnhancedDataTable tableId={`location-roster:${locationId}:${role}`} data={list.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} searchable={false} selectable={canWrite} selectedIds={sel} onSelectionChange={setSel} bulkActions={(_, clear) => <><Button size="sm" variant="outline" onClick={() => onText([...sel])}><MessageSquare className="h-3.5 w-3.5 mr-1" />Text this site</Button><PersonnelBulkActions people={selectedPeople} worksFor={worksFor} onDone={clear} locationId={locationId} /></>}/></section>)}{demob.length>0&&<details><summary className="min-h-11 flex items-center text-sm">Unassigned from project (available) · {demob.length}</summary><EnhancedDataTable tableId={`location-roster:${locationId}:demobilized`} data={demob.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} selectable={canWrite}/></details>}</div> : <>    <EnhancedDataTable tableId={`location-roster:${locationId}`} data={assignments.map(a => ({ ...a, id: a.personnel_id, assignment: a }))} columns={columns}
+    {agencyNames.length > 0 && <Select value={agencyPick} onValueChange={setAgencyFilter}><SelectTrigger className="min-h-11 w-full sm:w-64" aria-label="Filter roster by agency"><SelectValue /></SelectTrigger>
+      <SelectContent><SelectItem value="all">All agencies and FRG</SelectItem>{agencyNames.map(n => <SelectItem key={n} value={n}>Agency: {n}</SelectItem>)}<SelectItem value="none">Not agency personnel</SelectItem></SelectContent></Select>}
+    {mobile ? <div className="space-y-4"><Input aria-label="Search staffing roster" placeholder="Search roster…" value={q} onChange={e=>setQ(e.target.value)}/>{groups.map(([role,list])=><section key={role}><h3 className="font-semibold text-sm mb-2">{role} · {list.length}</h3><EnhancedDataTable tableId={`location-roster:${locationId}:${role}`} data={list.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} searchable={false} selectable={canWrite} selectedIds={sel} onSelectionChange={setSel} bulkActions={(_, clear) => <><Button size="sm" variant="outline" onClick={() => onText([...sel])}><MessageSquare className="h-3.5 w-3.5 mr-1" />Text this site</Button><PersonnelBulkActions people={selectedPeople} worksFor={worksFor} onDone={clear} locationId={locationId} /></>}/></section>)}{demob.length>0&&<details><summary className="min-h-11 flex items-center text-sm">Unassigned from project (available) · {demob.length}</summary><EnhancedDataTable tableId={`location-roster:${locationId}:demobilized`} data={demob.map(a=>({...a,id:a.personnel_id,assignment:a}))} columns={columns} selectable={canWrite}/></details>}</div> : <>    <EnhancedDataTable tableId={`location-roster:${locationId}`} data={assignments.filter(a => matchesAgency(a.personnel_id, agencyPick, kinds)).map(a => ({ ...a, id: a.personnel_id, assignment: a }))} columns={columns}
       selectable={canWrite} selectedIds={sel} onSelectionChange={setSel} exportName="location-roster" searchPlaceholder="Search roster…"
       attention={a => !phones[a.personnel_id] ? 'Missing phone' : null}
       bulkActions={(_, clear) => <><Button size="sm" variant="outline" onClick={() => onText([...sel])}><MessageSquare className="h-3.5 w-3.5 mr-1" />Text this site</Button><PersonnelBulkActions people={selectedPeople} worksFor={worksFor} onDone={clear} locationId={locationId} /></>}

@@ -59,10 +59,13 @@ export default function AgencyTaskOrderPage() {
         </Card>
       )}
 
+      <AgencyWorkersCard taskOrderId={o.id} />
+      <AgencyHoursCard taskOrderId={o.id} />
+
       {o.status !== 'closed' && o.needs_acceptance && (
         <Card data-testid="agency-accept">
           <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><CircleAlert className="h-5 w-5" aria-hidden />Sign this task order</CardTitle>
-            <CardDescription>{o.accepted ? `Version ${o.accepted.version} was signed earlier and is kept on record. This updated version must be signed before anyone new can be proposed.` : 'This task order is the agreement. It must be signed before workers can be proposed.'}</CardDescription></CardHeader>
+            <CardDescription>{o.accepted ? `Version ${o.accepted.version} was signed earlier. This updated version is unsigned.` : 'This task order is the agreement. It is unsigned. Signing is optional for now and does not hold anything up.'}</CardDescription></CardHeader>
           <CardContent>
             {me.role !== 'agency_admin' ? <p className="text-sm">Only your agency admin can sign.</p> : (
               <form className="space-y-4" onSubmit={submit}>
@@ -84,10 +87,6 @@ export default function AgencyTaskOrderPage() {
           </CardContent>
         </Card>
       )}
-
-      <AgencyWorkersCard taskOrderId={o.id} />
-      <AgencyHoursCard taskOrderId={o.id} />
-
     </div>
   );
 }

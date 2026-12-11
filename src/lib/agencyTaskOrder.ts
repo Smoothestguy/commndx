@@ -45,13 +45,13 @@ export function termsState(o: { status: string; current_version: number; accepte
   return o.accepted_version === o.current_version ? 'accepted' : 'awaiting';
 }
 export const TERMS_LABEL: Record<TermsState, string> = {
-  draft: 'Draft, not sent', changed: 'Edited, issue a new version', awaiting: 'Waiting for signature', accepted: 'Signed', closed: 'Closed',
+  draft: 'Draft, not sent', changed: 'Edited, issue a new version', awaiting: 'Unsigned', accepted: 'Signed', closed: 'Closed',
 };
 /**
- * The task order itself is the agreement (owner: there is no master agreement). Workers can be proposed only once the agency admin
- * has signed the current version and every required company document is on file. A newer issued version must be signed again.
+ * The task order itself is the agreement (owner: there is no master agreement) and signing does not block anything for now:
+ * workers can be proposed on any issued, open task order once every required company document is on file.
  */
-export const readyForProposals = (state: TermsState, docs: CompanyDoc[]) => state === 'accepted' && docs.every((d) => d.on_file);
+export const readyForProposals = (state: TermsState, docs: CompanyDoc[]) => state !== 'draft' && state !== 'closed' && docs.every((d) => d.on_file);
 
 export const money = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? '' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 /** "07:00" -> "7:00 AM". Anything else is returned as typed. */

@@ -47,6 +47,7 @@ import {
 } from "@/integrations/supabase/hooks/usePersonnel";
 import { useQuickBooksConfig, useSyncPersonnelToQB } from "@/integrations/supabase/hooks/useQuickBooks";
 import { ComplianceBadge } from "./ComplianceBadge";
+import { usePersonKinds } from "@/lib/personKind";
 import { toast } from "sonner";
 import type { Database } from "@/integrations/supabase/types";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -115,6 +116,8 @@ export function PersonnelTable({
   const [bulkAssignOpen,setBulkAssignOpen]=useState(false);
   const isMobile = useIsMobile();
   const { data: vendors } = useVendorOptions();
+  const kinds = usePersonKinds().data;
+  const agencyPrefix = (id: string) => (kinds?.[id]?.kind === "agency" ? "Agency: " : "");
   const { data: qbConfig } = useQuickBooksConfig();
   const deletePersonnel = useDeletePersonnel();
   const toggleDoNotHire = useToggleDoNotHire();
@@ -406,7 +409,7 @@ export function PersonnelTable({
       header: "Works for",
       sortable: true,
       filterable: true,
-      getValue: (person) => person.employer_customer_id ? (customerName?.(person.employer_customer_id) || "Customer") : getVendor(person.vendor_id)?.name || "FRG",
+      getValue: (person) => person.employer_customer_id ? (customerName?.(person.employer_customer_id) || "Customer") : (getVendor(person.vendor_id)?.name ? agencyPrefix(person.id) + getVendor(person.vendor_id)!.name : "FRG"),
       render: (person: Personnel) => {
         if (person.employer_customer_id) {
           const n = customerName?.(person.employer_customer_id);
@@ -417,7 +420,7 @@ export function PersonnelTable({
           <span className="inline-flex items-center gap-1">
             <Link to={`/vendors/${vendor.id}`} className="text-primary hover:underline flex items-center gap-1 text-sm" onClick={(e) => e.stopPropagation()}>
               <Building2 className="h-3 w-3 shrink-0" />
-              <span className="max-w-[120px] truncate">{vendor.name}</span>
+              <span className="max-w-[170px] truncate" title={agencyPrefix(person.id) + vendor.name}>{agencyPrefix(person.id)}{vendor.name}</span>
             </Link>
             <NonBillableChip value={person.non_billable} />
           </span>

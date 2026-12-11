@@ -66,10 +66,10 @@ export const PersonnelFilters = ({
         {onVendorChange && (
           <Select value={vendorId || "all"} onValueChange={onVendorChange}>
             <SelectTrigger className="w-[120px] sm:w-[140px] min-h-[44px] sm:min-h-[40px] text-xs sm:text-sm">
-              <SelectValue placeholder="Vendor" />
+              <SelectValue placeholder="Agency / vendor" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Vendors</SelectItem>
+              <SelectItem value="all">All agencies / vendors</SelectItem>
               <SelectItem value="unassigned">Unassigned</SelectItem>
               {vendors?.map((vendor) => (
                 <SelectItem key={vendor.id} value={vendor.id}>
@@ -126,10 +126,10 @@ export const PersonnelFilters = ({
         {onVendorChange && (
           <Select value={vendorId || "all"} onValueChange={onVendorChange}>
             <SelectTrigger className="w-full sm:w-[140px] md:w-[160px] min-h-[44px] sm:min-h-[40px] text-xs sm:text-sm col-span-2 sm:col-span-1 truncate">
-              <SelectValue placeholder="Vendor" />
+              <SelectValue placeholder="Agency / vendor" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Vendors</SelectItem>
+              <SelectItem value="all">All agencies / vendors</SelectItem>
               <SelectItem value="unassigned">Unassigned</SelectItem>
               {vendors?.map((vendor) => (
                 <SelectItem key={vendor.id} value={vendor.id}>

@@ -16,6 +16,7 @@ import { AgencyTaskOrderEditor } from './AgencyTaskOrderEditor';
 import { AgencyTaskOrderRow } from './AgencyTaskOrderRow';
 import { AgencyProposalsCard } from './AgencyProposalsCard';
 import { AgencyInvoicesCard } from './AgencyInvoicesCard';
+import { usePersonnelByVendor } from '@/integrations/supabase/hooks/usePersonnel';
 import { proposalCounts } from '@/lib/agencyTaskOrder';
 
 const ROLE = { agency_admin: 'Agency admin', agency_coordinator: 'Coordinator' } as const;
@@ -37,6 +38,8 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
   const proposals = useAgencyProposalsStaff({ vendorId }, isAgency && canManage);
   const counts = proposalCounts(proposals.data ?? []);
 
+  const team = usePersonnelByVendor(isAgency && canManage ? vendorId : undefined);
+  const teamPeople = (team.data ?? []).filter((p) => !(p as { deleted_at?: string | null }).deleted_at && !(p as { merged_into_id?: string | null }).merged_into_id);
   if (!canManage) return <p className="text-sm text-muted-foreground">Agency portal settings are available to admins and managers.</p>;
   const copyLink = async () => { try { await navigator.clipboard.writeText(loginUrl()); toast.success('Sign-in link copied'); } catch { toast.error('Could not copy. The link is ' + loginUrl()); } };
   const send = () => invite.mutate({ ...form, email: form.email.trim(), full_name: form.full_name.trim() }, {
@@ -57,6 +60,21 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
       </Card>
 
       {isAgency && <>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Agency team{team.data ? ` (${teamPeople.length})` : ''}</CardTitle>
+            <CardDescription>Everyone linked to {vendorName}. Each of them shows "Agency: {vendorName}" on their profile, on site rosters and in the People and Workforce lists.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {team.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : team.isError ? <p role="alert" className="text-sm text-destructive">Could not load the team.</p>
+              : !teamPeople.length ? <p className="text-sm text-muted-foreground">Nobody is linked to this agency yet.</p>
+              : <ul className="divide-y rounded-md border" data-testid="agency-team-staff">{teamPeople.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 text-sm">
+                  <Link to={`/personnel/${p.id}`} className="min-w-0 break-words font-medium hover:underline">{p.first_name} {p.last_name}</Link>
+                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground">{p.phone && <span>{p.phone}</span>}{p.status !== 'active' && <Badge variant="outline" className="font-normal">{p.status === 'do_not_hire' ? 'Do not hire' : 'Inactive'}</Badge>}</span>
+                </li>))}</ul>}
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg"><ShieldCheck className="h-5 w-5" aria-hidden />Portal users</CardTitle>
@@ -95,7 +113,7 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
 
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-            <div><CardTitle className="text-lg">Agency task orders</CardTitle><CardDescription>What FF pays {vendorName} per site, and the task order is the agreement. The agency admin signs each version in the portal; nobody can be proposed until the current version is signed.</CardDescription></div>
+            <div><CardTitle className="text-lg">Agency task orders</CardTitle><CardDescription>What FF pays {vendorName} per site, and the task order is the agreement. The agency can sign it in the portal; unsigned blocks nothing.</CardDescription></div>
             <Button className="min-h-10" onClick={() => setEditing('new')}><Plus className="mr-2 h-4 w-4" aria-hidden />New task order</Button>
           </CardHeader>
           <CardContent>

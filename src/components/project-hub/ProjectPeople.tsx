@@ -5,6 +5,7 @@ import { ArrowRight, Briefcase, MapPin, MapPinOff } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
+import { usePersonKinds, agencyLabel, agenciesAmong, matchesAgency } from "@/lib/personKind";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SizeSummary } from "@/components/personnel/SizeSummary";
@@ -77,11 +78,12 @@ export function PostingsLine({ projectId, locations, onOpen }: { projectId: stri
 
 const tone: Record<string, string> = { checked_in: "text-success border-success/40", kept: "text-success border-success/40", cant_make_it: "text-destructive border-destructive/40", unassigned_no_checkin: "text-destructive border-destructive/40" };
 
-function PersonRow({ a }: { a: PAssignment }) {
+function PersonRow({ a, agency }: { a: PAssignment; agency?: string | null }) {
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm" data-testid="assigned-person">
       <Link to={`/personnel/${a.personnel_id}`} className="min-w-0 flex-1 basis-40 break-words font-medium hover:underline">{[a.first_name, a.last_name].filter(Boolean).join(" ") || "Person"}</Link>
       {a.role_label && <span className="text-muted-foreground">{a.role_label}</span>}
+      {agency && <Badge variant="outline" className="max-w-full whitespace-normal break-words font-normal" data-testid="assigned-agency">{agency}</Badge>}
       <span className="text-xs text-muted-foreground" data-testid="assigned-sizes">{sizesLabel(a) || "No sizes"}</span>
       {a.checkin && <Badge variant="outline" className={`font-normal ${tone[a.checkin] ?? ""}`}>{CHECKIN_LABEL[a.checkin] ?? a.checkin}</Badge>}
     </li>
@@ -99,12 +101,16 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
   const order = useMemo(() => locations.map((l) => l.id), [locations]);
   const q = useProjectPeople(projectId, siteIds, canManage);
   const recruiting = useMemo(() => recruitingView(q.data?.postings ?? [], q.data?.apps ?? [], q.data?.assignments ?? [], order), [q.data, order]);
-  const assigned = useMemo(() => assignedView(q.data?.assignments ?? [], order), [q.data, order]);
+  const kinds = usePersonKinds().data;
+  const [agencyFilter, setAgencyFilter] = useState("all");
+  const agencyNames = useMemo(() => agenciesAmong((q.data?.assignments ?? []).filter((x) => x.status === "active" || x.status === "pending").map((x) => x.personnel_id), kinds), [q.data, kinds]);
+  const assignedAll = useMemo(() => assignedView(q.data?.assignments ?? [], order), [q.data, order]);
+  const assigned = useMemo(() => (agencyFilter === "all" ? assignedAll : assignedView((q.data?.assignments ?? []).filter((x) => matchesAgency(x.personnel_id, agencyFilter, kinds)), order)), [assignedAll, agencyFilter, q.data, kinds, order]);
   const siteName = (id: string | null) => (id ? locations.find((l) => l.id === id)?.name ?? "Site" : "No site yet");
   const activeSites = locations.filter((l) => (l as { status?: string | null }).status !== "closed");
   const choose = (s: PeopleSegment) => { setSegment(s); saveSegment(s); };
   const n = (v: number) => (q.isLoading ? "…" : String(v));
-  const roster = (id: string | null) => assigned.blocks.find((b) => b.locationId === id);
+  const roster = (id: string | null) => assignedAll.blocks.find((b) => b.locationId === id);
   const link = async () => {
     if (!confirm) return;
     setSaving(true);
@@ -123,7 +129,7 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
     <div className="space-y-4">
       {canManage && <div role="tablist" aria-label="People" className="flex w-full gap-1 rounded-lg bg-muted p-1 sm:w-max">
         {tab("recruiting", "Recruiting", recruiting.total)}
-        {tab("assigned", "Assigned", assigned.total)}
+        {tab("assigned", "Assigned", assignedAll.total)}
       </div>}
       {q.isError && <p role="alert" className="text-sm text-destructive">People could not load. <Button variant="link" className="h-auto p-0" onClick={() => void q.refetch()}>Retry</Button></p>}
 
@@ -195,8 +201,10 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
       </section>}
 
       {segment === "assigned" && <div className="space-y-6" data-testid="people-assigned-panel">
+        {agencyNames.length > 0 && <Select value={agencyFilter} onValueChange={setAgencyFilter}><SelectTrigger className="min-h-11 w-full sm:w-64" aria-label="Filter assigned people by agency"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">All agencies and FRG</SelectItem>{agencyNames.map((n) => <SelectItem key={n} value={n}>Agency: {n}</SelectItem>)}<SelectItem value="none">Not agency personnel</SelectItem></SelectContent></Select>}
         <section aria-label="Assigned by site" className="space-y-3">
-          {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !assigned.blocks.length ? <p className="text-sm text-muted-foreground">Nobody is on a site roster yet.</p> : assigned.blocks.map((b) => (
+          {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !assigned.blocks.length ? <p className="text-sm text-muted-foreground">{agencyFilter === "all" ? "Nobody is on a site roster yet." : "Nobody matches this agency filter."}</p> : assigned.blocks.map((b) => (
             <div key={b.locationId} className="rounded-md border bg-card" data-testid="assigned-block">
               <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 text-sm font-semibold">
                 <MapPin className="h-4 w-4 shrink-0 text-primary" />
@@ -204,10 +212,10 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
                 <span className="font-normal text-muted-foreground">{b.active.length} active{b.pending.length ? ` · ${b.pending.length} pending onboarding` : ""}</span>
               </h3>
               <div className="px-3 pt-2"><SizeSummary people={[...b.active, ...b.pending]} /></div>
-              <ul className="divide-y">{b.active.map((a) => <PersonRow key={a.id} a={a} />)}</ul>
+              <ul className="divide-y">{b.active.map((a) => <PersonRow key={a.id} a={a} agency={agencyLabel(kinds?.[a.personnel_id])} />)}</ul>
               {b.pending.length > 0 && <>
                 <p className="border-t bg-muted/40 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Pending onboarding</p>
-                <ul className="divide-y">{b.pending.map((a) => <PersonRow key={a.id} a={a} />)}</ul>
+                <ul className="divide-y">{b.pending.map((a) => <PersonRow key={a.id} a={a} agency={agencyLabel(kinds?.[a.personnel_id])} />)}</ul>
               </>}
             </div>
           ))}

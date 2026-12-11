@@ -36,7 +36,6 @@ export function AgencyWorkersCard({ taskOrderId }: { taskOrderId: string }) {
         <ul className="flex flex-wrap gap-2" data-testid="agency-position-fill">{d.positions.map((p) => <li key={p.label}><Badge variant="outline" className="whitespace-normal text-left">{p.label}: {p.filled} of {p.headcount}</Badge></li>)}</ul>
 
         {d.blocked === 'closed' ? <p className="rounded-md border p-3 text-sm">This task order is closed. Nobody new can be proposed.</p>
-          : d.blocked === 'unsigned' ? <p className="rounded-md border p-3 text-sm" data-testid="agency-propose-blocked">Your agency admin must sign the current version of this task order before anyone can be proposed. See "Sign this task order" above.</p>
           : d.blocked === 'documents' ? <p className="rounded-md border p-3 text-sm" data-testid="agency-propose-blocked">Your company documents must be on file before you can propose workers. See Company documents above.</p>
           : !open.length ? <p className="rounded-md border p-3 text-sm">Every position is full.</p>
           : !d.team.length ? <p className="rounded-md border p-3 text-sm">Everyone on your team is already on this task order. Add more people on the Team page.</p>

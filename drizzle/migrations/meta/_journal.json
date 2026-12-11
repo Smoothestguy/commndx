@@ -1247,6 +1247,13 @@
       "when": 1797023403620,
       "tag": "0177_agency_sign_before_proposing",
       "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1797023584540,
+      "tag": "0178_agency_signing_optional_again",
+      "breakpoints": true
     }
   ]
 }

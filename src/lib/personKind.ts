@@ -4,9 +4,9 @@ import { supabase } from "@/integrations/supabase/client";
 // One derived type per person, worked out in the database from existing links (`personnel_kinds`): office staff
 // (has a staff account), customer personnel (customer employer), agency personnel (a vendor with more than one
 // person), otherwise our contract labor. Never stored and never relabeled by hand.
-export type PersonKind = "contract" | "agency" | "customer" | "office";
+export type { PersonKind, KindRow } from "./personKindLabels";
+import type { PersonKind, KindRow } from "./personKindLabels";
 export const KIND_LABEL: Record<PersonKind, string> = { contract: "Our contract labor", agency: "Agency personnel", customer: "Customer personnel", office: "Office staff" };
-export type KindRow = { kind: PersonKind; employer: string | null };
 
 /** Everyone's type and employer name, for office staff lists. One request, cached. */
 export function usePersonKinds(enabled = true) {
@@ -21,5 +21,4 @@ export function usePersonKinds(enabled = true) {
     },
   });
 }
-/** "Employed by DOM SOLUTIONS" for agency and customer personnel; nothing for our own people. */
-export const employedBy = (k?: KindRow | null) => (k && (k.kind === "agency" || k.kind === "customer") && k.employer ? `Employed by ${k.employer}` : null);
+export { agencyLabel, employedBy, agenciesAmong, matchesAgency } from "./personKindLabels";

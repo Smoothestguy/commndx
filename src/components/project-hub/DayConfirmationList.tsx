@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { UserCheck, MessageSquare, MoreHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { usePersonKinds, agencyLabel, agenciesAmong, matchesAgency } from '@/lib/personKind';
 import { DAY_GROUPS, DAY_STATUS_LABEL, type DayStatus, type DaySummary, type LinkStatus, type Resolution } from '@/lib/dayStatus';
 
 export type DayResolution = { id: string; personnel_id: string; reason: Resolution };
@@ -44,7 +45,11 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
   onDemob: (id: string) => void; onText: (ids: string[]) => void; onSignature: (ids: string[]) => void; onEditTimes: (id: string) => void;
 }) {
   const [sel, setSel] = useState<string[]>([]);
-  const groups = useMemo(() => DAY_GROUPS.map(g => ({ ...g, rows: rows.filter(r => g.statuses.includes(r.status)).sort((a, b) => a.name.localeCompare(b.name)) })).filter(g => g.rows.length), [rows]);
+  const kinds = usePersonKinds().data;
+  const [agencyFilter, setAgencyFilter] = useState('all');
+  const agencyNames = useMemo(() => agenciesAmong(rows.map(r => r.id), kinds), [rows, kinds]);
+  const agencyPick = agencyFilter === 'all' || agencyFilter === 'none' || agencyNames.includes(agencyFilter) ? agencyFilter : 'all';
+  const groups = useMemo(() => DAY_GROUPS.map(g => ({ ...g, rows: rows.filter(r => g.statuses.includes(r.status) && matchesAgency(r.id, agencyPick, kinds)).sort((a, b) => a.name.localeCompare(b.name)) })).filter(g => g.rows.length), [rows, agencyPick, kinds]);
   const selectable = (r: DayRow) => r.onRoster && r.status !== 'on_site';
   const selected = sel.filter(id => rows.some(r => r.id === id && selectable(r)));
   const notConfirmed = rows.filter(r => r.status === 'not_confirmed' && r.onRoster).map(r => r.id);
@@ -72,7 +77,11 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
         <Button size="sm" variant="outline" className="min-h-10 text-destructive" disabled={busy} onClick={() => act(() => onResolve(selected, 'no_show'))}>Mark no-show</Button>
       </>}
     </div>}
-    {rows.length === 0 ? <p className="text-sm text-muted-foreground">No one is assigned to this location on this day.</p> : groups.map(g => (
+    {agencyNames.length > 0 && <div role="group" aria-label="Filter day list by agency" className="flex flex-wrap gap-2">
+      {[['all', 'Everyone'], ...agencyNames.map(n => [n, `Agency: ${n}`]), ['none', 'Not agency']].map(([value, label]) => (
+        <Button key={value} type="button" size="sm" variant={agencyPick === value ? 'default' : 'outline'} aria-pressed={agencyPick === value} className="min-h-11 max-w-full whitespace-normal break-words text-left sm:min-h-9" onClick={() => setAgencyFilter(value)}>{label}</Button>))}
+    </div>}
+    {rows.length === 0 ? <p className="text-sm text-muted-foreground">No one is assigned to this location on this day.</p> : groups.length === 0 ? <p className="text-sm text-muted-foreground">Nobody matches this agency filter.</p> : groups.map(g => (
       <div key={g.key} className="rounded-md border" data-group={g.key}>
         <div className="flex items-center gap-2 border-b bg-muted/40 px-3 py-1.5">
           {canWrite && g.rows.some(selectable) && <Checkbox aria-label={`Select all ${g.label}`} checked={g.rows.filter(selectable).every(r => selected.includes(r.id))}
@@ -84,6 +93,7 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
             {canWrite && selectable(r) && <Checkbox aria-label={`Select ${r.name}`} checked={selected.includes(r.id)} onCheckedChange={v => setSel(s => v ? [...s, r.id] : s.filter(x => x !== r.id))} />}
             <div className="min-w-0 flex-1 basis-48">
               <p className="truncate text-sm font-medium">{r.name || 'Unnamed'}{r.role && <span className="font-normal text-muted-foreground"> · {r.role}</span>}{r.shift && <span className="font-normal text-muted-foreground"> · {r.shift}</span>}</p>
+              {agencyLabel(kinds?.[r.id]) && <p className="break-words text-xs text-muted-foreground" data-testid="day-agency">{agencyLabel(kinds?.[r.id])}</p>}
               <p className={cn('truncate text-xs', r.lastWarn ? 'text-warning' : 'text-muted-foreground')}>{[r.how, r.last, r.needsRide ? 'Needs a ride' : '', r.declineReason ? `“${r.declineReason}”` : '', r.signatureMissing ? 'Signature missing' : '', r.quietText ? 'Text even in quiet hours' : ''].filter(Boolean).join(' · ')}</p>
             </div>
             <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium', PILL[r.status])} data-testid="status-pill">{DAY_STATUS_LABEL[r.status]}</span>

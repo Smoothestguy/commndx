@@ -7,6 +7,7 @@ import { useTransientSelection } from '@/hooks/useTransientSelection';
 import {useAttendanceRoster} from '@/hooks/useAttendanceRoster';
 import { MissingSignatures } from '@/components/signin/MissingSignatures';
 import { useMemo, useState } from 'react';
+import { usePersonKinds, agencyLabel } from '@/lib/personKind';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Badge } from '@/components/ui/badge';
@@ -91,6 +92,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const mobile=useIsMobile();
   const checkinOn = useCheckinOn(locationId);
   const tz = timezone || 'America/Chicago';
+  const kinds = usePersonKinds().data;
   const [day, setDay] = useSessionState(`attendance:${locationId}:day`, localDay(new Date().toISOString(), tz));
   useEffect(()=>{if(todayFirst)setDay(localDay(new Date().toISOString(),tz));},[locationId,todayFirst]);
   const [edit, setEdit] = useState<{ ids: string[]; name: string; day?: string } | null>(null);
@@ -415,7 +417,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const crewColumns: EnhancedColumn<AttendanceRow>[] = crew ? [
     { key: 'name', header: 'Name', width: 220, getValue: r => r.name, render: r => { const o = overlaps.get(r.id); return <span className="flex min-w-0 items-center gap-1"><span className="truncate" title={r.name}>{r.name || 'Unnamed'}</span>{o && <Badge variant="outline" className="shrink-0 text-warning" title={o.sites.map(x => `${x.name} ${x.range}`).join('; ')}>⚠ Also at {o.sites.map(x => x.name).join(', ')}</Badge>}</span>; } },
     { key: 'role', header: 'Role', width: 170, getValue: r => r.role ?? '' },
-    { key: 'employer', header: 'Employer', width: 170, getValue: r => crew.agencies.employerName(r.id) || crew.agencies.agencyName(r.id) || 'FRG', render: r => { const n = crew.agencies.employerName(r.id) || crew.agencies.agencyName(r.id) || 'FRG'; const nb = crew.agencies.nonBillableByPerson[r.id]; return <span className="inline-flex max-w-full items-center gap-1.5"><Badge variant="outline" className="max-w-[10rem] truncate font-normal" title={n}>{n.replace(/ \(customer\)$/, '')}</Badge>{nb && <span className="h-2 w-2 shrink-0 rounded-full bg-warning" title="Non-billable" aria-label="Non-billable" />}</span>; } },
+    { key: 'employer', header: 'Employer', width: 200, getValue: r => crew.agencies.employerName(r.id) || agencyLabel(kinds?.[r.id]) || crew.agencies.agencyName(r.id) || 'FRG', render: r => { const n = crew.agencies.employerName(r.id) || agencyLabel(kinds?.[r.id]) || crew.agencies.agencyName(r.id) || 'FRG'; const nb = crew.agencies.nonBillableByPerson[r.id]; return <span className="inline-flex max-w-full items-center gap-1.5"><Badge variant="outline" className="max-w-[12rem] truncate font-normal" title={n}>{n.replace(/ \(customer\)$/, '')}</Badge>{nb && <span className="h-2 w-2 shrink-0 rounded-full bg-warning" title="Non-billable" aria-label="Non-billable" />}</span>; } },
     { key: 'in', header: 'In', width: 90, getValue: r => pad(r.stays[0]?.in_at), render: r => <span title={punchTimeDetail(r.stays[0]?.actual_in_at, r.stays[0]?.in_at, tz)}><TimeCell label={`Time in for ${r.name}`} disabled={!canWrite} value={pad(r.stays[0]?.in_at) || drafts[r.id] || ''} onCommit={v => saveIn(r, v)} /></span> },
     { key: 'out', header: 'Out', width: 90, getValue: r => displayClock(r.stays.at(-1)?.out_at, tz, r.stays.at(-1)?.in_at), render: r => <span title={punchTimeDetail(r.stays.at(-1)?.actual_out_at, r.stays.at(-1)?.out_at, tz)}><TimeCell endOfDay label={`Time out for ${r.name}`} disabled={!canWrite} value={displayClock(r.stays.at(-1)?.out_at, tz, r.stays.at(-1)?.in_at)} onCommit={v => saveOut(r, v)} /></span> },
     { key: 'hours', header: 'Hours', width: 70, getValue: r => r.stays.reduce((n, st) => n + (st.out_at ? Number(st.hours) || 0 : 0), 0), render: r => { const h = r.stays.reduce((n, st) => n + (st.out_at ? Number(st.hours) || 0 : 0), 0); return r.stays.length ? h.toFixed(2) : ''; } },

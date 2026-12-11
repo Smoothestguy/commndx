@@ -26,3 +26,16 @@ it('engagements merge per location with earliest start and ongoing end', () => {
   expect(e).toHaveLength(1);
   expect(e[0]).toMatchObject({ start: '2026-11-01', end: null, roles: ['Op', 'Sup'] });
 });
+
+import { agencyLabel, agenciesAmong, matchesAgency } from './personKindLabels';
+it('agency label and filter come from the derived type, never a one-person vendor', () => {
+  const kinds = { a: { kind: 'agency', employer: 'DOM SOLUTIONS' }, b: { kind: 'contract', employer: 'Solo LLC' }, c: { kind: 'agency', employer: 'ACME' } };
+  expect(agencyLabel(kinds.a)).toBe('Agency: DOM SOLUTIONS');
+  expect(agencyLabel(kinds.b)).toBe(null);
+  expect(agenciesAmong(['a', 'b', 'c', 'a'], kinds)).toEqual(['ACME', 'DOM SOLUTIONS']);
+  expect(matchesAgency('a', 'DOM SOLUTIONS', kinds)).toBe(true);
+  expect(matchesAgency('c', 'DOM SOLUTIONS', kinds)).toBe(false);
+  expect(matchesAgency('b', 'none', kinds)).toBe(true);
+  expect(matchesAgency('a', 'none', kinds)).toBe(false);
+  expect(matchesAgency('b', 'all', kinds)).toBe(true);
+});

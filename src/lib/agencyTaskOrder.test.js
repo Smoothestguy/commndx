@@ -11,8 +11,8 @@ it('signing is tracked per version but does not block proposals; a draft or clos
  // edited after issue: the agency still has the old version
  expect(termsState({status:'accepted',current_version:1,accepted_version:1,changed_since_issue:true})).toBe('changed');
  expect(readyForProposals('accepted',docs)).toBe(true);
- expect(readyForProposals('awaiting',docs)).toBe(false);
- expect(readyForProposals('changed',docs)).toBe(false);
+ expect(readyForProposals('awaiting',docs)).toBe(true);
+ expect(readyForProposals('changed',docs)).toBe(true);
  expect(readyForProposals('draft',docs)).toBe(false);
  expect(readyForProposals('closed',docs)).toBe(false);
 });

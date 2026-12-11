@@ -1,0 +1,12 @@
+// Pure labels and filters for the derived person type (no backend import, so tests can load it).
+export type PersonKind = "contract" | "agency" | "customer" | "office";
+export type KindRow = { kind: PersonKind; employer: string | null };
+
+/** "Agency: DOM SOLUTIONS" for agency personnel only (a one-person vendor is not an agency); nothing otherwise. */
+export const agencyLabel = (k?: KindRow | null) => (k && k.kind === "agency" && k.employer ? `Agency: ${k.employer}` : null);
+/** "Agency: DOM SOLUTIONS" for agency personnel, "Employed by X" for customer personnel; nothing for our own people. */
+export const employedBy = (k?: KindRow | null) => agencyLabel(k) ?? (k && k.kind === "customer" && k.employer ? `Employed by ${k.employer}` : null);
+/** Agency names among the given people, sorted, for an agency filter. */
+export const agenciesAmong = (ids: string[], kinds?: Record<string, KindRow>) => [...new Set(ids.map((id) => (kinds?.[id]?.kind === "agency" ? kinds[id].employer : null)).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b));
+/** Does this person pass the agency filter? "all" = everyone, "none" = not agency personnel, otherwise the agency's name. */
+export const matchesAgency = (id: string, filter: string, kinds?: Record<string, KindRow>) => filter === "all" || (filter === "none" ? kinds?.[id]?.kind !== "agency" : kinds?.[id]?.kind === "agency" && kinds[id].employer === filter);

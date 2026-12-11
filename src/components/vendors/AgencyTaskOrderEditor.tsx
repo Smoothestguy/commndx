@@ -116,7 +116,7 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
             {order && <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant="outline">{closed ? 'Closed' : order.current_version === 0 ? 'Draft, not sent' : `Version ${order.current_version} issued`}</Badge>
               {order.accepted_version === order.current_version && order.current_version > 0 && <Badge>Signed by the agency</Badge>}
-              {order.current_version > 0 && order.accepted_version !== order.current_version && !closed && <Badge variant="secondary">Waiting for signature</Badge>}
+              {order.current_version > 0 && order.accepted_version !== order.current_version && !closed && <Badge variant="secondary">Unsigned</Badge>}
               {dirty && order.current_version > 0 && <span className="text-muted-foreground">Unsaved changes. The agency keeps seeing version {order.current_version} until you issue a new one.</span>}
             </div>}
 
@@ -221,7 +221,7 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
                           <span>Signed by {v.acceptance.signer_name}, {v.acceptance.signer_title}, {new Date(v.acceptance.accepted_at).toLocaleString()}</span>
                           <img src={v.acceptance.signature_png} alt={`Signature of ${v.acceptance.signer_name}`} className="h-12 max-w-[12rem] rounded border bg-white object-contain" />
                         </div>
-                      ) : <p className="text-muted-foreground">{v.version === latest?.version ? 'Waiting for signature' : 'Replaced before it was signed'}</p>}
+                      ) : <p className="text-muted-foreground">{v.version === latest?.version ? 'Unsigned' : 'Replaced before it was signed'}</p>}
                     </li>
                   ))}
                 </ul>
@@ -245,7 +245,7 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
         <AlertDialog open={confirmIssue} onOpenChange={setConfirmIssue}>
           <AlertDialogContent>
             <AlertDialogHeader><AlertDialogTitle>Issue to {vendorName}?</AlertDialogTitle>
-              <AlertDialogDescription>The agency's portal will show this version with its rates and terms, and the agency admin must sign it. Nobody can be proposed until this version is signed and the required company documents are on file. {order && order.accepted_version ? 'The earlier signature stays on record for its own version; people already approved stay on the roster.' : ''} No email or text is sent.</AlertDialogDescription></AlertDialogHeader>
+              <AlertDialogDescription>The agency's portal will show this version with its rates and terms, and the agency admin can sign it. Signing is optional for now: an unsigned task order blocks nothing. {order && order.accepted_version ? 'The earlier signature stays on record for its own version.' : ''} No email or text is sent.</AlertDialogDescription></AlertDialogHeader>
             <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => void doIssue()}>Issue</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
