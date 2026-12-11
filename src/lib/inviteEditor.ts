@@ -5,7 +5,7 @@ import { INVITE_TAGS, type InviteTag } from "@/lib/inviteMessage";
  * stored and sent with the tags ({{first_name}}). These two functions convert between the two forms.
  */
 export const TAG_WORDS: Record<InviteTag, string> = {
-  first_name: "First name", project: "Project", position: "Position", pay: "Pay", start_date: "Start date", location: "Location", link: "Link",
+  first_name: "First name", location: "Location", position: "Position", pay: "Pay", distance: "Distance", link: "Link", project: "Project", start_date: "Start date",
 };
 const byWord = new Map(INVITE_TAGS.map((t) => [TAG_WORDS[t].toLowerCase(), t]));
 

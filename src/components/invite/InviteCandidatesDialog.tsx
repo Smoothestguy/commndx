@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ChevronLeft, Eye, Languages, Loader2, MessageSquare, Search, Send, Star, Users, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, CheckCircle2, ChevronDown, ChevronLeft, Eye, Languages, Loader2, MessageSquare, Search, Send, SlidersHorizontal, Star, Users, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -9,15 +9,17 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  DEFAULT_INVITE_FILTERS, sendCandidateInvites, translateInvite, revealCandidatePhone, useInviteCandidates, useInviteMeta, useInviteOpenPostings,
+  DEFAULT_INVITE_FILTERS, sendCandidateInvites, translateInvite, revealCandidatePhone, useInviteCandidates, useInviteMeta, useInviteOpenPostings, useInvitePreview,
   type InviteFilters, type InviteRow, type InviteSendResult, type InviteSort,
 } from "@/hooks/useInviteCandidates";
-import { DEFAULT_INVITE, HIDDEN_LABEL, INVITE_TAGS, payText, renderInvite, smsSegments, startText, unknownTags, type InviteLang } from "@/lib/inviteMessage";
+import { DEFAULT_INVITE, HIDDEN_LABEL, INVITE_TAGS, unknownTags, type InviteLang } from "@/lib/inviteMessage";
 import { TAG_WORDS, fullPhone, insertField, maskedPhone, sameFields, toFriendly, toTags } from "@/lib/inviteEditor";
 import { cn } from "@/lib/utils";
 
@@ -51,29 +53,83 @@ const MILES = [25, 50, 100, 250];
 const SORTS: { value: InviteSort; label: string }[] = [
   { value: "best", label: "Best match" }, { value: "nearest", label: "Nearest" }, { value: "rated", label: "Highest rated" }, { value: "recent", label: "Most recent" },
 ];
-const AVAIL: Record<string, { label: string; cls: string }> = {
-  available: { label: "Available now", cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400" },
-  available_soon: { label: "Available soon", cls: "border-sky-500/50 text-sky-600 dark:text-sky-400" },
-  unavailable: { label: "Not available", cls: "border-muted-foreground/40 text-muted-foreground" },
-  unknown: { label: "Availability unknown", cls: "border-muted-foreground/30 text-muted-foreground" },
+const AVAIL: Record<string, { label: string; cls: string; dot: string }> = {
+  available: { label: "Available now", cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400", dot: "bg-emerald-500" },
+  available_soon: { label: "Available soon", cls: "border-sky-500/50 text-sky-600 dark:text-sky-400", dot: "bg-sky-500" },
+  unavailable: { label: "Not available", cls: "border-muted-foreground/40 text-muted-foreground", dot: "bg-muted-foreground/60" },
+  unknown: { label: "Availability unknown", cls: "border-muted-foreground/30 text-muted-foreground", dot: "border border-muted-foreground/60" },
 };
+const WHO_LABEL = { past_workers: "Past workers", applicants: "Applicants", bench: "Bench" } as const;
+const AV_LABEL = { available: "Available now", available_soon: "Soon" } as const;
 const shortDate = (d: string | null) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : "");
+const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-function Chip({ on, onClick, children, testId }: { on: boolean; onClick: () => void; children: React.ReactNode; testId?: string }) {
+function Chip({ on, onClick, children, testId, small }: { on: boolean; onClick: () => void; children: React.ReactNode; testId?: string; small?: boolean }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick} data-testid={testId}
-      className={cn("min-h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        on ? "border-primary bg-primary text-primary-foreground" : "border-input hover:bg-muted")}>
+      className={cn("shrink-0 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        small ? "min-h-8" : "min-h-9", on ? "border-primary bg-primary text-primary-foreground" : "border-input hover:bg-muted")}>
       {children}
     </button>
   );
 }
-const Group = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="flex items-center gap-1.5" role="group" aria-label={label}>
+const Group = ({ label, children, stacked }: { label: string; children: React.ReactNode; stacked?: boolean }) => (
+  <div className={cn("flex gap-1.5", stacked ? "flex-col" : "items-center")} role="group" aria-label={label}>
     <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</span>
-    {children}
+    {stacked ? <div className="flex flex-wrap gap-1.5">{children}</div> : children}
   </div>
 );
+
+/** The filter groups, shared by the wide-screen rows and the phone bottom sheet. */
+function FilterGroups({ filters, patch, stacked, idp }: { filters: InviteFilters; patch: (p: Partial<InviteFilters>) => void; stacked?: boolean; idp: string }) {
+  return (
+    <>
+      <Group label="Who" stacked={stacked}>
+        {(Object.keys(WHO_LABEL) as (keyof typeof WHO_LABEL)[]).map((w) => <Chip key={w} testId={`${idp}-who-${w}`} on={filters.who.includes(w)} onClick={() => patch({ who: toggleIn(filters.who, w) })}>{WHO_LABEL[w]}</Chip>)}
+      </Group>
+      <Group label="Distance" stacked={stacked}>
+        {MILES.map((m) => <Chip key={m} testId={`${idp}-miles-${m}`} on={filters.max_miles === m} onClick={() => patch({ max_miles: filters.max_miles === m ? null : m })}>{m} mi</Chip>)}
+        <Chip testId={`${idp}-miles-any`} on={filters.max_miles === null} onClick={() => patch({ max_miles: null })}>Any</Chip>
+      </Group>
+      <Group label="Fit" stacked={stacked}>
+        <Chip testId={`${idp}-skill`} on={filters.skill} onClick={() => patch({ skill: !filters.skill })}>Skill match</Chip>
+        <Chip testId={`${idp}-rating-3`} on={filters.min_rating === 3} onClick={() => patch({ min_rating: filters.min_rating === 3 ? null : 3 })}>Rating 3+</Chip>
+        <Chip testId={`${idp}-rating-4`} on={filters.min_rating === 4} onClick={() => patch({ min_rating: filters.min_rating === 4 ? null : 4 })}>Rating 4+</Chip>
+      </Group>
+      <Group label="Availability" stacked={stacked}>
+        <Chip testId={`${idp}-av-now`} on={filters.availability.includes("available")} onClick={() => patch({ availability: toggleIn(filters.availability, "available") })}>Available now</Chip>
+        <Chip testId={`${idp}-av-soon`} on={filters.availability.includes("available_soon")} onClick={() => patch({ availability: toggleIn(filters.availability, "available_soon") })}>Soon</Chip>
+      </Group>
+      <Group label="Worked with us" stacked={stacked}>
+        {[3, 6, 12].map((m) => <Chip key={m} testId={`${idp}-worked-${m}`} on={filters.worked_months === m} onClick={() => patch({ worked_months: filters.worked_months === m ? null : m })}>Last {m} mo</Chip>)}
+      </Group>
+      <Group label="Ready" stacked={stacked}>
+        <Chip testId={`${idp}-consent`} on={filters.has_consent} onClick={() => patch({ has_consent: !filters.has_consent })}>Has text consent</Chip>
+        <Chip testId={`${idp}-complete`} on={filters.profile_complete} onClick={() => patch({ profile_complete: !filters.profile_complete })}>Profile complete</Chip>
+      </Group>
+    </>
+  );
+}
+
+/** Every filter that is on, as a removable chip. */
+function activeFilters(f: InviteFilters): { key: string; label: string; clear: Partial<InviteFilters> }[] {
+  return [
+    ...f.who.map((w) => ({ key: `who-${w}`, label: WHO_LABEL[w], clear: { who: f.who.filter((x) => x !== w) } })),
+    ...(f.max_miles != null ? [{ key: "miles", label: `${f.max_miles} mi`, clear: { max_miles: null } }] : []),
+    ...(f.skill ? [{ key: "skill", label: "Skill match", clear: { skill: false } }] : []),
+    ...(f.min_rating != null ? [{ key: "rating", label: `Rating ${f.min_rating}+`, clear: { min_rating: null } }] : []),
+    ...f.availability.map((a) => ({ key: `av-${a}`, label: AV_LABEL[a], clear: { availability: f.availability.filter((x) => x !== a) } })),
+    ...(f.worked_months != null ? [{ key: "worked", label: `Worked last ${f.worked_months} mo`, clear: { worked_months: null } }] : []),
+    ...(f.has_consent ? [{ key: "consent", label: "Has text consent", clear: { has_consent: false } }] : []),
+    ...(f.profile_complete ? [{ key: "complete", label: "Profile complete", clear: { profile_complete: false } }] : []),
+  ];
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => { const id = setTimeout(() => setV(value), ms); return () => clearTimeout(id); }, [value, ms]);
+  return v;
+}
 
 function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClose }: Omit<Props, "open" | "onOpenChange"> & { onClose: () => void }) {
   const { user } = useAuth();
@@ -103,7 +159,10 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
   const [qInput, setQInput] = useState("");
   useEffect(() => { const id = setTimeout(() => setFilters((f) => (f.q === qInput ? f : { ...f, q: qInput })), 300); return () => clearTimeout(id); }, [qInput]);
   const patch = (p: Partial<InviteFilters>) => setFilters((f) => ({ ...f, ...p }));
-  const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const active = activeFilters(filters);
+  const resetFilters = () => { setFilters({ ...DEFAULT_INVITE_FILTERS }); setQInput(""); };
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const list = useInviteCandidates({ postingId, positionId, filters, sort, onlyApplicantIds });
   const first = list.data?.pages[0];
@@ -113,8 +172,8 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
   // Selection: key → can this person be texted. Kept across filter changes; cleared when the posting or position changes.
   const [selected, setSelected] = useState<Map<string, boolean>>(new Map());
   useEffect(() => { setSelected(new Map()); }, [postingId, positionId]);
-  const sendKeys = [...selected].filter(([, ok]) => ok).map(([k]) => k);
-  const skippedKeys = [...selected].filter(([, ok]) => !ok).map(([k]) => k);
+  const sendKeys = useMemo(() => [...selected].filter(([, ok]) => ok).map(([k]) => k), [selected]);
+  const skippedKeys = useMemo(() => [...selected].filter(([, ok]) => !ok).map(([k]) => k), [selected]);
   const toggleRow = (r: InviteRow) => setSelected((prev) => { const next = new Map(prev); if (next.has(r.key)) next.delete(r.key); else next.set(r.key, r.can_text); return next; });
   const openCount = position ? position.open : positions.reduce((n, p) => n + p.open, 0);
   const [topN, setTopN] = useState<number | null>(null);
@@ -128,16 +187,8 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
   const [esStale, setEsStale] = useState(false);
   const [translating, setTranslating] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
-  const tagged = { en: toTags(text.en), es: toTags(text.es) };
+  const tagged = { en: toTags(text.en).trim(), es: toTags(text.es).trim() };
   const badTags = [...unknownTags(tagged.en), ...unknownTags(tagged.es)];
-  const sample = rows.find((r) => selected.get(r.key)) ?? rows.find((r) => r.can_text) ?? null;
-  const previewLang: InviteLang = msgLang;
-  const values = (lang: InviteLang) => ({
-    first_name: sample?.first_name || "Alex", project: meta.data?.project_name ?? meta.data?.title ?? "", position: position?.label ?? meta.data?.title ?? "",
-    pay: payText(position?.pay), start_date: startText(meta.data?.start_at, lang), location: meta.data?.location ?? "", link: "fairfieldrg.com/apply/...",
-  });
-  const preview = renderInvite(tagged[previewLang], values(previewLang));
-  const seg = smsSegments(preview);
   const insert = (tag: (typeof INVITE_TAGS)[number]) => {
     const el = boxRef.current;
     const r = insertField(text[msgLang], tag, el?.selectionStart ?? null, el?.selectionEnd ?? null);
@@ -153,36 +204,68 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
     setText((t) => ({ ...t, es: toFriendly(out) })); setEsStale(false); setMsgLang("es");
   };
 
+  // Preview: written by the same server code that sends, for the selected people (or the first person on the list).
+  const firstTextable = rows.find((r) => r.can_text)?.key ?? null;
+  const previewKeys = sendKeys.length ? sendKeys : firstTextable ? [firstTextable] : [];
+  const debounced = useDebounced(useMemo(() => ({ en: tagged.en, es: tagged.es }), [tagged.en, tagged.es]), 450);
+  const preview = useInvitePreview({
+    posting_id: postingId ?? "", position_id: positionId, message_en: debounced.en, ...(debounced.es ? { message_es: debounced.es } : {}),
+    keys: previewKeys, sample_key: previewKeys[0] ?? null, enabled: !!postingId && badTags.length === 0,
+  });
+  const pv = preview.data;
+  const shown = msgLang === "es" ? pv?.sample_es ?? null : pv?.sample_en ?? null;
+  const [previewOpen, setPreviewOpen] = useState(true);
+
   const [pane, setPane] = useState<"people" | "message">("people");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<InviteSendResult[] | null>(null);
   const [askOpen, setAskOpen] = useState(false);
-  const canSend = !!postingId && meta.data?.is_open !== false && sendKeys.length > 0 && tagged.en.trim().length > 0 && badTags.length === 0;
+  const canSend = !!postingId && meta.data?.is_open !== false && sendKeys.length > 0 && tagged.en.length > 0 && badTags.length === 0;
+  // One batch id per Send click: created when the confirmation opens, so a double tap on "Send" repeats the same id
+  // and the server texts nobody twice.
+  const batchRef = useRef<string | null>(null);
+  const sendLock = useRef(false);
+  const openConfirm = () => { batchRef.current = crypto.randomUUID(); setConfirmOpen(true); };
   const doSend = async () => {
-    if (!postingId) return;
+    if (!postingId || sendLock.current || !batchRef.current) return;
+    sendLock.current = true;
     setSending(true);
     try {
-      const out = await sendCandidateInvites({ posting_id: postingId, position_id: positionId, keys: sendKeys, message_en: tagged.en.trim(), ...(tagged.es.trim() ? { message_es: tagged.es.trim() } : {}) });
+      const out = await sendCandidateInvites({ posting_id: postingId, position_id: positionId, keys: sendKeys, batch_id: batchRef.current, message_en: tagged.en, ...(tagged.es ? { message_es: tagged.es } : {}) });
       setResults(out); setSelected(new Map());
       void qc.invalidateQueries({ queryKey: ["invite-candidates"] });
       void qc.invalidateQueries({ queryKey: ["invite-funnel", postingId] });
       void qc.invalidateQueries({ queryKey: ["quick-apply-stats", postingId] });
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not send the invites"); }
-    finally { setSending(false); setConfirmOpen(false); }
+    finally { setSending(false); setConfirmOpen(false); sendLock.current = false; batchRef.current = null; }
   };
 
   const title = meta.data ? `${meta.data.title}${meta.data.project_name ? ` · ${meta.data.project_name}` : ""}` : "";
+  const hiddenList = (
+    <PopoverContent align="start" className="w-80 space-y-2 text-sm" data-testid="invite-hidden-list">
+      <p className="font-medium">Always left out of this list</p>
+      <ul className="space-y-1">
+        {Object.entries(first?.hidden ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => <li key={k} className="flex justify-between gap-3"><span>{HIDDEN_LABEL[k] ?? k}</span><span className="tabular-nums text-muted-foreground">{v}</span></li>)}
+      </ul>
+      <p className="text-xs text-muted-foreground">These people are removed on the server and can't be texted from this screen.</p>
+    </PopoverContent>
+  );
+  const segmentWarning = pv && pv.over_one > 0 ? (
+    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/60 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300" data-testid="msg-over" title={pv.longest ? `Longest: ${pv.longest.name}, ${pv.longest.chars} characters` : undefined}>
+      <AlertTriangle className="h-3 w-3" />{pv.over_one} of {pv.count} need {pv.max_segments} texts
+    </span>
+  ) : null;
 
   return (
     <>
-      {/* Header: posting and position */}
-      <header className="space-y-2 border-b p-3 pr-12 sm:p-4 sm:pr-14">
-        <DialogTitle className="text-lg">Invite candidates</DialogTitle>
+      {/* Header: posting and position. Short and always in view; the list scrolls under it. */}
+      <header className="space-y-1.5 border-b px-3 pb-2 pt-2 pr-12 sm:space-y-2 sm:p-4 sm:pr-14" data-testid="invite-header">
+        <DialogTitle className="sr-only text-lg lg:not-sr-only">Invite candidates</DialogTitle>
         <DialogDescription className="sr-only">Pick people for a job posting and text them an invite.</DialogDescription>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={postingId ?? ""} onValueChange={(v) => { setPickedPosting(v); setPositionId(null); setTopN(null); setResults(null); }}>
-            <SelectTrigger className="h-10 w-full sm:w-96" aria-label="Job posting" data-testid="invite-posting"><SelectValue placeholder="Choose a job posting" /></SelectTrigger>
+            <SelectTrigger className="h-10 w-full text-left sm:w-96" aria-label="Job posting" data-testid="invite-posting"><SelectValue placeholder="Choose a job posting" /></SelectTrigger>
             <SelectContent>
               {(postings.data ?? []).map((p) => <SelectItem key={p.posting_id} value={p.posting_id}>{p.title}{p.project_name ? ` · ${p.project_name}` : ""}</SelectItem>)}
               {postingId && meta.data && !(postings.data ?? []).some((p) => p.posting_id === postingId) && <SelectItem value={postingId}>{title} (closed)</SelectItem>}
@@ -191,9 +274,9 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
           {meta.data?.is_open === false && <span className="text-sm font-medium text-destructive">This posting is closed. Reopen it to send invites.</span>}
         </div>
         {positions.length > 1 && (
-          <div className="flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Position" data-testid="invite-positions">
-            <Chip on={positionId === null} onClick={() => { setPositionId(null); setTopN(null); }}>All positions</Chip>
-            {positions.map((p) => <Chip key={p.id} on={positionId === p.id} onClick={() => { setPositionId(p.id); setTopN(null); }}>{p.label} · {p.open} open</Chip>)}
+          <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:pb-1" role="tablist" aria-label="Position" data-testid="invite-positions">
+            <Chip small on={positionId === null} onClick={() => { setPositionId(null); setTopN(null); }}>All positions</Chip>
+            {positions.map((p) => <Chip small key={p.id} on={positionId === p.id} onClick={() => { setPositionId(p.id); setTopN(null); }}>{p.label} · {p.open} open</Chip>)}
           </div>
         )}
       </header>
@@ -204,47 +287,60 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
         <ResultsPanel results={results} onBack={() => setResults(null)} onClose={onClose} />
       ) : (
         <>
-          {/* Mobile switch between the two panes; on wide screens both are visible */}
-          <div className="flex border-b lg:hidden" role="tablist" aria-label="View">
-            {(["people", "message"] as const).map((p) => (
-              <button key={p} type="button" role="tab" aria-selected={pane === p} onClick={() => setPane(p)} data-testid={`invite-pane-${p}`}
-                className={cn("flex min-h-11 flex-1 items-center justify-center gap-2 text-sm font-medium", pane === p ? "border-b-2 border-primary" : "text-muted-foreground")}>
-                {p === "people" ? <><Users className="h-4 w-4" /> People{selected.size ? ` (${selected.size})` : ""}</> : <><MessageSquare className="h-4 w-4" /> Message</>}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px]">
             {/* People */}
-            <section className={cn("flex min-h-0 flex-col", pane !== "people" && "hidden lg:flex")} aria-label="People">
-              <div className="space-y-2 border-b p-3" data-testid="invite-filters">
-                <div className="flex flex-wrap gap-x-4 gap-y-2">
-                  <Group label="Who">
-                    <Chip testId="f-who-past_workers" on={filters.who.includes("past_workers")} onClick={() => patch({ who: toggleIn(filters.who, "past_workers") })}>Past workers</Chip>
-                    <Chip testId="f-who-applicants" on={filters.who.includes("applicants")} onClick={() => patch({ who: toggleIn(filters.who, "applicants") })}>Applicants</Chip>
-                    <Chip testId="f-who-bench" on={filters.who.includes("bench")} onClick={() => patch({ who: toggleIn(filters.who, "bench") })}>Bench</Chip>
-                  </Group>
-                  <Group label="Distance">
-                    {MILES.map((m) => <Chip key={m} testId={`f-miles-${m}`} on={filters.max_miles === m} onClick={() => patch({ max_miles: filters.max_miles === m ? null : m })}>{m} mi</Chip>)}
-                    <Chip testId="f-miles-any" on={filters.max_miles === null} onClick={() => patch({ max_miles: null })}>Any</Chip>
-                  </Group>
-                  <Group label="Fit">
-                    <Chip testId="f-skill" on={filters.skill} onClick={() => patch({ skill: !filters.skill })}>Skill match</Chip>
-                    <Chip testId="f-rating-3" on={filters.min_rating === 3} onClick={() => patch({ min_rating: filters.min_rating === 3 ? null : 3 })}>Rating 3+</Chip>
-                    <Chip testId="f-rating-4" on={filters.min_rating === 4} onClick={() => patch({ min_rating: filters.min_rating === 4 ? null : 4 })}>Rating 4+</Chip>
-                  </Group>
-                  <Group label="Availability">
-                    <Chip testId="f-av-now" on={filters.availability.includes("available")} onClick={() => patch({ availability: toggleIn(filters.availability, "available") })}>Available now</Chip>
-                    <Chip testId="f-av-soon" on={filters.availability.includes("available_soon")} onClick={() => patch({ availability: toggleIn(filters.availability, "available_soon") })}>Soon</Chip>
-                  </Group>
-                  <Group label="Worked with us">
-                    {[3, 6, 12].map((m) => <Chip key={m} testId={`f-worked-${m}`} on={filters.worked_months === m} onClick={() => patch({ worked_months: filters.worked_months === m ? null : m })}>Last {m} mo</Chip>)}
-                  </Group>
-                  <Group label="Ready">
-                    <Chip testId="f-consent" on={filters.has_consent} onClick={() => patch({ has_consent: !filters.has_consent })}>Has text consent</Chip>
-                    <Chip testId="f-complete" on={filters.profile_complete} onClick={() => patch({ profile_complete: !filters.profile_complete })}>Profile complete</Chip>
-                  </Group>
+            <section className={cn("flex min-h-0 min-w-0 flex-col", pane !== "people" && "hidden lg:flex")} aria-label="People">
+              {/* Phone and tablet: one filter row and one count row, so the list keeps the screen. */}
+              <div className="border-b px-3 py-1.5 lg:hidden" data-testid="invite-toolbar">
+                <div className="flex items-center gap-1.5">
+                  <Button type="button" size="sm" variant={active.length ? "default" : "outline"} className="h-9 shrink-0 gap-1.5 px-2.5" onClick={() => setSheetOpen(true)} data-testid="invite-filters-open">
+                    <SlidersHorizontal className="h-4 w-4" />Filters{active.length ? ` · ${active.length}` : ""}
+                  </Button>
+                  <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto [scrollbar-width:none]" data-testid="invite-active-filters">
+                    {filters.q && (
+                      <button type="button" onClick={() => setQInput("")} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs" aria-label={`Clear search ${filters.q}`}>“{filters.q}”<X className="h-3 w-3" /></button>
+                    )}
+                    {active.map((a) => (
+                      <button key={a.key} type="button" onClick={() => patch(a.clear)} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-primary/60 bg-primary/10 px-2.5 text-xs font-medium" aria-label={`Remove filter ${a.label}`} data-testid="invite-active-filter">
+                        {a.label}<X className="h-3 w-3" />
+                      </button>
+                    ))}
+                  </div>
+                  <Button type="button" size="icon" variant={searchOpen || qInput ? "secondary" : "ghost"} className="h-9 w-9 shrink-0" aria-label="Search by name" aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)} data-testid="invite-search-toggle"><Search className="h-4 w-4" /></Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0" aria-label={`Sort: ${SORTS.find((x) => x.value === sort)?.label}`} data-testid="invite-sort-menu"><ArrowUpDown className="h-4 w-4" /></Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as InviteSort)}>
+                        {SORTS.map((x) => <DropdownMenuRadioItem key={x.value} value={x.value} className="min-h-10">{x.label}</DropdownMenuRadioItem>)}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
+                {searchOpen && (
+                  <div className="relative mt-1.5">
+                    <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input autoFocus value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Search by name" aria-label="Search by name" className="h-9 pl-8" data-testid="invite-search-mobile" />
+                  </div>
+                )}
+                <div className="mt-1 flex items-center gap-1 text-xs">
+                  <p className="min-w-0 flex-1 truncate tabular-nums" data-testid="invite-summary">
+                    <span className="font-semibold">{first ? first.total : "…"}</span>
+                    {first && <span className="text-muted-foreground"> · {first.can_text} textable</span>}
+                    {hiddenTotal > 0 && <> · <Popover><PopoverTrigger asChild><button type="button" className="text-muted-foreground underline underline-offset-2" data-testid="invite-hidden-mobile">{hiddenTotal} hidden</button></PopoverTrigger>{hiddenList}</Popover></>}
+                    {list.isFetching && !list.isFetchingNextPage && <Loader2 className="ml-1 inline h-3 w-3 animate-spin text-muted-foreground" aria-label="Updating" />}
+                  </p>
+                  <button type="button" className="min-h-8 rounded-l-md border border-r-0 px-2 font-medium disabled:opacity-50" onClick={selectTop} disabled={!first?.keys.length || n < 1} data-testid="invite-top-mobile">Top</button>
+                  <Input type="number" inputMode="numeric" min={1} max={1000} value={n} onChange={(e) => setTopN(Math.max(0, Math.min(1000, Number(e.target.value) || 0)))} aria-label="How many to select" className="h-8 w-12 rounded-l-none px-1 text-center text-xs" />
+                  <button type="button" className="min-h-8 rounded-md border px-2 font-medium disabled:opacity-50" onClick={selectAll} disabled={!first?.total} data-testid="invite-all-mobile">All</button>
+                  <button type="button" className="min-h-8 rounded-md px-1.5 font-medium text-muted-foreground disabled:opacity-40" onClick={() => setSelected(new Map())} disabled={!selected.size}>Clear</button>
+                </div>
+              </div>
+
+              {/* Wide screens: every filter on the page */}
+              <div className="hidden space-y-2 border-b p-3 lg:block" data-testid="invite-filters">
+                <div className="flex flex-wrap gap-x-4 gap-y-2"><FilterGroups filters={filters} patch={patch} idp="f" /></div>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative min-w-40 flex-1">
                     <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -252,42 +348,36 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
                   </div>
                   <Select value={sort} onValueChange={(v) => setSort(v as InviteSort)}>
                     <SelectTrigger className="h-10 w-40" aria-label="Sort" data-testid="invite-sort"><SelectValue /></SelectTrigger>
-                    <SelectContent>{SORTS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
+                    <SelectContent>{SORTS.map((x) => <SelectItem key={x.value} value={x.value}>{x.label}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                   <span className="font-medium" data-testid="invite-total">{first ? `${first.total} ${first.total === 1 ? "person" : "people"}` : "Loading…"}</span>
-                  {first && first.total - first.can_text > 0 && <span className="text-muted-foreground">{first.total - first.can_text} can't be texted</span>}
+                  {first && <span className="text-muted-foreground">{first.can_text} textable</span>}
                   {hiddenTotal > 0 && (
                     <Popover>
                       <PopoverTrigger asChild><button type="button" className="text-muted-foreground underline underline-offset-2" data-testid="invite-hidden">{hiddenTotal} hidden</button></PopoverTrigger>
-                      <PopoverContent align="start" className="w-80 space-y-2 text-sm" data-testid="invite-hidden-list">
-                        <p className="font-medium">Always left out of this list</p>
-                        <ul className="space-y-1">
-                          {Object.entries(first?.hidden ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => <li key={k} className="flex justify-between gap-3"><span>{HIDDEN_LABEL[k] ?? k}</span><span className="tabular-nums text-muted-foreground">{v}</span></li>)}
-                        </ul>
-                        <p className="text-xs text-muted-foreground">These people are removed on the server and can't be texted from this screen.</p>
-                      </PopoverContent>
+                      {hiddenList}
                     </Popover>
                   )}
                   {list.isFetching && !list.isFetchingNextPage && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Updating" />}
-                  {!meta.data?.has_coordinates && meta.data && <span className="text-xs text-amber-600 dark:text-amber-400">No map point on this job — distance is unknown.</span>}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" size="sm" variant="secondary" onClick={selectTop} disabled={!first?.keys.length || n < 1} data-testid="invite-select-top">Select top</Button>
-                  <Input type="number" min={1} max={1000} value={n} onChange={(e) => setTopN(Math.max(0, Math.min(1000, Number(e.target.value) || 0)))} aria-label="How many to select" className="h-9 w-20" data-testid="invite-top-n" />
-                  <Button type="button" size="sm" variant="outline" onClick={selectAll} disabled={!first?.total} data-testid="invite-select-all">Select all ({first?.total ?? 0})</Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(new Map())} disabled={!selected.size}>Clear</Button>
+                  <span className="ml-auto flex items-center gap-2">
+                    <Button type="button" size="sm" variant="secondary" onClick={selectTop} disabled={!first?.keys.length || n < 1} data-testid="invite-select-top">Select top</Button>
+                    <Input type="number" min={1} max={1000} value={n} onChange={(e) => setTopN(Math.max(0, Math.min(1000, Number(e.target.value) || 0)))} aria-label="How many to select" className="h-9 w-20" data-testid="invite-top-n" />
+                    <Button type="button" size="sm" variant="outline" onClick={selectAll} disabled={!first?.total} data-testid="invite-select-all">Select all ({first?.total ?? 0})</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(new Map())} disabled={!selected.size}>Clear</Button>
+                  </span>
                 </div>
               </div>
+              {meta.data && !meta.data.has_coordinates && <p className="border-b px-3 py-1 text-xs text-amber-600 dark:text-amber-400">No map point on this job — distance is unknown.</p>}
 
-              <div className="min-h-0 flex-1 overflow-y-auto" data-testid="invite-list">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="invite-list">
                 {list.isLoading ? (
                   <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
                 ) : list.isError ? (
                   <p role="alert" className="p-6 text-center text-sm text-destructive">Could not load the list. <button type="button" className="underline" onClick={() => list.refetch()}>Try again</button></p>
                 ) : rows.length === 0 ? (
-                  <p className="p-8 text-center text-sm text-muted-foreground">Nobody matches these filters. Remove a filter to see more people.</p>
+                  <p className="p-8 text-center text-sm text-muted-foreground">Nobody matches these filters. {active.length > 0 && <button type="button" className="underline" onClick={resetFilters}>Reset filters</button>}</p>
                 ) : (
                   <ul className="divide-y">
                     {rows.map((r) => <CandidateRow key={r.key} row={r} checked={selected.has(r.key)} onToggle={() => toggleRow(r)} isAdmin={!!isAdmin} />)}
@@ -304,69 +394,118 @@ function Inner({ postingId: initialPosting, taskOrderId, onlyApplicantIds, onClo
             </section>
 
             {/* Message */}
-            <section className={cn("min-h-0 space-y-3 overflow-y-auto border-l p-3 sm:p-4", pane !== "message" && "hidden lg:block")} aria-label="Message" data-testid="invite-message">
+            <section className={cn("min-h-0 min-w-0 space-y-2 overflow-y-auto p-3 sm:space-y-3 sm:p-4 lg:border-l", pane !== "message" && "hidden lg:block")} aria-label="Message" data-testid="invite-message">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex gap-1.5" role="tablist" aria-label="Message language">
-                  <Chip on={msgLang === "en"} onClick={() => setMsgLang("en")} testId="msg-lang-en">English</Chip>
-                  <Chip on={msgLang === "es"} onClick={() => setMsgLang("es")} testId="msg-lang-es">Spanish</Chip>
+                  <Chip small on={msgLang === "en"} onClick={() => setMsgLang("en")} testId="msg-lang-en">English</Chip>
+                  <Chip small on={msgLang === "es"} onClick={() => setMsgLang("es")} testId="msg-lang-es">Spanish</Chip>
                 </div>
-                <Button type="button" size="sm" variant="outline" onClick={translate} disabled={translating || !tagged.en.trim()} data-testid="msg-translate">
-                  {translating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}Translate to Spanish
+                <Button type="button" size="sm" variant="outline" className="h-8" onClick={translate} disabled={translating || !tagged.en} data-testid="msg-translate">
+                  {translating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Languages className="mr-2 h-4 w-4" />}Translate
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">People whose language is Spanish get the Spanish version; everyone else gets English.</p>
               {esStale && <p className="text-xs text-amber-600 dark:text-amber-400" data-testid="msg-es-stale">You changed the English text. Check the Spanish version or translate again.</p>}
-              <Textarea ref={boxRef} rows={6} maxLength={1000} value={text[msgLang]} aria-label={msgLang === "en" ? "Message in English" : "Message in Spanish"} data-testid="msg-text"
+              <Textarea ref={boxRef} maxLength={1000} value={text[msgLang]} aria-label={msgLang === "en" ? "Message in English" : "Message in Spanish"} data-testid="msg-text"
+                className="h-28 min-h-0 resize-none text-sm lg:h-40"
                 onChange={(e) => { setText((t) => ({ ...t, [msgLang]: e.target.value })); if (msgLang === "en") setEsStale(true); }} />
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium text-muted-foreground">Insert</p>
-                <div className="flex flex-wrap gap-1.5" data-testid="msg-insert">
-                  {INVITE_TAGS.map((tg) => <button key={tg} type="button" onClick={() => insert(tg)} className="min-h-9 rounded-md border px-2.5 text-xs font-medium hover:bg-muted">{TAG_WORDS[tg]}</button>)}
-                </div>
+              <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0" role="group" aria-label="Insert a field" data-testid="msg-insert">
+                {INVITE_TAGS.map((tg) => <button key={tg} type="button" onClick={() => insert(tg)} className="min-h-9 shrink-0 rounded-md border px-2.5 text-xs font-medium hover:bg-muted">+ {TAG_WORDS[tg]}</button>)}
               </div>
               {badTags.length > 0 && <p role="alert" className="text-sm text-destructive">Unknown field: {badTags.join(", ")}. Use the Insert buttons.</p>}
-              <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
-                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Eye className="h-3.5 w-3.5" /> Preview{sample ? ` for ${sample.name}` : " (sample)"}</p>
-                <p className="whitespace-pre-wrap break-words text-sm" data-testid="msg-preview">{preview}</p>
-                <p className="text-xs tabular-nums text-muted-foreground" data-testid="msg-count">
-                  {seg.chars} characters · {seg.segments} text {seg.segments === 1 ? "segment" : "segments"}{seg.unicode ? " (accents or emoji shorten each segment to 70)" : ""} · each person gets their own link
-                </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums" data-testid="msg-count">
+                {shown ? (
+                  <span className={cn("font-medium", shown.segments > 1 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-400")}>
+                    {shown.chars} / {shown.unicode ? 70 : 160} · {shown.segments} {shown.segments === 1 ? "text" : "texts"}
+                  </span>
+                ) : <span className="text-muted-foreground">{preview.isError ? "Preview unavailable" : "Counting…"}</span>}
+                {shown?.unicode && <span className="text-muted-foreground">has a special character (70 per text)</span>}
+                {segmentWarning}
+                {preview.isFetching && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-label="Updating preview" />}
+              </div>
+              <div className="rounded-lg border bg-muted/30">
+                <button type="button" className="flex min-h-9 w-full items-center gap-1.5 px-3 text-left text-xs font-medium text-muted-foreground" aria-expanded={previewOpen} onClick={() => setPreviewOpen((o) => !o)} data-testid="msg-preview-toggle">
+                  <Eye className="h-3.5 w-3.5" /><span className="min-w-0 flex-1 truncate">Preview{shown ? ` for ${shown.name}` : ""}</span><ChevronDown className={cn("h-4 w-4 transition-transform", previewOpen && "rotate-180")} />
+                </button>
+                {previewOpen && (
+                  <div className="space-y-1.5 px-3 pb-3">
+                    <p className="whitespace-pre-wrap break-words text-sm" data-testid="msg-preview">{shown?.text ?? (msgLang === "es" && !tagged.es ? "No Spanish text: everyone gets the English version." : "…")}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {pv && sendKeys.length > 0 ? `${pv.count} selected: ${pv.en} English${pv.es ? ` · ${pv.es} Spanish` : ""}. ` : ""}
+                      Each person gets their own text with their name, position and personal link; the distance only shows for people within 25 miles of a job with its own map point.
+                    </p>
+                  </div>
+                )}
               </div>
             </section>
           </div>
 
           {/* Sticky footer */}
-          <footer className="flex flex-wrap items-center gap-2 border-t bg-background p-3" data-testid="invite-footer">
-            <Button type="button" size="lg" className="h-12 min-w-44 flex-1 text-base font-semibold sm:flex-none" disabled={!canSend || sending} onClick={() => setConfirmOpen(true)} data-testid="invite-send">
-              <Send className="mr-2 h-4 w-4" />Send to {sendKeys.length}{skippedKeys.length ? ` · ${skippedKeys.length} skipped (no consent)` : ""}
-            </Button>
+          <footer className="border-t bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2" data-testid="invite-footer">
             {skippedKeys.length > 0 && (
-              <Button type="button" size="lg" variant="outline" className="h-12" onClick={() => setAskOpen(true)} data-testid="invite-ask-consent">Ask the {skippedKeys.length} for text consent</Button>
+              <p className="mb-1.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground" data-testid="invite-skipped-note">
+                <span>{skippedKeys.length} selected can't be texted (no consent).</span>
+                <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => setAskOpen(true)} data-testid="invite-ask-consent">Ask the {skippedKeys.length} for text consent</button>
+              </p>
             )}
-            {!selected.size && <span className="text-sm text-muted-foreground">Select people to invite.</span>}
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" className="h-11 shrink-0 gap-1.5 px-3 lg:hidden" onClick={() => setPane(pane === "people" ? "message" : "people")} data-testid={`invite-pane-${pane === "people" ? "message" : "people"}`}>
+                {pane === "people" ? <><MessageSquare className="h-4 w-4" />Message</> : <><Users className="h-4 w-4" />People{selected.size ? ` (${selected.size})` : ""}</>}
+              </Button>
+              <Button type="button" className="h-11 min-w-0 flex-1 text-base font-semibold lg:h-12 lg:min-w-44 lg:flex-none" disabled={!canSend || sending} onClick={openConfirm} data-testid="invite-send">
+                <Send className="mr-2 h-4 w-4 shrink-0" /><span className="truncate">Send to {sendKeys.length}</span>
+              </Button>
+              <span className="hidden items-center gap-2 text-sm text-muted-foreground lg:flex">{!selected.size ? "Select people to invite." : segmentWarning}</span>
+            </div>
           </footer>
+
+          {/* Phone: all filters in a bottom sheet with a live count */}
+          <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+            <SheetContent side="bottom" className="flex max-h-[85dvh] flex-col gap-0 rounded-t-2xl p-0 lg:hidden" data-testid="invite-filter-sheet">
+              <div className="border-b px-4 py-3 pr-12">
+                <SheetTitle className="text-base">Filters</SheetTitle>
+                <SheetDescription className="sr-only">Narrow the list of people you can invite.</SheetDescription>
+              </div>
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Search by name" aria-label="Search by name" className="h-10 pl-8" />
+                </div>
+                <FilterGroups filters={filters} patch={patch} stacked idp="s" />
+              </div>
+              <div className="flex gap-2 border-t px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+                <Button type="button" variant="outline" className="h-11" onClick={resetFilters} disabled={!active.length && !qInput} data-testid="invite-filters-reset">Reset</Button>
+                <Button type="button" className="h-11 flex-1 text-base font-semibold" onClick={() => setSheetOpen(false)} data-testid="invite-filters-apply">
+                  {list.isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Show {first?.total ?? 0} {first?.total === 1 ? "person" : "people"}
+                </Button>
+              </div>
+            </SheetContent>
+          </Sheet>
         </>
       )}
 
       <AlertDialog open={confirmOpen} onOpenChange={(o) => { if (!sending) setConfirmOpen(o); }}>
-        <AlertDialogContent data-testid="invite-confirm">
+        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto" data-testid="invite-confirm">
           <AlertDialogHeader>
             <AlertDialogTitle>Send this text to {sendKeys.length} {sendKeys.length === 1 ? "person" : "people"}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {title}. Each person gets their own link.{skippedKeys.length ? ` ${skippedKeys.length} selected without text consent will not be texted.` : ""}
+              {title}. Each person gets one text of their own with their own link.{skippedKeys.length ? ` ${skippedKeys.length} selected without text consent will not be texted.` : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-2 text-sm">
-            <p className="text-xs font-medium text-muted-foreground">English</p>
-            <p className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2" data-testid="invite-confirm-en">{renderInvite(tagged.en, values("en"))}</p>
-            {tagged.es.trim() && (<>
-              <p className="text-xs font-medium text-muted-foreground">Spanish (for people whose language is Spanish)</p>
-              <p className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2" data-testid="invite-confirm-es">{renderInvite(tagged.es, values("es"))}</p>
+            {pv?.sample_en && (pv.en > 0 || !pv.es) && (<>
+              <p className="text-xs font-medium text-muted-foreground">English{pv.en ? ` · ${pv.en} ${pv.en === 1 ? "person" : "people"}` : ""} · example for {pv.sample_en.name}</p>
+              <p className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2" data-testid="invite-confirm-en">{pv.sample_en.text}</p>
             </>)}
+            {pv?.sample_es && pv.es > 0 && (<>
+              <p className="text-xs font-medium text-muted-foreground">Spanish · {pv.es} {pv.es === 1 ? "person" : "people"} · example for {pv.sample_es.name}</p>
+              <p className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2" data-testid="invite-confirm-es">{pv.sample_es.text}</p>
+            </>)}
+            {!pv && <p className="text-muted-foreground">{preview.isError ? "The preview could not be loaded. The texts are still written per person on the server." : "Loading the preview…"}</p>}
+            {pv && pv.over_one > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">{pv.over_one} of {pv.count} texts are longer than one text message ({pv.total_segments} text messages in total).</p>}
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={sending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={sending} onClick={(e) => { e.preventDefault(); void doSend(); }} data-testid="invite-confirm-send">
+            <AlertDialogAction disabled={sending || preview.isFetching} onClick={(e) => { e.preventDefault(); void doSend(); }} data-testid="invite-confirm-send">
               {sending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send {sendKeys.length} {sendKeys.length === 1 ? "text" : "texts"}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -391,32 +530,36 @@ function CandidateRow({ row: r, checked, onToggle, isAdmin }: { row: InviteRow; 
     ? (r.last_project_name ? `${r.last_project_name}${r.last_worked_on ? ` · ${shortDate(r.last_worked_on)}` : ""}` : "No project yet")
     : (r.last_applied_on ? `Applied ${shortDate(r.last_applied_on)}` : "Applicant");
   return (
-    <li className={cn("flex gap-3 p-3", !r.can_text && "bg-muted/30")} data-testid="invite-row" data-key={r.key} data-can-text={r.can_text}>
-      <Checkbox checked={checked} onCheckedChange={onToggle} disabled={!r.can_text} className="mt-1 h-5 w-5" aria-label={`Select ${r.name}`} />
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn("font-medium", !r.can_text && "text-muted-foreground")}>{r.name || "Unnamed"}</span>
-          <span title={r.profile_complete ? "Profile complete" : "Profile incomplete"} aria-label={r.profile_complete ? "Profile complete" : "Profile incomplete"}
-            className={cn("inline-block h-2 w-2 rounded-full", r.profile_complete ? "bg-emerald-500" : "bg-amber-500")} data-testid="row-profile-dot" />
-          {r.on_bench && <span className="rounded-full border border-primary/50 px-1.5 text-[10px] font-semibold uppercase text-primary">Bench</span>}
+    <li className={cn("flex items-start gap-2.5 px-3 py-2 lg:gap-3 lg:py-3", !r.can_text && "bg-muted/30")} data-testid="invite-row" data-key={r.key} data-can-text={r.can_text}>
+      <Checkbox checked={checked} onCheckedChange={onToggle} disabled={!r.can_text} className="mt-0.5 h-5 w-5" aria-label={`Select ${r.name}`} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-x-2">
+          <span className={cn("min-w-0 truncate text-sm font-medium lg:text-base", !r.can_text && "text-muted-foreground")}>{r.name || "Unnamed"}</span>
+          {r.on_bench && <span className="shrink-0 rounded-full border border-primary/50 px-1.5 text-[10px] font-semibold uppercase text-primary">Bench</span>}
           {r.rating != null && (
-            <span className="inline-flex items-center gap-0.5 text-xs" aria-label={`Rated ${Number(r.rating).toFixed(1)} of 5`}>
-              {[1, 2, 3, 4, 5].map((i) => <Star key={i} className={cn("h-3 w-3", i <= Math.round(Number(r.rating)) ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40")} />)}
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums" aria-label={`Rated ${Number(r.rating).toFixed(1)} of 5`}>
+              <Star className="h-3 w-3 fill-amber-400 text-amber-400" />{Number(r.rating).toFixed(1)}
             </span>
           )}
-          {r.miles != null && <span className="text-xs tabular-nums text-muted-foreground">{Math.round(Number(r.miles))} mi</span>}
-          <span className={cn("rounded-full border px-1.5 text-[11px]", av.cls)}>{av.label}</span>
+          <span title={r.profile_complete ? "Profile complete" : "Profile incomplete"} aria-label={r.profile_complete ? "Profile complete" : "Profile incomplete"}
+            className={cn("hidden h-2 w-2 shrink-0 rounded-full lg:inline-block", r.profile_complete ? "bg-emerald-500" : "bg-amber-500")} data-testid="row-profile-dot" />
+          <span className="ml-auto flex shrink-0 items-center gap-2 pl-1 text-xs tabular-nums text-muted-foreground">
+            {r.miles != null && <span>{Math.round(Number(r.miles))} mi</span>}
+            <span className={cn("inline-block h-2.5 w-2.5 rounded-full lg:hidden", av.dot)} role="img" aria-label={av.label} title={av.label} />
+            <span className={cn("hidden rounded-full border px-1.5 text-[11px] lg:inline", av.cls)}>{av.label}</span>
+          </span>
         </div>
-        <p className="truncate text-xs text-muted-foreground">{last}{r.match_reason ? ` · ${r.match_reason}` : ""}</p>
-        <div className="flex flex-wrap items-center gap-x-3 text-xs">
+        <p className="flex min-w-0 items-center gap-x-1.5 text-xs text-muted-foreground">
           {isAdmin ? (
-            <button type="button" onClick={reveal} className="tabular-nums text-muted-foreground underline-offset-2 hover:underline" title="Show full number (admins)" data-testid="row-phone">
+            <button type="button" onClick={reveal} className="shrink-0 tabular-nums underline-offset-2 hover:underline" title="Show full number (admins)" data-testid="row-phone">
               {revealing ? "…" : phone ?? maskedPhone(r.phone_last4)}
             </button>
-          ) : <span className="tabular-nums text-muted-foreground" data-testid="row-phone">{maskedPhone(r.phone_last4)}</span>}
-          {!r.can_text && <span className="font-medium text-amber-600 dark:text-amber-400" data-testid="row-no-consent">Can't text — no consent</span>}
-          {r.invited_at && <span className="text-muted-foreground">Invited {new Date(r.invited_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
-        </div>
+          ) : <span className="shrink-0 tabular-nums" data-testid="row-phone">{maskedPhone(r.phone_last4)}</span>}
+          {!r.can_text
+            ? <span className="truncate font-medium text-amber-600 dark:text-amber-400" data-testid="row-no-consent">· Can't text — no consent</span>
+            : <span className="truncate text-[11px]">· {r.match_reason ?? last}{r.match_reason ? ` · ${last}` : ""}</span>}
+          {r.invited_at && <span className="shrink-0">· Invited {new Date(r.invited_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
+        </p>
       </div>
     </li>
   );

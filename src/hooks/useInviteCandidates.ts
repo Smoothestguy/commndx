@@ -29,7 +29,7 @@ export type InvitePage = {
 export type InvitePosition = { id: string; label: string; headcount: number; open: number; pay: number | null };
 export type InviteMeta = {
   posting_id: string; is_open: boolean; task_order_id: string; title: string; project_name: string | null; start_at: string | null;
-  location: string | null; has_coordinates: boolean; positions: InvitePosition[];
+  location: string | null; project_city?: string | null; project_state?: string | null; has_coordinates: boolean; own_coordinates?: boolean; positions: InvitePosition[];
 };
 
 const rpc = (fn: string, args?: Record<string, unknown>) => (supabase as any).rpc(fn, args);
@@ -83,14 +83,21 @@ export async function revealCandidatePhone(key: string): Promise<string> {
 }
 
 export type InviteSendResult = { key: string; name: string; status: "sent" | "failed" | "skipped"; language?: "en" | "es"; error?: string };
-/** Sends in batches of 100 (the server limit); the server re-checks every person before texting. */
-export async function sendCandidateInvites(body: { posting_id: string; position_id: string | null; keys: string[]; message_en: string; message_es?: string }) {
+type InviteMessageBody = { posting_id: string; position_id: string | null; message_en: string; message_es?: string };
+const fnError = async (error: unknown, fallback: string) => {
+  try { const j = await (error as { context?: Response }).context?.json(); if (typeof j?.error === "string") return j.error; } catch { /* keep default */ }
+  return fallback;
+};
+/**
+ * Sends in chunks of 50 that all carry the batch id of this one Send click. The server refuses a second text to the
+ * same person for the same batch id, so a double tap or a retry of a chunk can never text anyone twice.
+ */
+export async function sendCandidateInvites(body: InviteMessageBody & { keys: string[]; batch_id: string }) {
   const results: InviteSendResult[] = [];
-  for (let i = 0; i < body.keys.length; i += 100) {
-    const { data, error } = await supabase.functions.invoke("invite-candidates", { body: { action: "send", ...body, keys: body.keys.slice(i, i + 100) } });
+  for (let i = 0; i < body.keys.length; i += 50) {
+    const { data, error } = await supabase.functions.invoke("invite-candidates", { body: { action: "send", ...body, keys: body.keys.slice(i, i + 50) } });
     if (error) {
-      let message = "Could not send the invites";
-      try { const j = await (error as { context?: Response }).context?.json(); if (typeof j?.error === "string") message = j.error; } catch { /* keep default */ }
+      const message = await fnError(error, "Could not send the invites");
       if (!results.length) throw new Error(message);
       for (const key of body.keys.slice(i)) results.push({ key, name: "", status: "failed", error: message });
       break;
@@ -98,6 +105,29 @@ export async function sendCandidateInvites(body: { posting_id: string; position_
     results.push(...((data?.results ?? []) as InviteSendResult[]));
   }
   return results;
+}
+
+export type InvitePreviewSample = { name: string; language: "en" | "es"; text: string; chars: number; segments: number; unicode: boolean };
+export type InvitePreview = {
+  count: number; en: number; es: number; over_one: number; max_segments: number; total_segments: number;
+  sample: InvitePreviewSample | null; sample_en: InvitePreviewSample | null; sample_es: InvitePreviewSample | null; longest: InvitePreviewSample | null;
+};
+/**
+ * The texts exactly as the sender would write them (same server code, each person's own name, position, language
+ * and distance), with a stand-in link of the real length. Nothing is sent and no link is created.
+ */
+export function useInvitePreview(args: InviteMessageBody & { keys: string[]; sample_key: string | null; enabled: boolean }) {
+  const { enabled, ...body } = args;
+  return useQuery({
+    queryKey: ["invite-preview", body.posting_id, body.position_id, body.message_en, body.message_es ?? "", body.sample_key, body.keys.length, body.keys[0] ?? null, body.keys[body.keys.length - 1] ?? null],
+    enabled: enabled && !!body.posting_id && body.message_en.trim().length > 0,
+    placeholderData: keepPreviousData, staleTime: 30_000, retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke("invite-candidates", { body: { action: "preview", ...body, keys: body.keys.slice(0, 1000) } });
+      if (error) throw new Error(await fnError(error, "Could not load the preview"));
+      return data as InvitePreview;
+    },
+  });
 }
 
 /** Spanish version of the message through the existing translation service; merge fields must survive unchanged. */

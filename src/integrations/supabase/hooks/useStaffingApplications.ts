@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { createPersonnelOverride, findContactMatches, logCreateAnyway, parseDuplicateError } from "@/lib/contactMatches";
 import { askHireMatch, HireCancelledError, hireMatchesFrom } from "@/lib/hireMatch";
 // The public apply page's reads/writes live in usePublicApply so applicants never download staff code.
-export { jobPostingByTokenQuery, useJobPostingByToken, useSubmitApplication, VerificationRequiredError } from './usePublicApply';
+export { jobPostingByTokenQuery, useJobPostingByToken, useSubmitApplication, VerificationRequiredError, InviteUsedError } from './usePublicApply';
 export type { GeoSubmissionData } from './usePublicApply';
 import { readPersonnelHistories } from '@/lib/personnelHistoryReader';
 import { personnelDeleteBlocked, personnelHistorySummary } from '@/lib/personnelHistory';

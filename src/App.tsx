@@ -173,6 +173,7 @@ const DocumentSign = lazy(() => import("./pages/DocumentSign"));
 const TimesheetSign = lazy(() => import("./pages/TimesheetSign"));
 const CatchupSign = lazy(() => import("./pages/CatchupSign"));
 const QuickApply = lazy(() => import("./pages/QuickApply"));
+const InviteLink = lazy(() => import("./pages/InviteLink"));
 const MasterApplicants = lazy(() => import("./pages/MasterApplicants"));
 const Workforce = lazy(() => import("./pages/Workforce"));
 const Duplicates = lazy(() => import("./pages/Duplicates"));
@@ -302,6 +303,8 @@ const App = () => {
                     <Route path="/timesheet-sign/:token" element={<TimesheetSign />} />
                     <Route path="/catchup/:token" element={<CatchupSign />} />
                     <Route path="/quick-apply/:token" element={<QuickApply />} />
+                    {/* Short personal invite link from a text: fairfieldrg.com/i/<code> */}
+                    <Route path="/i/:code" element={<InviteLink />} />
                     {/* Onboarding Routes */}
                     <Route
                       path="/onboard/:token"

@@ -1975,15 +1975,113 @@ export type Database = {
         }
         Relationships: []
       }
+      candidate_invite_links: {
+        Row: {
+          applicant_id: string | null
+          application_id: string | null
+          batch_id: string
+          code_hash: string
+          created_at: string
+          created_by: string | null
+          dry_run: boolean
+          error: string | null
+          expires_at: string
+          id: string
+          job_posting_id: string
+          kind: string
+          language: string
+          msg_position_id: string | null
+          open_count: number
+          opened_at: string | null
+          personnel_id: string | null
+          phone: string
+          position_id: string | null
+          recipient_key: string
+          sent_at: string | null
+          source: string
+          status: string
+          used_at: string | null
+          window_count: number
+          window_start: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          applicant_id?: string | null
+          application_id?: string | null
+          batch_id: string
+          code_hash: string
+          created_at?: string
+          created_by?: string | null
+          dry_run?: boolean
+          error?: string | null
+          expires_at?: string
+          id?: string
+          job_posting_id: string
+          kind: string
+          language?: string
+          msg_position_id?: string | null
+          open_count?: number
+          opened_at?: string | null
+          personnel_id?: string | null
+          phone: string
+          position_id?: string | null
+          recipient_key: string
+          sent_at?: string | null
+          source: string
+          status?: string
+          used_at?: string | null
+          window_count?: number
+          window_start?: string | null
+        }
+        Update: {
+          applicant_id?: string | null
+          application_id?: string | null
+          batch_id?: string
+          code_hash?: string
+          created_at?: string
+          created_by?: string | null
+          dry_run?: boolean
+          error?: string | null
+          expires_at?: string
+          id?: string
+          job_posting_id?: string
+          kind?: string
+          language?: string
+          msg_position_id?: string | null
+          open_count?: number
+          opened_at?: string | null
+          personnel_id?: string | null
+          phone?: string
+          position_id?: string | null
+          recipient_key?: string
+          sent_at?: string | null
+          source?: string
+          status?: string
+          used_at?: string | null
+          window_count?: number
+          window_start?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "candidate_invite_links_job_posting_id_fkey"
+            columns: ["job_posting_id"]
+            isOneToOne: false
+            referencedRelation: "job_postings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       candidate_invite_log: {
         Row: {
           applicant_id: string | null
+          batch_id: string | null
           created_at: string
           error: string | null
           id: string
           job_posting_id: string
           kind: string
           language: string
+          link_id: string | null
           personnel_id: string | null
           position_id: string | null
           quick_invite_id: string | null
@@ -1994,12 +2092,14 @@ export type Database = {
         ComputedFields: never
         Insert: {
           applicant_id?: string | null
+          batch_id?: string | null
           created_at?: string
           error?: string | null
           id?: string
           job_posting_id: string
           kind: string
           language?: string
+          link_id?: string | null
           personnel_id?: string | null
           position_id?: string | null
           quick_invite_id?: string | null
@@ -2009,12 +2109,14 @@ export type Database = {
         }
         Update: {
           applicant_id?: string | null
+          batch_id?: string | null
           created_at?: string
           error?: string | null
           id?: string
           job_posting_id?: string
           kind?: string
           language?: string
+          link_id?: string | null
           personnel_id?: string | null
           position_id?: string | null
           quick_invite_id?: string | null
@@ -14707,6 +14809,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
+      _invite_application_status: {
+        Args: { p_application: string }
+        Returns: Json
+      }
       _invite_candidates_core: {
         Args: { p_position_id?: string; p_posting_id: string }
         Returns: {
@@ -14732,6 +14838,43 @@ export type Database = {
           profile_complete: boolean
           rating: number
           skill_match: boolean
+        }[]
+      }
+      _invite_link_claim: {
+        Args: {
+          p_batch: string
+          p_code_hash: string
+          p_dry_run?: boolean
+          p_key: string
+          p_lang: string
+          p_msg_position: string
+          p_phone: string
+          p_position: string
+          p_posting: string
+          p_source: string
+          p_user: string
+        }
+        Returns: Json
+      }
+      _invite_link_open: { Args: { p_code: string }; Returns: Json }
+      _invite_send_rows: {
+        Args: { p_keys: string[]; p_position_id: string; p_posting_id: string }
+        Returns: {
+          applicant_id: string
+          first_name: string
+          full_name: string
+          has_consent: boolean
+          hidden_reason: string
+          key: string
+          kind: string
+          lang: string
+          miles: number
+          msg_pay: number
+          msg_position_id: string
+          msg_position_label: string
+          on_bench: boolean
+          personnel_id: string
+          phone: string
         }[]
       }
       _is_staff_manager: { Args: Record<PropertyKey, never>; Returns: boolean }

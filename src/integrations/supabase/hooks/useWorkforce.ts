@@ -641,7 +641,15 @@ export const useInviteFunnel = (jobPostingId: string | undefined) =>
         .select("id, opened_at, used_at")
         .eq("job_posting_id", jobPostingId!);
       if (error) throw error;
-      const rows = data ?? [];
+      // Personal invite links (Invite candidates): delivered texts only, rehearsal rows never count.
+      const links = await (supabase as any)
+        .from("candidate_invite_links")
+        .select("id, opened_at, used_at")
+        .eq("job_posting_id", jobPostingId!)
+        .eq("status", "sent")
+        .eq("dry_run", false);
+      if (links.error) throw links.error;
+      const rows = [...(data ?? []), ...((links.data ?? []) as { opened_at: string | null; used_at: string | null }[])];
       return {
         invited: rows.length,
         opened: rows.filter((r) => r.opened_at || r.used_at).length,

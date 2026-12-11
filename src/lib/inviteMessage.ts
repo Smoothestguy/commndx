@@ -1,21 +1,37 @@
 // Invite text templates and merge fields. Twin of supabase/functions/_shared/inviteMessage.ts (the sender) — keep both in sync.
-export const INVITE_TAGS = ['first_name', 'project', 'position', 'pay', 'start_date', 'location', 'link'] as const;
+export const INVITE_TAGS = ['first_name', 'location', 'position', 'pay', 'distance', 'link', 'project', 'start_date'] as const;
 export type InviteTag = typeof INVITE_TAGS[number];
 export type InviteValues = Partial<Record<InviteTag, string | null | undefined>>;
 export type InviteLang = 'en' | 'es';
 
+/** "Close" means the text may mention the distance. Farther or unknown: the sentence is left out. */
+export const CLOSE_MILES = 25;
+/** Stand-in with the same length as a real personal link code, so previews count characters exactly. */
+export const LINK_PLACEHOLDER_CODE = 'XXXXXXXX';
+
+// Both defaults stay inside one 160-character text for a normal name, city and position, and use only
+// letters every phone carrier counts as plain text (no accents that would triple the cost).
 export const DEFAULT_INVITE: Record<InviteLang, string> = {
-  en: "Fairfield Response Group: Hi {{first_name}}, we're hiring {{position}} for {{project}}. Apply in about 90 seconds: {{link}} Reply STOP to opt out.",
-  es: 'Fairfield Response Group: Hola {{first_name}}, estamos contratando {{position}} para {{project}}. Aplica en unos 90 segundos: {{link}} Responde STOP para no recibir mensajes.',
+  en: 'Hi {{first_name}}, new Fairfield work in {{location}}: {{position}}, {{pay}}. {{distance}} Tap to apply: {{link}} Reply STOP to opt out',
+  es: 'Hola {{first_name}}, Fairfield tiene trabajo en {{location}}: {{position}}, {{pay}}. {{distance}} Aplica: {{link}} Responde STOP para salir',
 };
 
-/** Fills {{tags}}; unknown tags are removed. A message without {{link}} gets the link on its own line. */
+const FOLD: Record<string, string> = {
+  'á': 'a', 'í': 'i', 'ó': 'o', 'ú': 'u', 'Á': 'A', 'Í': 'I', 'Ó': 'O', 'Ú': 'U', 'â': 'a', 'ê': 'e', 'î': 'i', 'ô': 'o', 'û': 'u', 'ç': 'c',
+  '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '…': '...', '\u00a0': ' ', '\u200b': '', '•': '-',
+};
+/** Swaps look-alike characters that would force the expensive 70-character encoding (María → Maria). é, ñ and ü are plain already. */
+export const gsmFold = (text: string): string => text.replace(/[áíóúÁÍÓÚâêîôûç‘’“”–—…\u00a0\u200b•]/g, (ch) => FOLD[ch] ?? ch);
+
+/** Fills {{tags}}; unknown tags are removed and an empty field leaves no stray comma or word. A message without {{link}} gets the link on its own line. */
 export function renderInvite(template: string, values: InviteValues): string {
   const hasLink = /\{\{\s*link\s*\}\}/.test(template);
-  let out = template.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, k: string) => String(values[k as InviteTag] ?? ''));
-  out = out.replace(/[ \t]{2,}/g, ' ').replace(/ ([,.!?;:])/g, '$1').trim();
+  let tpl = template;
+  if (!values.location) tpl = tpl.replace(/\s+(in|en|at)\s+\{\{\s*location\s*\}\}/i, '');
+  let out = tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, k: string) => String(values[k as InviteTag] ?? ''));
+  out = out.replace(/[ \t]{2,}/g, ' ').replace(/ ([,.!?;:])/g, '$1').replace(/,\s*([.!?;:])/g, '$1').replace(/([.!?:])\s*\./g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
   if (!hasLink && values.link) out = `${out}\n${values.link}`;
-  return out;
+  return gsmFold(out);
 }
 
 /** Tags used in a template that are not known merge fields (typos staff should fix before sending). */
@@ -49,6 +65,79 @@ export function startText(startAt: string | null | undefined, lang: InviteLang):
   return new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' }).format(d);
 }
 
+/** The position a text names. Never the posting title: with no single position it says "several positions". */
+export const positionText = (label: string | null | undefined, lang: InviteLang): string =>
+  (label ?? '').trim() || (lang === 'es' ? 'varios puestos' : 'several positions');
+
+/** "8 mi from you." only for people within CLOSE_MILES of a job that has its own map point; otherwise nothing. */
+export function distanceText(miles: number | string | null | undefined, exact: boolean, lang: InviteLang): string {
+  if (!exact || miles == null || miles === '') return '';
+  const m = Number(miles);
+  if (!Number.isFinite(m) || m < 0 || m > CLOSE_MILES) return '';
+  const n = Math.max(1, Math.round(m));
+  return lang === 'es' ? `A ${n} mi de ti.` : `${n} mi from you.`;
+}
+
+const STATES: Record<string, string> = {
+  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA',
+  hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD',
+  massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH',
+  'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR',
+  pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT',
+  virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY',
+};
+const ABBR = new Set(Object.values(STATES));
+const NAME_OF: Record<string, string> = Object.fromEntries(Object.entries(STATES).map(([name, ab]) => [ab, name.replace(/\b\w/g, (c) => c.toUpperCase())]));
+const stateOf = (s: string): string | null => { const t = s.trim(); return ABBR.has(t.toUpperCase()) && t.length === 2 ? t.toUpperCase() : STATES[t.toLowerCase()] ?? null; };
+const STREET = /^\d+\s+.*?\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|pkwy|parkway|hwy|highway|way|ct|court|pl|place|cir|circle|trl|trail)\b\.?,?\s*/i;
+const tidyCity = (s: string) => { const c = s.replace(/\s+/g, ' ').trim(); return c && c === c.toLowerCase() ? c.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()) : c; };
+
+/**
+ * "City, ST" for a text: never the street or ZIP. Reads the job's address when it names a state; otherwise falls
+ * back to the project's city and state, and to the state's name alone when no city is known.
+ */
+export function cityState(address: string | null | undefined, projectCity?: string | null, projectState?: string | null): string {
+  const raw = String(address ?? '').replace(/\b(united states|usa)\b\.?/gi, ' ').replace(/\b\d{5}(-\d{4})?\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/[\s,]+$/, '');
+  if (raw) {
+    // The state is the last word(s): "…, FL", "… Florida", "… New Mexico".
+    const m = raw.match(/^(.*?)[\s,]+([A-Za-z]{2}|[A-Za-z]+(?: [A-Za-z]+)?)$/);
+    const whole = stateOf(raw);
+    if (whole) return NAME_OF[whole];
+    let st: string | null = null, before = '';
+    if (m) {
+      st = stateOf(m[2]);
+      before = m[1];
+      if (!st) { const one = m[2].split(' ').pop()!; st = stateOf(one); if (st) before = raw.slice(0, raw.length - one.length); }
+    }
+    if (st) {
+      const parts = before.split(',').map((p) => p.trim()).filter(Boolean);
+      while (parts.length && stateOf(parts[parts.length - 1])) parts.pop();
+      const city = tidyCity((parts.pop() ?? '').replace(STREET, ''));
+      return city && !/^\d/.test(city) ? `${city}, ${st}` : NAME_OF[st];
+    }
+  }
+  const pCity = String(projectCity ?? '').trim(), pState = stateOf(String(projectState ?? ''));
+  const cityAsState = stateOf(pCity);
+  if (pCity && !cityAsState && !/[,/]/.test(pCity)) return pState ? `${tidyCity(pCity)}, ${pState}` : tidyCity(pCity);
+  const only = pState ?? cityAsState;
+  return only ? NAME_OF[only] : '';
+}
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+/** 8-character personal link code (about 46 bits); only its hash is ever stored. */
+export function newInviteCode(): string {
+  let out = '';
+  while (out.length < 8) {
+    for (const b of crypto.getRandomValues(new Uint8Array(16))) {
+      if (b < 224 && out.length < 8) out += CODE_ALPHABET[b % 56];
+    }
+  }
+  return out;
+}
+export const INVITE_CODE_RE = /^[A-Za-z0-9]{8}$/;
+/** Short personal link as it appears in the text: fairfieldrg.com/i/Ab3dE5gH */
+export const shortLink = (site: string, code: string) => `${site.replace(/^https?:\/\//, '').replace(/\/$/, '')}/i/${code}`;
+
 export const HIDDEN_LABEL: Record<string, string> = {
   do_not_rehire: 'Do not rehire',
   opted_out: 'Opted out of texts (STOP)',
@@ -57,4 +146,5 @@ export const HIDDEN_LABEL: Record<string, string> = {
   already_applied: 'Already applied to this posting',
   invited_recently: 'Invited to this posting in the last 7 days',
   duplicate_phone: 'Same number as another person on the list',
+  duplicate_batch: 'Already handled by this Send',
 };

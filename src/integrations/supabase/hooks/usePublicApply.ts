@@ -68,6 +68,11 @@ export class VerificationRequiredError extends Error {
   constructor(public channel: "email" | "sms") { super("VERIFICATION_REQUIRED"); }
 }
 
+/** Thrown when a personal invite link was already used for an application. */
+export class InviteUsedError extends Error {
+  constructor() { super("INVITE_USED"); }
+}
+
 export const useSubmitApplication = () => {
   return useMutation({
     mutationFn: async ({
@@ -85,7 +90,10 @@ export const useSubmitApplication = () => {
       verification,
       attribution,
       profileUpdate,
+      inviteCode,
     }: {
+      /** Personal invite link code (?ic=): single use, checked against the posting and phone on the server. */
+      inviteCode?: string;
       /** "Finish your profile" answers and Terms acceptance; saved server-side for the applicant this submission resolves to. */
       profileUpdate?: ProfilePatch;
       verification?: { proof_id?: string; skip?: boolean };
@@ -119,8 +127,10 @@ export const useSubmitApplication = () => {
         posting_id, applicant: { ...applicantData, email: applicantData.email.trim().toLowerCase() }, answers, geo, clientSubmittedAt,
         userAgent, smsConsent, smsConsentPhone, smsConsentTextVersion, verification, attribution,
         ...(profileUpdate && Object.keys(profileUpdate).length ? { profile_update: profileUpdate } : {}),
+        ...(inviteCode ? { invite_code: inviteCode } : {}),
       } });
       if (error) throw error;
+      if (data?.status === "invite_used") throw new InviteUsedError();
       if (data?.status === "verification_required") throw new VerificationRequiredError(data.channel === "sms" ? "sms" : "email");
       if (!data?.id) throw new Error(data?.error || "Application could not be submitted");
       return data;

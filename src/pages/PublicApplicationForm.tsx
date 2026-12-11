@@ -60,7 +60,7 @@ import { APPLY_SHARE_IMAGE, cleanJobText, shareDescription, type ApplyLang } fro
 import { SocialPrefillButtons, SocialProfile } from "@/components/staffing/SocialPrefillButtons";
 import { CertificationsFormSection, saveCertifications, type CertEntry } from "@/components/staffing/CertificationsFormSection";
 import { clearStoredDevice, readStoredDevice, writeStoredDevice, type StoredDevice } from "@/lib/applyDevice";
-import { VerificationRequiredError } from "@/integrations/supabase/hooks/usePublicApply";
+import { InviteUsedError, VerificationRequiredError } from "@/integrations/supabase/hooks/usePublicApply";
 import { isSubmitNetworkError, readApplicationDraft } from '@/lib/applicationSubmit';
 
 
@@ -199,6 +199,11 @@ export default function PublicApplicationForm() {
   const inviteToken = searchParams.get("inv");
   // Personal one-time link from texting JOBS: /apply/<public_token>?t=<token>
   const linkToken = inviteToken ? null : searchParams.get("t");
+  // Personal invite link (fairfieldrg.com/i/<code> lands here as ?ic=<code>): minted for one person and the one
+  // phone it was texted to, so it stands in for the texted code. The server decides what it is still good for.
+  const inviteCode = (() => { const c = searchParams.get("ic"); return c && /^[A-Za-z0-9]{8}$/.test(c) ? c : null; })();
+  const [inviteState, setInviteState] = useState<null | "valid" | "used" | "expired" | "invalid" | "limited" | "closed">(null);
+  const [inviteApplication, setInviteApplication] = useState<HistoryRow | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [customFields, setCustomFields] = useState<FormFieldType[]>([]);
   const [customLayout, setCustomLayout] = useState<FormRow[]>([]);
@@ -218,7 +223,7 @@ export default function PublicApplicationForm() {
   const draftKey = `application_draft:${token || ''}`;
   // A draft only counts once the applicant is past the phone step; an empty one must not skip the
   // phone-first entry, the remembered-device offer or a texted link on refresh.
-  const [savedDraft] = useState(() => { const d = readApplicationDraft(draftKey); return d?.expressPath ? d : null; });
+  const [savedDraft] = useState(() => { if (inviteCode) return null; const d = readApplicationDraft(draftKey); return d?.expressPath ? d : null; });
   // ?src= / ?ref= are read once and kept for the whole form session (personal invite links set their own source).
   const [attribution] = useState(() => (token ? captureAttribution(token, searchParams) : {}));
 
@@ -263,7 +268,7 @@ export default function PublicApplicationForm() {
   // Remembered device ("Apply as Juan G.?"); token issued only after a trusted submission.
   const [deviceInfo, setDeviceInfo] = useState<StoredDevice | null>(() => readStoredDevice());
   const [deviceBusy, setDeviceBusy] = useState(false);
-  const [linkState, setLinkState] = useState<"idle" | "redeeming" | "invalid">(linkToken ? "redeeming" : "idle");
+  const [linkState, setLinkState] = useState<"idle" | "redeeming" | "invalid">(linkToken || inviteCode ? "redeeming" : "idle");
   const [positionApplyingFor, setPositionApplyingFor] = useState<string>("");
   const [positionId, setPositionId] = useState<string>("");
   const isExpressMode = expressPath === "returning";
@@ -756,7 +761,7 @@ export default function PublicApplicationForm() {
     await applyPhoneProof(proof_id);
   }, [applyPhoneProof, logEvent]);
 
-  const showDeviceOffer = !!deviceInfo && !inviteToken && !linkToken && !savedDraft && expressPath === null;
+  const showDeviceOffer = !!deviceInfo && !inviteToken && !linkToken && !inviteCode && !savedDraft && expressPath === null;
   const deviceOfferLogged = useRef(false);
   useEffect(() => {
     if (!showDeviceOffer || !posting?.id || deviceOfferLogged.current) return;
@@ -814,6 +819,48 @@ export default function PublicApplicationForm() {
       }
     })();
   }, [linkToken, token, posting?.id, savedDraft, form, applyPhoneProof, logEvent]);
+
+  // Personal invite link: one call tells whether it is still good. A good link returns a fresh phone proof and the
+  // page continues exactly like the texted-code flow (same profile, same history, same "Finish your profile").
+  const inviteStarted = useRef(false);
+  useEffect(() => {
+    if (!inviteCode || !token || !posting?.id || inviteStarted.current) return;
+    inviteStarted.current = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke("invite-link", { body: { action: "open", code: inviteCode } });
+        const state = error ? "invalid" : String(data?.state ?? "invalid");
+        // A link for another posting never prefills this one.
+        if (state === "valid" && data?.posting_token === token && data?.proof_id && data?.phone) {
+          logEvent("invite_link_opened");
+          form.setValue("phone", data.phone);
+          setStepPhone(data.phone);
+          if (data.position_id) setPositionId(data.position_id);
+          setInviteState("valid");
+          await applyPhoneProof(data.proof_id);
+        } else if (state === "used" && data?.posting_token === token) {
+          logEvent("invite_link_used");
+          setInviteApplication((data?.application as HistoryRow | null) ?? null);
+          setInviteState("used");
+        } else {
+          logEvent("invite_link_invalid", { message: state });
+          setInviteState(state === "expired" || state === "limited" || state === "closed" ? state : "invalid");
+        }
+      } catch (err: any) {
+        logEvent("invite_link_invalid", { message: err?.message || String(err) });
+        setInviteState("invalid");
+      } finally {
+        setLinkState("idle");
+      }
+    })();
+  }, [inviteCode, token, posting?.id, form, applyPhoneProof, logEvent]);
+
+  // "Not you?": drop the link and everything it filled in, and start at the normal new / returning choice.
+  const handleNotMe = useCallback(() => {
+    logEvent("invite_link_not_me");
+    try { sessionStorage.removeItem(draftKey); } catch { /* unavailable storage */ }
+    window.location.replace(`/apply/${token}`);
+  }, [draftKey, token, logEvent]);
 
   const maskedStepPhone = (() => {
     const d = (form.getValues("phone") || "").replace(/\D/g, "");
@@ -1171,7 +1218,8 @@ export default function PublicApplicationForm() {
           // Exact position (id) plus its label for older screens and exports.
           ...(selectedPosition ? { position_id: selectedPosition.id, position_applying_for: selectedPosition.position_label } : {}),
         },
-        attribution: inviteToken ? { ref: attribution.ref } : attribution,
+        attribution: inviteToken || inviteState === "valid" ? { ref: attribution.ref } : attribution,
+        inviteCode: inviteState === "valid" && inviteCode ? inviteCode : undefined,
         geo: geoToSend,
         clientSubmittedAt: new Date().toISOString(),
         userAgent: navigator.userAgent,
@@ -1235,6 +1283,13 @@ export default function PublicApplicationForm() {
         verificationRef.current = undefined;
         logEvent("verification_required", { stage: err.channel });
         setCodeChannel(err.channel);
+        return;
+      }
+      if (err instanceof InviteUsedError) {
+        // The link was already used for an application (for example in another tab).
+        logEvent("invite_link_used");
+        setInviteApplication(null);
+        setInviteState("used");
         return;
       }
       console.error("[Form] Application submission error:", err);
@@ -1671,7 +1726,8 @@ export default function PublicApplicationForm() {
 
   const taskOrder = posting.project_task_orders;
   const positions = ((posting as any).positions ?? []) as any[];
-  const entryOpen = expressPath === null && !showDeviceOffer && linkState !== "redeeming";
+  const entryOpen = expressPath === null && !showDeviceOffer && linkState !== "redeeming" && inviteState !== "used";
+  const inviteNotice = inviteState === "expired" ? t.inviteExpired : inviteState === "limited" ? t.inviteLimited : inviteState === "invalid" || inviteState === "closed" ? t.inviteInvalid : null;
   const showEntry = entryOpen && !returningStep;
   const showReturningPhone = entryOpen && returningStep;
   const showYou = isExpressMode || step === 1;
@@ -1771,6 +1827,7 @@ export default function PublicApplicationForm() {
           {showEntry && (
             <section aria-label={t.entryNew} className="grid gap-3 sm:grid-cols-2" data-testid="apply-entry">
               {linkState === "invalid" && <p className="text-sm text-white/90 sm:col-span-2">{t.linkInvalid}</p>}
+              {inviteNotice && <p role="status" className="rounded-lg bg-background/92 px-4 py-3 text-sm text-foreground sm:col-span-2" data-testid="invite-notice">{inviteNotice}</p>}
               <button type="button" onClick={startNew} data-testid="entry-new"
                 className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-xl bg-primary px-5 py-4 text-left text-black shadow-lg transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]">
                 <span className="flex items-center gap-2 text-lg font-bold"><UserPlus aria-hidden className="h-5 w-5" />{t.entryNew}</span>
@@ -1783,6 +1840,20 @@ export default function PublicApplicationForm() {
               </button>
               <div className="sm:col-span-2"><SocialPrefillButtons onProfile={handleSocialProfile} /></div>
             </section>
+          )}
+
+          {/* Personal invite link that was already used: the application and its status, nothing to fill in. */}
+          {inviteState === "used" && expressPath === null && (
+            <Card className={cardClass} data-testid="invite-used">
+              <CardHeader className="pb-3">
+                <h2 className="text-xl font-semibold leading-tight tracking-tight">{t.inviteUsedTitle}</h2>
+                <CardDescription>{t.inviteUsedSub}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {inviteApplication && <ApplyHistory rows={[inviteApplication]} lang={lang} />}
+                <button type="button" className="min-h-11 text-sm text-muted-foreground underline underline-offset-2" onClick={handleNotMe} data-testid="invite-not-me">{t.inviteNotMe}</button>
+              </CardContent>
+            </Card>
           )}
 
           {/* Remembered device */}
@@ -1835,6 +1906,13 @@ export default function PublicApplicationForm() {
                   <>
                     <h2 className="text-xl font-semibold leading-tight tracking-tight">{t.confirmTitle}</h2>
                     <CardDescription>{foundApplicant?.first_name ? t.confirmSub(foundApplicant.first_name) : t.confirmSubNoName}</CardDescription>
+                    {inviteState === "valid" && (
+                      <p className="flex flex-wrap items-center gap-x-2 pt-1 text-sm text-muted-foreground" data-testid="invite-identity">
+                        <span className="tabular-nums">•••-{(form.getValues("phone") || "").replace(/\D/g, "").slice(-4)}</span>
+                        <span aria-hidden>·</span>
+                        <button type="button" className="min-h-9 underline underline-offset-2" onClick={handleNotMe} data-testid="invite-not-me">{t.inviteNotMe}</button>
+                      </p>
+                    )}
                   </>
                 ) : (
                   <>
@@ -1862,7 +1940,7 @@ export default function PublicApplicationForm() {
                       <Alert data-testid="apply-not-found"><UserPlus className="h-4 w-4" /><AlertDescription>{t.notFound}</AlertDescription></Alert>
                     )}
                     {isExpressMode && history && <ApplyHistory rows={history} lang={lang} />}
-                    {isExpressMode && (
+                    {isExpressMode && inviteState !== "valid" && (
                       <button type="button" className="min-h-9 text-sm text-muted-foreground underline underline-offset-2" onClick={handleClearAutoFill}>{t.useDifferent}</button>
                     )}
                     {isExpressMode && profileGaps.length > 0 && (

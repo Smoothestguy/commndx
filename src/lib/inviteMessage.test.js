@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { DEFAULT_INVITE, inviteSource, payText, renderInvite, smsSegments, unknownTags } from "./inviteMessage";
+import { CLOSE_MILES, DEFAULT_INVITE, INVITE_CODE_RE, LINK_PLACEHOLDER_CODE, cityState, distanceText, gsmFold, inviteSource, newInviteCode, payText, positionText, renderInvite, shortLink, smsSegments, unknownTags } from "./inviteMessage";
 import { insertField, maskedPhone, sameFields, toFriendly, toTags } from "./inviteEditor";
 
 describe("invite message", () => {
@@ -14,7 +14,7 @@ describe("invite message", () => {
     expect(renderInvite("Hi {{first_name}}", { first_name: "Ana", link: "https://x/l" })).toBe("Hi Ana\nhttps://x/l");
   });
   it("an empty field leaves no double spaces or stray space before punctuation", () => {
-    expect(renderInvite("Work for {{project}} , {{pay}} . Go", { project: "", pay: "" })).toBe("Work for,. Go");
+    expect(renderInvite("Work for {{project}} , {{pay}} . Go", { project: "", pay: "" })).toBe("Work for. Go");
   });
   it("flags fields that are not real merge fields", () => {
     expect(unknownTags("Hi {{first_name}} {{salary}} {{link}}")).toEqual(["salary"]);
@@ -39,6 +39,85 @@ describe("invite message", () => {
   it("the sender and the preview use the same file", () => {
     const body = (p) => readFileSync(p, "utf8").split("\n").slice(1).join("\n");
     expect(body("src/lib/inviteMessage.ts")).toBe(body("supabase/functions/_shared/inviteMessage.ts"));
+  });
+});
+
+describe("default invite text", () => {
+  const link = shortLink("https://fairfieldrg.com", LINK_PLACEHOLDER_CODE);
+  const base = { first_name: "Maria", location: "West Palm Beach, FL", position: "General Labor", pay: "$20/hr", link };
+  it("English, close: one text with the name, city, position, pay, distance and short link", () => {
+    const text = renderInvite(DEFAULT_INVITE.en, { ...base, distance: distanceText(8.2, true, "en") });
+    expect(text).toBe("Hi Maria, new Fairfield work in West Palm Beach, FL: General Labor, $20/hr. 8 mi from you. Tap to apply: fairfieldrg.com/i/XXXXXXXX Reply STOP to opt out");
+    expect(smsSegments(text)).toEqual({ chars: 153, segments: 1, unicode: false });
+  });
+  it("English, far or unknown distance: the distance sentence is left out", () => {
+    const text = renderInvite(DEFAULT_INVITE.en, { ...base, distance: distanceText(140, true, "en") });
+    expect(text).toBe("Hi Maria, new Fairfield work in West Palm Beach, FL: General Labor, $20/hr. Tap to apply: fairfieldrg.com/i/XXXXXXXX Reply STOP to opt out");
+    expect(smsSegments(text).segments).toBe(1);
+  });
+  it("Spanish: natural wording that still fits one plain text", () => {
+    const close = renderInvite(DEFAULT_INVITE.es, { ...base, distance: distanceText(8, true, "es") });
+    expect(close).toBe("Hola Maria, Fairfield tiene trabajo en West Palm Beach, FL: General Labor, $20/hr. A 8 mi de ti. Aplica: fairfieldrg.com/i/XXXXXXXX Responde STOP para salir");
+    expect(smsSegments(close)).toEqual({ chars: 156, segments: 1, unicode: false });
+    expect(smsSegments(DEFAULT_INVITE.es).unicode).toBe(false);
+    expect(smsSegments(DEFAULT_INVITE.en).unicode).toBe(false);
+  });
+  it("no public pay: no dangling comma", () => {
+    expect(renderInvite(DEFAULT_INVITE.en, { ...base, pay: "", distance: "" })).toContain("FL: General Labor. Tap to apply:");
+  });
+  it("no known city: the sentence still reads", () => {
+    expect(renderInvite(DEFAULT_INVITE.en, { ...base, location: "", distance: "" })).toContain("new Fairfield work: General Labor, $20/hr.");
+    expect(renderInvite(DEFAULT_INVITE.es, { ...base, location: "", distance: "" })).toContain("Fairfield tiene trabajo: General Labor, $20/hr.");
+  });
+  it("a name with an accent phones count as special is written plainly so the text stays one segment", () => {
+    const text = renderInvite(DEFAULT_INVITE.es, { ...base, first_name: "María José", distance: "" });
+    expect(text.startsWith("Hola Maria José,")).toBe(true);
+    expect(smsSegments(text)).toMatchObject({ segments: 1, unicode: false });
+    expect(gsmFold("Peña — “hola”…")).toBe('Peña - "hola"...');
+  });
+  it("counts two texts when the message really is too long", () => {
+    const text = renderInvite(DEFAULT_INVITE.en, { ...base, position: "Large Earth Moving/ Industrial Operators (Dozer, Backhoe,Skid Steer)", distance: "" });
+    expect(smsSegments(text).segments).toBe(2);
+  });
+});
+
+describe("what each person's text says", () => {
+  it("distance only when close, on a job with its own map point, rounded", () => {
+    expect(CLOSE_MILES).toBe(25);
+    expect(distanceText(8.4, true, "en")).toBe("8 mi from you.");
+    expect(distanceText(25, true, "en")).toBe("25 mi from you.");
+    expect(distanceText(25.1, true, "en")).toBe("");
+    expect(distanceText(0.2, true, "es")).toBe("A 1 mi de ti.");
+    expect(distanceText(null, true, "en")).toBe("");
+    expect(distanceText(8, false, "en")).toBe("");
+  });
+  it("position falls back to 'several positions', never the posting title", () => {
+    expect(positionText("Forklift Operator", "en")).toBe("Forklift Operator");
+    expect(positionText(null, "en")).toBe("several positions");
+    expect(positionText("  ", "es")).toBe("varios puestos");
+  });
+  it("location is the city and state only, never the street or ZIP", () => {
+    expect(cityState("West Palm Beach Florida")).toBe("West Palm Beach, FL");
+    expect(cityState("Vero Beach, FL, 32967")).toBe("Vero Beach, FL");
+    expect(cityState("900 Lobo Ln, Little Elm, TX, 75068")).toBe("Little Elm, TX");
+    expect(cityState("3000 Wiregrass Ranch Blvd Wesley Chapel, FL  33543 United States")).toBe("Wesley Chapel, FL");
+    expect(cityState("Ocala FL")).toBe("Ocala, FL");
+    expect(cityState("sanford florida")).toBe("Sanford, FL");
+    expect(cityState("South Louisiana, Louisiana, LA")).toBe("South Louisiana, LA");
+    expect(cityState("Santa Fe, New Mexico")).toBe("Santa Fe, NM");
+    expect(cityState("WA")).toBe("Washington");
+    expect(cityState("FL,TX,LA, FL")).toBe("Florida");
+    // No state in the address: the project's city and state, and never a guess from a street line.
+    expect(cityState("2555 vista parkway west palm", "Florida", null)).toBe("Florida");
+    expect(cityState("Ochopee", "Ochopee", "FL")).toBe("Ochopee, FL");
+    expect(cityState(null, "Pensacola", "FL")).toBe("Pensacola, FL");
+    expect(cityState("", null, null)).toBe("");
+  });
+  it("personal link codes are 8 unambiguous characters and never repeat in practice", () => {
+    const codes = new Set(Array.from({ length: 2000 }, () => newInviteCode()));
+    expect(codes.size).toBe(2000);
+    for (const c of codes) { expect(INVITE_CODE_RE.test(c)).toBe(true); expect(/[0O1lI]/.test(c)).toBe(false); }
+    expect(shortLink("https://fairfieldrg.com/", "Ab3dE5gH")).toBe("fairfieldrg.com/i/Ab3dE5gH");
   });
 });
 

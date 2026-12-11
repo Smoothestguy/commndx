@@ -6,7 +6,7 @@ import { mayAttributeAgency } from '../_shared/agencyRules.ts';
 import { DEVICE_TTL_DAYS, normPhone, randomToken, sha256Hex } from '../_shared/applyShortcuts.ts';
 import { placeholderEmail } from '../_shared/noEmail.ts';
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('submit'), agency_token: z.string().uuid().optional(), posting_token: z.string().min(16).max(200).optional(), posting_id: z.string().uuid(), applicant: z.object({ first_name: z.string().trim().min(1).max(100), last_name: z.string().trim().min(1).max(100), email: z.string().trim().toLowerCase().max(255).optional().default('').refine((e) => e === '' || z.string().email().safeParse(e).success), phone: z.string().max(40), address: z.string().max(500).optional(), city: z.string().max(100).optional(), state: z.string().max(100).optional(), home_zip: z.string().max(20).optional(), photo_url: z.string().max(2000).optional() }), answers: z.record(z.unknown()), geo: z.object({ lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable(), accuracy: z.number().min(0).nullable(), source: z.enum(['device','ip_fallback']).nullable(), capturedAt: z.string().nullable(), error: z.string().nullable() }).optional(), clientSubmittedAt: z.string().datetime().optional(), userAgent: z.string().max(1000).optional(), smsConsent: z.boolean().optional(), smsConsentPhone: z.string().max(40).optional(), smsConsentTextVersion: z.string().max(100).optional(), verification: z.object({ proof_id: z.string().uuid().optional(), skip: z.boolean().optional() }).optional(), attribution: z.object({ src: z.string().max(40).optional(), ref: z.string().max(20).optional() }).optional(), profile_update: ProfilePatch.optional() }),
+  z.object({ action: z.literal('submit'), agency_token: z.string().uuid().optional(), posting_token: z.string().min(16).max(200).optional(), posting_id: z.string().uuid(), applicant: z.object({ first_name: z.string().trim().min(1).max(100), last_name: z.string().trim().min(1).max(100), email: z.string().trim().toLowerCase().max(255).optional().default('').refine((e) => e === '' || z.string().email().safeParse(e).success), phone: z.string().max(40), address: z.string().max(500).optional(), city: z.string().max(100).optional(), state: z.string().max(100).optional(), home_zip: z.string().max(20).optional(), photo_url: z.string().max(2000).optional() }), answers: z.record(z.unknown()), geo: z.object({ lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable(), accuracy: z.number().min(0).nullable(), source: z.enum(['device','ip_fallback']).nullable(), capturedAt: z.string().nullable(), error: z.string().nullable() }).optional(), clientSubmittedAt: z.string().datetime().optional(), userAgent: z.string().max(1000).optional(), smsConsent: z.boolean().optional(), smsConsentPhone: z.string().max(40).optional(), smsConsentTextVersion: z.string().max(100).optional(), verification: z.object({ proof_id: z.string().uuid().optional(), skip: z.boolean().optional() }).optional(), attribution: z.object({ src: z.string().max(40).optional(), ref: z.string().max(20).optional() }).optional(), profile_update: ProfilePatch.optional(), invite_code: z.string().regex(/^[A-Za-z0-9]{8}$/).optional() }),
   z.object({ action: z.literal('quick'), agency_token: z.string().uuid(), token: z.string().min(1).max(200), phone: z.string().max(40).nullable(), email: z.string().trim().toLowerCase().email().max(255).nullable() }),
 ]);
 Deno.serve(async req => {
@@ -44,10 +44,25 @@ Deno.serve(async req => {
         else if(!v.verification?.skip)return json({status:'verification_required',channel:'sms'});
       }
     }
-    const {data:receipt,error}=await db.rpc('submit_public_application',{p_posting:posting.id,p_applicant:{...v.applicant,email},p_submission:v,p_vendor:vendor?.id??null});
-    if(error)throw error;
+    // Personal invite link: good for one submission, only for the posting and the phone it was texted to. It is
+    // reserved before the application is saved and released again if saving fails. Any other code is ignored.
+    let invite:{id:string;source:string}|null=null;
+    if(v.invite_code&&!vendor){
+      const link=await db.from('candidate_invite_links').select('id,phone,source,status,expires_at,job_posting_id').eq('code_hash',await sha256Hex(v.invite_code)).maybeSingle();
+      const l=link.data;
+      if(l&&l.status==='sent'&&l.job_posting_id===posting.id&&l.phone===normPhone(v.applicant.phone)&&new Date(l.expires_at).getTime()>Date.now()){
+        const taken=await db.from('candidate_invite_links').update({used_at:new Date().toISOString()}).eq('id',l.id).is('used_at',null).select('id').maybeSingle();
+        if(taken.error)throw taken.error;
+        if(!taken.data)return json({status:'invite_used'});
+        invite={id:l.id,source:l.source};
+      }
+    }
+    const release=async()=>{ if(invite){ const r=await db.from('candidate_invite_links').update({used_at:null}).eq('id',invite.id).is('application_id',null); if(r.error)console.error('Invite release failed',r.error.code); } };
+    const {data:receipt,error}=await db.rpc('submit_public_application',{p_posting:posting.id,p_applicant:{...v.applicant,email},p_submission:{...v,invite_code:undefined},p_vendor:vendor?.id??null});
+    if(error||!receipt?.id){ await release(); if(error)throw error; }
+    else if(invite){ const done=await db.from('candidate_invite_links').update({application_id:receipt.id}).eq('id',invite.id); if(done.error)console.error('Invite link not closed',done.error.code); }
     // Where the applicant came from (first touch wins) and who referred them. Never blocks the submission.
-    if(receipt?.id){ const at=await db.rpc('apply_application_attribution',{p_application:receipt.id,p_src:v.attribution?.src??null,p_ref:v.attribution?.ref??null,p_agency:!!vendor}); if(at.error)console.error('Attribution skipped',at.error.code); }
+    if(receipt?.id){ const at=await db.rpc('apply_application_attribution',{p_application:receipt.id,p_src:invite?.source??v.attribution?.src??null,p_ref:v.attribution?.ref??null,p_agency:!!vendor}); if(at.error)console.error('Attribution skipped',at.error.code); }
     // "Finish your profile" answers and the Terms acceptance ride along with the application; they are saved for
     // the applicant this submission resolved to (never an id from the browser) and never block the submission.
     if(receipt?.id&&v.profile_update){ try { const row=await db.from('applications').select('applicant_id').eq('id',receipt.id).maybeSingle(); if(row.data?.applicant_id){ const saved=await db.rpc('save_profile_update',{p_type:'applicant',p_id:row.data.applicant_id,p_patch:cleanPatch(v.profile_update,Deno.env.get('SUPABASE_URL')??''),p_posting_id:posting.id}); if(saved.error)console.error('Profile update skipped',saved.error.code); } } catch(e){ console.error('Profile update skipped',(e as {code?:string})?.code); } }

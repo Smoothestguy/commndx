@@ -43,6 +43,31 @@ export const readCachedNavRole = (userId?: string | null): AppRole | null => {
   try { return (localStorage.getItem(ROLE_CACHE_PREFIX + userId) as AppRole | null) || null; } catch { return null; }
 };
 
+type Wrapped = { value: unknown; timedOut: boolean; error: unknown | null };
+const ROLE_LOOKUP_TTL_MS = 30_000;
+const roleLookups = new Map<string, { at: number; promise: Promise<[Wrapped, Wrapped, Wrapped]> }>();
+/**
+ * The three role lookups, shared by every component that asks within a short window. A list that renders one
+ * role-aware control per row (1,000+ application cards on a phone) used to start three requests per row and
+ * freeze the page. A failed or timed-out lookup is never kept, so the next caller asks again.
+ */
+function loadRoleLookups(userId: string, timeoutMs: number): Promise<[Wrapped, Wrapped, Wrapped]> {
+  const hit = roleLookups.get(userId);
+  if (hit && Date.now() - hit.at < ROLE_LOOKUP_TTL_MS) return hit.promise;
+  const promise = Promise.all([
+    withTimeout(supabase.from("user_roles").select("role").eq("user_id", userId).maybeSingle(), timeoutMs),
+    withTimeout(supabase.from("vendors").select("id").eq("user_id", userId).maybeSingle(), timeoutMs),
+    withTimeout(supabase.from("personnel").select("id").eq("user_id", userId).maybeSingle(), timeoutMs),
+  ]) as Promise<[Wrapped, Wrapped, Wrapped]>;
+  const entry = { at: Date.now(), promise };
+  roleLookups.set(userId, entry);
+  void promise.then((res) => {
+    const failed = res.some((r) => r.timedOut || r.error || (r.value as { error?: { code?: string } } | null)?.error);
+    if (failed && roleLookups.get(userId) === entry) roleLookups.delete(userId);
+  });
+  return promise;
+}
+
 export function useUserRole() {
   const { user, loading: authLoading } = useAuth();
   const [role, setRole] = useState<AppRole | null>(null);
@@ -72,20 +97,7 @@ export function useUserRole() {
       const TIMEOUT_MS = 15000;
       let sawError = false;
 
-      const [roleWrapped, vendorWrapped, personnelWrapped] = await Promise.all([
-        withTimeout(
-          supabase.from("user_roles").select("role").eq("user_id", user.id).maybeSingle(),
-          TIMEOUT_MS
-        ),
-        withTimeout(
-          supabase.from("vendors").select("id").eq("user_id", user.id).maybeSingle(),
-          TIMEOUT_MS
-        ),
-        withTimeout(
-          supabase.from("personnel").select("id").eq("user_id", user.id).maybeSingle(),
-          TIMEOUT_MS
-        ),
-      ]);
+      const [roleWrapped, vendorWrapped, personnelWrapped] = await loadRoleLookups(user.id, TIMEOUT_MS);
 
       if (!mounted) return;
 
