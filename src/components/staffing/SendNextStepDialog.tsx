@@ -71,6 +71,9 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
   const [off, setOff] = useState<Set<string>>(new Set());
   useEffect(() => { if (preview.data) setTexts(Object.fromEntries(preview.data.groups.map((g) => [g.key, g.text]))); }, [preview.data]);
   useEffect(() => { if (open) setOff(new Set()); }, [open, locationId, ids]);
+  // What happened to the last Send: who got it, and who did not and why. It stays in the window until it is closed.
+  const [outcome, setOutcome] = useState<{ sent: number; problems: { id: string; name: string; reason: string }[] } | null>(null);
+  useEffect(() => { if (open) setOutcome(null); }, [open, locationId, ids]);
 
   const data = preview.data;
   const groups = data?.groups ?? [];
@@ -92,11 +95,19 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
       const sent = results.filter((r) => r.status === "sent");
       const rest = results.filter((r) => r.status !== "sent");
       if (sent.length) toast.success(sent.length === 1 ? `Sent to ${nameOf(sent[0].personnel_id)}${sent[0].reason ? ` — ${sent[0].reason}` : ""}` : `Sent to ${sent.length} people`);
-      for (const r of rest) toast.error(`${nameOf(r.personnel_id)}: ${r.reason ?? "not sent"}`);
+      // Anyone who was not sent, or only partly (a failed text or email), is listed in the window with the reason.
+      const problems = [
+        ...rest.map((r) => ({ id: r.personnel_id, name: nameOf(r.personnel_id), reason: `${r.status === "skipped" ? "Skipped" : r.status === "changed" ? "Not sent" : "Failed"}: ${r.reason ?? "not sent"}` })),
+        ...sent.filter((r) => r.text === "failed" || r.email === "failed" || r.reason).map((r) => ({ id: r.personnel_id, name: nameOf(r.personnel_id), reason: r.reason ?? (r.text === "failed" ? "Email sent, but the text failed" : "Text sent, but the email failed") })),
+      ];
+      setOutcome({ sent: sent.length, problems });
+      // People who already got it are unticked, so pressing Send again cannot text them twice.
+      if (problems.length) { setOff((s) => new Set([...s, ...sent.map((r) => r.personnel_id)])); toast.error(`${problems.length} ${problems.length === 1 ? "person needs" : "people need"} attention. See the list in the window.`); }
       for (const key of ["site-texts", "assignment-confirmations", "applications-phone", "location-assignments"]) void queryClient.invalidateQueries({ queryKey: [key] });
-      if (rest.some((r) => r.status === "changed")) void preview.refetch(); else onOpenChange(false);
+      if (rest.some((r) => r.status === "changed")) void preview.refetch();
+      if (!problems.length) onOpenChange(false);
     },
-    onError: (e: Error) => toast.error(`Nothing was sent: ${e.message}`),
+    onError: (e: Error) => { setOutcome({ sent: 0, problems: [{ id: "all", name: "Everyone", reason: `Nothing was sent: ${e.message}` }] }); toast.error(`Nothing was sent: ${e.message}`); },
   });
 
   return (
@@ -104,7 +115,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
       <DialogContent className="max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6" data-testid="next-step-dialog">
         <DialogHeader className="text-left">
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{source === "assign" ? "The assignment is saved. " : ""}Nothing goes out unless you press Send. No street address or clock-in link is sent: people get their own directions and confirmation links. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
+          <DialogDescription>{source === "assign" ? "The assignment is saved. " : ""}Nothing goes out unless you press Send. No clock-in link is sent. People who finished onboarding get their own directions and confirmation links, not the street address. People still onboarding get the street address and their onboarding link; their confirmation text goes out on its own when they finish. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
         </DialogHeader>
 
         {preview.isLoading && !data ? <div className="space-y-2">{[0, 1].map((k) => <Skeleton key={k} className="h-24 w-full" />)}</div>
@@ -164,7 +175,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                 return (
                   <section key={g.key} aria-label={STAGE_LABEL[g.stage]} className="space-y-2 rounded-md border p-3" data-testid="next-step-group">
                     <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">{STAGE_LABEL[g.stage]}<Badge variant="outline" className="text-[10px] font-normal">{g.lang === "es" ? "Español" : "English"}</Badge></h3>
-                    <Textarea aria-label={`Text message (${g.lang === "es" ? "Spanish" : "English"})`} value={value} rows={g.stage === "arrival" ? 9 : 4} maxLength={NEXT_STEP_MAX} onChange={(e) => setTexts((t) => ({ ...t, [g.key]: e.target.value }))} className="text-sm" />
+                    <Textarea aria-label={`Text message (${g.lang === "es" ? "Spanish" : "English"})`} value={value} rows={g.stage === "arrival" ? 9 : 8} maxLength={NEXT_STEP_MAX} onChange={(e) => setTexts((t) => ({ ...t, [g.key]: e.target.value }))} className="text-sm" />
                     <p className="text-xs text-muted-foreground">{g.stage === "arrival" ? `${LINK} becomes each person's own directions link and ${CONFIRM} their confirmation link.` : `${LINK} becomes each person's own private link.`} {value.length}/{NEXT_STEP_MAX}{value !== g.text && <Button variant="link" className="ml-2 h-auto p-0 text-xs" onClick={() => setTexts((t) => ({ ...t, [g.key]: g.text }))}>Reset wording</Button>}</p>
                     {problems[g.key] && <p role="alert" className="text-xs text-destructive">{problems[g.key]}</p>}
                     {anyEmail && <p className="text-xs text-muted-foreground">The email uses the wording saved in Settings → Emails ({g.stage === "onboarding" ? "Onboarding link" : "Booked on a site"}).</p>}
@@ -196,8 +207,15 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
             </div>
           )}
 
+        {outcome && outcome.problems.length > 0 && (
+          <div role="alert" className="space-y-1 rounded-md border border-destructive/50 bg-destructive/5 p-3 text-sm" data-testid="send-outcome">
+            <p className="font-medium">{outcome.sent > 0 ? `Sent to ${outcome.sent}. ` : ""}{outcome.problems.length === 1 ? "1 person was not fully sent:" : `${outcome.problems.length} people were not fully sent:`}</p>
+            <ul className="space-y-1">{outcome.problems.map((p) => <li key={p.id} className="break-words"><span className="font-medium">{p.name}</span> · {p.reason}</li>)}</ul>
+            {outcome.sent > 0 && <p className="text-xs text-muted-foreground">Those who got it are unticked, so Send will not text them again.</p>}
+          </div>
+        )}
         <div className="flex gap-2 pt-2">
-          <Button variant="outline" className="h-11 flex-1 sm:h-10" disabled={send.isPending} onClick={() => onOpenChange(false)}>Skip</Button>
+          <Button variant="outline" className="h-11 flex-1 sm:h-10" disabled={send.isPending} onClick={() => onOpenChange(false)}>{outcome ? "Close" : "Skip"}</Button>
           <Button className="h-11 flex-1 sm:h-10" disabled={!total || blocked || send.isPending || preview.isFetching || !!preview.data?.test_site} onClick={() => send.mutate()}>
             {send.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Send{total > 1 ? ` (${total})` : ""}
           </Button>

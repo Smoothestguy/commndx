@@ -6,6 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { isNoEmail } from '../_shared/noEmail.ts';
 import { jobDetails, personLanguage, sendTemplateEmail } from '../_shared/emailSend.ts';
+import { runAfterOnboarding } from '../_shared/nextStepSend.ts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +26,11 @@ Deno.serve(async (req) => {
     if (p && !recent) {
       const { data: used } = await db.from('personnel_onboarding_tokens').select('id').eq('personnel_id', personnelId).gte('used_at', since).limit(1);
       recent = !!used?.length;
+    }
+    // Finished onboarding just now: someone who was sent the site's onboarding text gets their assignment text (once; the
+    // scheduled run sends it at 7 AM when it is quiet hours at the site). A failure here never blocks the welcome email.
+    if (p && p.onboarding_status === 'completed' && recent) {
+      try { await runAfterOnboarding(db, { now: Date.now(), personnelId }); } catch (e) { console.error('[Onboarding Confirmation] assignment text failed:', (e as Error).message); }
     }
     // Same answer whether or not the person exists, so ids cannot be probed.
     if (!p || p.onboarding_status !== 'completed' || !recent || !p.email || isNoEmail(p.email)) return json({ success: true });
