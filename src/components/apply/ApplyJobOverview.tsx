@@ -2,8 +2,9 @@ import type { CSSProperties, ReactNode } from "react";
 import { Calendar, CheckCircle2, ChevronDown, Clock, MapPin, Timer } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { CompanyTextLink } from "@/components/contact/TextUs";
 import {
-  APPLY_TEXT, COMPANY_PHONE, heroFacts, jobContent, payLabel, provideChips,
+  APPLY_TEXT, heroFacts, jobContent, payLabel, provideChips,
   type ApplyLang, type ApplyPosition, type ApplyTaskOrder,
 } from "@/lib/applyPage";
 
@@ -155,7 +156,7 @@ export function ApplyTrustFooter({ lang }: { lang: ApplyLang }) {
       <p>{t.trust}</p>
       <p>
         Fairfield Response Group · {t.questions}{" "}
-        <a className="font-medium underline underline-offset-2" href={`tel:+1${COMPANY_PHONE.replace(/\D/g, "")}`}>{COMPANY_PHONE}</a>
+        <CompanyTextLink />
         {" · "}
         <a className="underline underline-offset-2" href="/legal/privacy">{t.privacy}</a>
       </p>

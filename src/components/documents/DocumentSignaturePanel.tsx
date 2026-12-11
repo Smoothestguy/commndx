@@ -13,6 +13,9 @@ import { signatureTime } from '@/lib/documentSign';
 import { signatureImageUrl, downloadSignedDocument, downloadAllSignedDocuments } from '@/utils/signedDocumentExport';
 import { toast } from 'sonner';
 import { DocumentFieldPlacement } from './DocumentFieldPlacement';
+import { MarkSignedOnSite } from '@/components/signin/MarkSignedOnSite';
+import { useUserRole } from '@/hooks/useUserRole';
+import { useQueryClient } from '@tanstack/react-query';
 function SignatureThumbnail({ path }: { path: string }) {
   const { data } = useQuery({ queryKey: ['document-signature-image', path], queryFn: () => signatureImageUrl(path), staleTime: 50 * 60000 });
   return data ? <a href={data} target="_blank" rel="noopener noreferrer"><img loading="lazy" src={data} alt="Signature" className="w-20 h-10 object-contain border rounded" /></a> : null;
@@ -24,6 +27,7 @@ export function DocumentSignaturePanel({ doc, rows, projectName, canSend, canMan
   const [results, setResults] = useState<{ personnel_id: string; status: string; reason?: string }[]>([]);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
+  const role = useUserRole(), isManager = role.isAdmin || role.isManager, qc = useQueryClient();
   const signedCount = rows.filter(r => r.status === 'signed').length;
   const send = useSendDocumentSignatures(doc.project_id);
   const { data: people = [], isLoading, error } = useSignatureRecipients(doc.project_id, doc.location_id, scope, search, picker);
@@ -58,6 +62,7 @@ export function DocumentSignaturePanel({ doc, rows, projectName, canSend, canMan
         {row.signature_url && <SignatureThumbnail path={row.signature_url} />}
         <div className="flex gap-1 ml-auto">
           {canSend && row.status === 'pending' && <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => sendTo([row.personnel_id])}>Remind</Button>}
+          {isManager && row.status === 'pending' && <MarkSignedOnSite target={{ kind: 'document', signatureId: row.id }} name={row.name} what={doc.file_name} onDone={() => qc.invalidateQueries({ queryKey: ['document-signatures', doc.project_id] })} />}
           {canManage && row.status === 'signed' && <Button size="sm" variant="outline" title="Download signed copy" disabled={downloading !== null} onClick={async () => { setDownloading(row.id); try { await downloadSignedDocument(doc, row, projectName); } catch (e) { toast.error(e instanceof Error ? e.message : 'Download failed'); } finally { setDownloading(null); } }}>{downloading === row.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}<span className="ml-1">Signed copy</span></Button>}
         </div>
       </div>)}

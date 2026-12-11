@@ -1,6 +1,8 @@
 // Everything the public apply page shows about a job is derived here from what staff typed.
 // Nothing is invented: requirements are only the staff's own "must…/required…" phrases.
 
+import { cityState } from "@/lib/inviteMessage";
+
 export type ApplyLang = "en" | "es";
 export interface PolishedBlock { bullets: string[]; requirements: string[] }
 export interface PolishedDescription { source: string; en: PolishedBlock; es: PolishedBlock }
@@ -28,7 +30,7 @@ export const APPLY_TEXT = {
     requirements: "Requirements", payAtHire: "Pay discussed at hire", perHour: "/hr",
     perDiem: (a: string) => `Per diem ${a}/day`, lodging: "Lodging provided", lodgingStipend: "Lodging stipend",
     meals: "Meals provided", mob: "Travel to and from site paid", weekly: "Weekly pay",
-    trust: "Takes about 2 minutes · We'll text you · Reply STOP anytime", questions: "Questions? Call", privacy: "Privacy",
+    trust: "Takes about 2 minutes · We'll text you · Reply STOP anytime", questions: "Questions? Text us at", privacy: "Privacy",
     cont: "Continue", startNew: "Start a new application",
   },
   es: {
@@ -37,12 +39,11 @@ export const APPLY_TEXT = {
     requirements: "Requisitos", payAtHire: "El pago se habla al contratar", perHour: "/h",
     perDiem: (a: string) => `Viáticos ${a}/día`, lodging: "Alojamiento incluido", lodgingStipend: "Ayuda para alojamiento",
     meals: "Comidas incluidas", mob: "Viaje de ida y vuelta pagado", weekly: "Pago semanal",
-    trust: "Toma unos 2 minutos · Te enviamos un texto · Responde STOP cuando quieras", questions: "¿Preguntas? Llama al", privacy: "Privacidad",
+    trust: "Toma unos 2 minutos · Te enviamos un texto · Responde STOP cuando quieras", questions: "¿Preguntas? Envíanos un mensaje al", privacy: "Privacidad",
     cont: "Continuar", startNew: "Empezar una solicitud nueva",
   },
 } as const;
 
-export const COMPANY_PHONE = "281-748-3832";
 /** 1200x630 crop of the company hero photo, absolute so link previews can load it. */
 export const APPLY_SHARE_IMAGE = "https://fairfieldrg.com/__l5e/assets-v1/de577c03-f7db-4d47-80d3-3c68f68c11e1/job-site-share-1200x630.jpg";
 
@@ -87,9 +88,8 @@ export function jobContent(to: ApplyTaskOrder, lang: ApplyLang): PolishedBlock {
 
 /** City, ST from a free-typed address; the address itself when it has no commas. */
 export function shortLocation(address: string | null | undefined): string {
-  const addr = String(address ?? "").trim();
-  const parts = addr.split(",").map((s) => s.trim()).filter(Boolean);
-  return parts.length >= 2 ? `${parts[parts.length - 2]}, ${parts[parts.length - 1].split(" ")[0]}` : addr;
+  // "West Palm Beach Florida" / "Yuma, AZ 85365, USA" -> "West Palm Beach, FL" / "Yuma, AZ": city, comma, state code.
+  return cityState(address) || String(address ?? "").trim();
 }
 
 export function payLabel(p: ApplyPosition, lang: ApplyLang): string {

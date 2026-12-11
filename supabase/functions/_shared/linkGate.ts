@@ -2,18 +2,25 @@
 // forwarded, screenshotted or opened on a shared phone, so a link alone never reveals anything about the
 // person. Until this device has entered a one-time code sent to the phone (or email) on file, an endpoint may
 // return only job facts plus `lockedInfo` (masked last 4 digits). After the code, the device is remembered for
-// that contact for 14 days through a random key kept in the browser's storage; only its hash is stored.
+// that contact for 14 days (90 for signing links, 180 for punch links) through a random key kept in the browser's storage; only its hash is stored.
 // Texas CUBI / Illinois BIPA and TCPA are not affected: the code text is a transactional reply to a tap.
 import { z } from 'npm:zod@3';
 import { sha256Hex, normPhone } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
 
 export const DEVICE_DAYS = 14;
+/** Signing links are used daily, so their devices are remembered longer; punch devices longer still. */
+export const SIGNING_DEVICE_DAYS = 90;
+export const PUNCH_DEVICE_DAYS = 180;
+export const LONG_KINDS = ['punch', 'timesheet', 'document'] as const;
+export const isLongKind = (k: string) => (LONG_KINDS as readonly string[]).includes(k);
+export const deviceDays = (k: string) => (k === 'punch' ? PUNCH_DEVICE_DAYS : isLongKind(k) ? SIGNING_DEVICE_DAYS : DEVICE_DAYS);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const CODE_MINUTES = 10;
 export const MAX_CODES_PER_LINK_PER_HOUR = 3;
 export const MAX_CODES_PER_CONTACT_PER_HOUR = 5;
 export const MAX_CODE_ATTEMPTS = 5;
-export const LINK_KINDS = ['invite', 'apply_link', 'quick', 'confirm', 'profile', 'edit', 'onboarding'] as const;
+export const LINK_KINDS = ['invite', 'apply_link', 'quick', 'confirm', 'profile', 'edit', 'onboarding', 'punch', 'timesheet', 'document'] as const;
 export type LinkKind = typeof LINK_KINDS[number];
 
 /** Device keys the browser holds (random, never the link). */
@@ -41,9 +48,10 @@ export function lockedInfo(contacts: Contact[]) {
 }
 
 // deno-lint-ignore no-explicit-any
-export async function deviceOk(db: any, contacts: Contact[], devices?: string[] | null): Promise<boolean> {
+export async function deviceOk(db: any, contacts: Contact[], devices?: string[] | null, kind?: LinkKind): Promise<boolean> {
   if (!contacts.length || !devices?.length) return false;
-  const { data, error } = await db.rpc('_link_device_ok', { p_contacts: contacts.map((c) => c.value), p_devices: devices });
+  // Signing and punch links accept a device for its whole remembered period; other links only 14 days after the code.
+  const { data, error } = await db.rpc(kind && isLongKind(kind) ? '_link_device_ok_long' : '_link_device_ok', { p_contacts: contacts.map((c) => c.value), p_devices: devices });
   if (error) throw error;
   return data === true;
 }
@@ -99,6 +107,22 @@ export async function resolveLink(db: any, kind: LinkKind, token: string): Promi
   if (kind === 'edit') {
     const { data: a } = await db.from('applications').select('applicant_id').eq('edit_token', token).gt('edit_token_expires_at', now).maybeSingle();
     return a ? { linkHash, contacts: await personContacts(db, 'applicant', a.applicant_id) } : null;
+  }
+  if (kind === 'punch') {
+    if (!UUID.test(token)) return null;
+    const { data: t } = await db.from('site_checkin_tokens').select('personnel_id').eq('id', token).gt('expires_at', now).maybeSingle();
+    return t ? { linkHash, contacts: await personContacts(db, 'personnel', t.personnel_id) } : null;
+  }
+  if (kind === 'timesheet') {
+    if (!UUID.test(token)) return null;
+    const { data: r } = await db.from('timesheet_signature_requests').select('personnel_id, status').eq('token', token).gt('expires_at', now).maybeSingle();
+    return r && r.status !== 'cancelled' ? { linkHash, contacts: await personContacts(db, 'personnel', r.personnel_id) } : null;
+  }
+  if (kind === 'document') {
+    if (!UUID.test(token)) return null;
+    const { data: d } = await db.from('document_signatures').select('personnel_id, status, expires_at').eq('id', token).maybeSingle();
+    if (!d || !['pending', 'signed'].includes(d.status) || (d.expires_at && d.expires_at <= now)) return null;
+    return { linkHash, contacts: await personContacts(db, 'personnel', d.personnel_id) };
   }
   const { data: t } = await db.from('personnel_onboarding_tokens').select('personnel_id').eq('token', token).is('used_at', null).is('revoked_at', null).gt('expires_at', now).maybeSingle();
   return t ? { linkHash, contacts: await personContacts(db, 'personnel', t.personnel_id) } : null;

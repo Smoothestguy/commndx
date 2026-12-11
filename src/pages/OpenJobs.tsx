@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { cityState } from "@/lib/inviteMessage";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -13,10 +14,7 @@ type OpenPosting = {
   project_task_orders: { title: string | null; location_address: string | null; start_at: string | null; headcount_needed: number | null } | null;
 };
 
-const shortLocation = (addr?: string | null) => {
-  const parts = (addr || "").split(",").map((s) => s.trim()).filter(Boolean);
-  return parts.length >= 2 ? `${parts[parts.length - 2]}, ${parts[parts.length - 1].split(" ")[0]}` : addr || "";
-};
+const shortLocation = (addr?: string | null) => cityState(addr) || String(addr ?? '').trim() || null;
 
 /** Public list of open jobs. A referral link (?ref=CODE) lands here and the code follows the applicant into the form. */
 export default function OpenJobs() {

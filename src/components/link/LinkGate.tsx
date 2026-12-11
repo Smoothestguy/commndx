@@ -3,8 +3,8 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { COMPANY_PHONE } from "@/lib/applyPage";
-import { GATE_TEXT, checkLinkCode, startLinkCode, type LinkKind, type LinkLock } from "@/lib/linkGate";
+import { CompanyTextLink } from "@/components/contact/TextUs";
+import { GATE_TEXT, rememberDays, checkLinkCode, startLinkCode, type LinkKind, type LinkLock } from "@/lib/linkGate";
 
 interface Props {
   kind: LinkKind;
@@ -30,7 +30,7 @@ export function LinkGate({ kind, token, lang, lock, onVerified, onNotMe, notMeLa
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const checking = useRef(false);
-  const callLink = <a className="font-medium underline underline-offset-2" href={`tel:+1${COMPANY_PHONE.replace(/\D/g, "")}`}>{COMPANY_PHONE}</a>;
+  const callLink = <CompanyTextLink />;
 
   const send = async () => {
     setBusy("send"); setError(null); setCode("");
@@ -85,7 +85,7 @@ export function LinkGate({ kind, token, lang, lock, onVerified, onNotMe, notMeLa
             {busy === "check" ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" />{t.checking}</> : t.verify}
           </Button>
           <button type="button" className="mx-auto block min-h-11 text-center text-sm text-muted-foreground underline underline-offset-2" disabled={busy !== null} onClick={() => { void send(); }} data-testid="link-gate-resend">{t.resend}</button>
-          <p className="text-center text-xs text-muted-foreground">{t.remembered}</p>
+          <p className="text-center text-xs text-muted-foreground">{t.remembered(rememberDays(kind))}</p>
         </form>
       )}
       {error && <p id="link-gate-error" role="alert" className="text-sm font-medium text-destructive" data-testid="link-gate-error">{error}</p>}

@@ -5,7 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { SEO } from "@/components/SEO";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
 import { usePublicLang } from "@/lib/publicLang";
-import { COMPANY_PHONE, type ApplyLang } from "@/lib/applyPage";
+import { type ApplyLang } from "@/lib/applyPage";
+import { CompanyTextLink } from "@/components/contact/TextUs";
 
 // Public notice linked from the identity-photo consent on the apply page. It restates the consent terms and
 // how to ask for deletion. Legal note (comment only): written with Texas CUBI and Illinois BIPA in mind
@@ -22,7 +23,7 @@ const TEXT = {
       ["How long we keep it", "We delete it within one year after your last work with Fairfield, or sooner if you ask. Photos of people with no work for 12 months are flagged for review."],
       ["Your choices", "Giving the photo is your choice. If a job requires the identity photo, you need to consent to apply for that job; other jobs may let you apply without it. You can withdraw your consent and ask us to delete your photo at any time."],
     ],
-    deleteTitle: "How to request deletion", deleteText: "Call or email us and tell us your full name and mobile number. We will delete the photo and confirm.", call: "Call", email: "Email",
+    deleteTitle: "How to request deletion", deleteText: "Text or email us and tell us your full name and mobile number. We will delete the photo and confirm.", call: "Text", email: "Email",
   },
   es: {
     title: "Aviso de privacidad biométrica", updated: "Última actualización: diciembre de 2026", company: "Fairfield Response Group",
@@ -33,7 +34,7 @@ const TEXT = {
       ["Cuánto tiempo la guardamos", "La eliminamos dentro de un año después de tu último trabajo con Fairfield, o antes si lo pides. Las fotos de personas sin trabajo durante 12 meses se marcan para revisión."],
       ["Tus opciones", "Dar la foto es tu decisión. Si un trabajo requiere la foto de identidad, necesitas dar el consentimiento para aplicar a ese trabajo; otros trabajos pueden permitir aplicar sin ella. Puedes retirar tu consentimiento y pedirnos que eliminemos tu foto en cualquier momento."],
     ],
-    deleteTitle: "Cómo pedir la eliminación", deleteText: "Llámanos o escríbenos e indica tu nombre completo y tu número de celular. Eliminaremos la foto y te lo confirmaremos.", call: "Llamar", email: "Correo",
+    deleteTitle: "Cómo pedir la eliminación", deleteText: "Envíanos un mensaje de texto o un correo e indica tu nombre completo y tu número de celular. Eliminaremos la foto y te lo confirmaremos.", call: "Mensaje de texto", email: "Correo",
   },
 } as const;
 
@@ -47,7 +48,7 @@ export default function BiometricNotice() {
     const row = (Array.isArray(data) ? data[0] : data) as { phone?: string | null; email?: string | null } | null;
     return { phone: row?.phone || null, email: row?.email || null };
   } });
-  const phone = contact.data?.phone || COMPANY_PHONE, email = contact.data?.email || FALLBACK_EMAIL;
+  const email = contact.data?.email || FALLBACK_EMAIL;
   return (
     <>
       <SEO title={t.title} description="How Fairfield Response Group collects, uses, keeps and deletes identity photos." />
@@ -72,7 +73,7 @@ export default function BiometricNotice() {
             <h2 className="text-lg font-semibold text-foreground">{t.deleteTitle}</h2>
             <p className="leading-relaxed text-muted-foreground">{t.deleteText}</p>
             <p className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              <span>{t.call}: <a className="font-medium underline underline-offset-2" href={`tel:+1${phone.replace(/\D/g, "").slice(-10)}`}>{phone}</a></span>
+              <span>{t.call}: <CompanyTextLink /></span>
               <span>{t.email}: <a className="font-medium underline underline-offset-2" href={`mailto:${email}`}>{email}</a></span>
             </p>
           </section>

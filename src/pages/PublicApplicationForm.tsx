@@ -35,7 +35,7 @@ import { suggestEmailFix } from "@/lib/emailTypo";
 import { cleanName, normalizeEmail, normalizePhone, normalizeZip } from "@/lib/applyNormalize";
 import { captureAttribution } from "@/lib/applySource";
 import { SEO } from "@/components/SEO";
-import { ApplyBackground } from "@/components/apply/ApplyBackground";
+import { ApplyBackground, ApplyBandSpacer } from "@/components/apply/ApplyBackground";
 import { ApplyConsents } from "@/components/apply/ApplyConsents";
 import { ApplyHistory } from "@/components/apply/ApplyHistory";
 import { PROFILE_TEXT, cleanProfilePatch, missingRequired, type Gap, type GapKey, type ProfilePatch } from "@/lib/profileGaps";
@@ -1751,6 +1751,7 @@ export default function PublicApplicationForm() {
         <main className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-4">
           <AutoSpanish />
           <ApplyBrandHeader lang={lang} languageSelector={languageToggle} />
+          <ApplyBandSpacer />
           <Card className={cardClass}>
             <CardHeader className="text-center">
               <CheckCircle2 className="mx-auto mb-4 h-16 w-16 text-green-500" />
@@ -1857,6 +1858,7 @@ export default function PublicApplicationForm() {
         <ApplyBackground customUrl={theme.backgroundImage} />
         <main className={cn("relative z-10 mx-auto max-w-2xl space-y-5 px-4 py-6", stickyBar && "pb-28 sm:pb-8")}>
           <ApplyBrandHeader lang={lang} languageSelector={languageToggle} />
+          <ApplyBandSpacer />
 
           {/* The job: each fact once, positions with pay, the work, what we provide, requirements. Folds once the applicant starts. */}
           <ApplyJobOverview

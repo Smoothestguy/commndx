@@ -925,6 +925,13 @@
       "when": 1796950630787,
       "tag": "0131_lock_old_onboarding_link_call",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796952356093,
+      "tag": "0132_phase11_punch_binding_sign_gate",
+      "breakpoints": true
     }
   ]
 }

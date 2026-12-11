@@ -28,7 +28,7 @@ describe("apply page facts", () => {
   });
   test("link preview uses the same facts", () => {
     const d = shareDescription(TO, [{ position_label: "a", headcount: 3, advertised_pay_rate: 20 }]);
-    expect(d).toBe("$20/hr · Starts Dec 13 · West Palm Beach Florida · 3 days · 7 days/wk · 12 hrs/day · Apply in 2 minutes");
+    expect(d).toBe("$20/hr · Starts Dec 13 · West Palm Beach, FL · 3 days · 7 days/wk · 12 hrs/day · Apply in 2 minutes");
   });
 });
 

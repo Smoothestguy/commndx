@@ -9,8 +9,8 @@ import { insertPhoneProof, randomToken, sha256Hex } from '../_shared/applyShortc
 import { hashCode } from '../_shared/contactVerification.ts';
 import { sendText, siteUrl } from '../_shared/twilioSend.ts';
 import {
-  CODE_MINUTES, DEVICE_DAYS, LINK_KINDS, MAX_CODES_PER_CONTACT_PER_HOUR, MAX_CODES_PER_LINK_PER_HOUR, MAX_CODE_ATTEMPTS,
-  Devices, codeText, deviceOk, hintOf, lockedInfo, resolveLink, type Contact,
+  CODE_MINUTES, LINK_KINDS, MAX_CODES_PER_CONTACT_PER_HOUR, MAX_CODES_PER_LINK_PER_HOUR, MAX_CODE_ATTEMPTS,
+  Devices, codeText, deviceDays, deviceOk, hintOf, lockedInfo, resolveLink, type Contact,
 } from '../_shared/linkGate.ts';
 
 const Body = z.discriminatedUnion('action', [
@@ -99,10 +99,10 @@ Deno.serve(async (req) => {
     const device = randomToken(32);
     const ins = await db.from('link_devices').insert({
       contact_type: r.contact_type, contact: r.contact, token_hash: await sha256Hex(device), link_kind: r.link_kind,
-      expires_at: new Date(Date.now() + DEVICE_DAYS * 86400_000).toISOString(),
+      expires_at: new Date(Date.now() + deviceDays(r.link_kind) * 86400_000).toISOString(),
     });
     if (ins.error) throw ins.error;
-    return json({ verified: true, device });
+    return json({ verified: true, device, days: deviceDays(r.link_kind) });
   } catch (e) {
     console.error('[link-verify] failed', (e as { code?: string })?.code ?? (e as Error).message);
     return json({ error: 'Verification unavailable' }, 500);

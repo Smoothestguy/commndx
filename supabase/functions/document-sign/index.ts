@@ -5,11 +5,17 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { canSendSignatures, signatureExpired, validSignaturePng } from './rules.ts';
 import { kioskMedia } from '../_shared/kioskMedia.ts';
+import { Devices, deviceOk, lockedInfo, resolveLink } from '../_shared/linkGate.ts';
+// ROLLOUT ONLY: the page published before this change sends no device list and cannot show the code step.
+// True keeps that old page working until the new page is live; then this is set to false and redeployed.
+const LEGACY_PAGE_OK = true;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('kiosk_media'), token: z.string().uuid(), personnel_id: z.string().uuid(), stay_id: z.string().uuid(), selfie: z.string().min(1).max(2000000), signature: z.string().min(1).max(280000) }),
-  z.object({ action: z.literal('info'), token: z.string().uuid() }),
-  z.object({ action: z.literal('sign'), token: z.string().uuid(), signature_png_base64: z.string().min(1).max(280000), sign_name: z.string().trim().min(1).max(150), lat: z.number().min(-90).max(90).nullable().optional(), lng: z.number().min(-180).max(180).nullable().optional() }),
+  z.object({ action: z.literal('info'), token: z.string().uuid(), devices: Devices }),
+  // Supervisor fallback: admins and managers only, reason required, logged.
+  z.object({ action: z.literal('mark_onsite'), signature_id: z.string().uuid(), reason: z.string().trim().min(3).max(300), stamp_png_base64: z.string().min(1).max(280000) }),
+  z.object({ action: z.literal('sign'), token: z.string().uuid(), signature_png_base64: z.string().min(1).max(280000), sign_name: z.string().trim().min(1).max(150), lat: z.number().min(-90).max(90).nullable().optional(), lng: z.number().min(-180).max(180).nullable().optional(), devices: Devices }),
   z.object({ action: z.literal('send'), document_id: z.string().uuid(), personnel_ids: z.array(z.string().uuid()).min(1).max(100) }),
 ]);
 Deno.serve(async req => {
@@ -71,10 +77,49 @@ Deno.serve(async req => {
       }
       return json({ results });
     }
+    if (body.action === 'mark_onsite') {
+      const auth = req.headers.get('Authorization');
+      if (!auth?.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
+      const { data: who, error: whoError } = await db.auth.getUser(auth.slice(7));
+      if (whoError || !who?.user) return json({ error: 'Unauthorized' }, 401);
+      const { data: roles } = await db.from('user_roles').select('role').eq('user_id', who.user.id);
+      if (!(roles || []).some(r => r.role === 'admin' || r.role === 'manager')) return json({ error: 'Managers only' }, 403);
+      const { data: row, error: rowError } = await db.from('document_signatures').select('id,document_id,personnel_id,status').eq('id', body.signature_id).maybeSingle();
+      if (rowError) throw rowError;
+      if (!row) return json({ error: 'Request not found' }, 404);
+      if (row.status === 'signed') return json({ ok: true, already: true });
+      if (row.status !== 'pending') return json({ error: 'Status changed' }, 409);
+      const b = body.stamp_png_base64.replace(/^data:image\/png;base64,/, '');
+      let stamp: Uint8Array; try { stamp = Uint8Array.from(atob(b), c => c.charCodeAt(0)); } catch { return json({ error: 'Invalid stamp' }, 400); }
+      if (!validSignaturePng(stamp)) return json({ error: 'Invalid stamp' }, 400);
+      const [{ data: prof }, { data: person }, { data: doc }] = await Promise.all([
+        db.from('profiles').select('first_name,last_name').eq('id', who.user.id).maybeSingle(),
+        db.from('personnel').select('first_name,last_name').eq('id', row.personnel_id).maybeSingle(),
+        db.from('project_documents').select('file_name').eq('id', row.document_id).maybeSingle(),
+      ]);
+      const byName = `${prof?.first_name ?? ''} ${prof?.last_name ?? ''}`.trim() || who.user.email || 'Supervisor';
+      const path = `doc-signatures/${row.document_id}/${row.personnel_id}.png`, at = new Date().toISOString();
+      const { error: upErr } = await db.storage.from('project-documents').upload(path, stamp, { contentType: 'image/png', upsert: false });
+      if (upErr) return json({ error: 'A signature file already exists for this person.' }, 409);
+      const evidence = { method: 'supervisor_on_site', by: who.user.id, by_name: byName, reason: body.reason, at };
+      const { data: done, error: saveErr } = await db.from('document_signatures').update({ status: 'signed', signed_at: at, signature_url: path, sign_name: `${person?.first_name ?? ''} ${person?.last_name ?? ''}`.trim() || 'Signed on site', evidence }).eq('id', row.id).eq('status', 'pending').select('id').maybeSingle();
+      if (saveErr || !done) { await db.storage.from('project-documents').remove([path]); if (saveErr) throw saveErr; return json({ error: 'Status changed' }, 409); }
+      const { error: ae } = await db.from('audit_logs').insert({ user_id: who.user.id, user_email: who.user.email ?? '', action_type: 'mark_signed_on_site', resource_type: 'document_signature', resource_id: row.id,
+        changes_before: { status: 'pending' }, changes_after: { status: 'signed', signed_at: at }, success: true, metadata: { supervisor_name: byName, reason: body.reason, personnel_id: row.personnel_id, document_id: row.document_id, document: doc?.file_name, at } });
+      if (ae) console.error('document-sign audit failed', ae.message);
+      return json({ ok: true, signed_at: at, by_name: byName });
+    }
     const { data: signature, error: sigError } = await db.from('document_signatures').select('*').eq('id', body.token).maybeSingle();
     if (sigError) throw sigError;
     if (!signature || !['pending', 'signed'].includes(signature.status)) return json({ error: 'Signature link not available' }, 404);
     if (signatureExpired(signature.expires_at)) return json({ error: 'Signature link expired' }, 410);
+    // The link alone shows only the document title. The person, the document and signing need a code-verified device.
+    const link = await resolveLink(db, 'document', body.token);
+    if (!(LEGACY_PAGE_OK && body.devices === undefined) && (!link || !(await deviceOk(db, link.contacts, body.devices, 'document')))) {
+      const { data: d0 } = await db.from('project_documents').select('file_name').eq('id', signature.document_id).maybeSingle();
+      const lock = { ...lockedInfo(link?.contacts ?? []), title: d0?.file_name ?? null };
+      return body.action === 'info' ? json(lock) : json({ error: 'Verify this phone first', ...lock }, 403);
+    }
     if (body.action === 'info') {
       const [{ data: doc, error: docError }, { data: person, error: personError }, { count: fieldCount, error: fieldError }] = await Promise.all([
         db.from('project_documents').select('file_name,file_path,notes').eq('id', signature.document_id).single(),
@@ -103,7 +148,7 @@ Deno.serve(async req => {
       if (current?.status === 'signed') return json({ ok: true, signed_at: current.signed_at });
       return json({ error: 'Signature could not be saved. Please try again or contact the office.' }, 409);
     }
-    const { data: saved, error: saveError } = await db.from('document_signatures').update({ status: 'signed', signed_at: new Date().toISOString(), signature_url: path, sign_name: body.sign_name, sign_lat: body.lat ?? null, sign_lng: body.lng ?? null }).eq('id', signature.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).select('signed_at').maybeSingle();
+    const { data: saved, error: saveError } = await db.from('document_signatures').update({ status: 'signed', signed_at: new Date().toISOString(), signature_url: path, sign_name: body.sign_name, sign_lat: body.lat ?? null, sign_lng: body.lng ?? null, evidence: { method: 'code_verified_device', link: 'document', at: new Date().toISOString() } }).eq('id', signature.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).select('signed_at').maybeSingle();
     if (saveError || !saved) {
       const { data: current } = await db.from('document_signatures').select('status,signed_at').eq('id', signature.id).single();
       if (current?.status === 'signed') return json({ ok: true, signed_at: current.signed_at });

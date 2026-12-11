@@ -17,7 +17,8 @@ import { FormattedPhoneInput } from "@/components/form-builder/FormattedPhoneInp
 import { usePublicLang } from "@/lib/publicLang";
 import { LinkGate } from "@/components/link/LinkGate";
 import { isLocked, readDevices, type LinkLock } from "@/lib/linkGate";
-import { COMPANY_PHONE, type ApplyLang } from "@/lib/applyPage";
+import { type ApplyLang } from "@/lib/applyPage";
+import { CompanyTextLink } from "@/components/contact/TextUs";
 import { PPE_ITEMS, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +43,7 @@ const TEXT = {
     ride: "Do you need a ride to the site?", yes: "Yes", no: "No", emergency: "Emergency contact", emergencyName: "Their name", emergencyPhone: "Their phone",
     save: "Save", saved: "Saved. See you on site.", cant: "I can't make it", cantTitle: "Can't make it?", cantHelp: "Tell us so we can fill your spot. A reason helps but is optional.", reason: "Reason (optional)",
     cantSend: "Tell the office I can't make it", cancel: "Never mind", declined: "Thanks for telling us. The office has been notified that you can't make it.", declinedCall: "Changed your mind? Call",
-    expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Call", retry: "Try again",
+    expired: "This link is no longer active.", notFound: "We couldn't find this link.", problem: "Something went wrong. Please try again.", call: "Questions? Text us at", retry: "Try again",
   },
   es: {
     title: "Tu asignación", lockedTitle: "Asignación", seoDescription: "Confirma tu asignación con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, estás asignado a`, report: "Preséntate", role: "Puesto", shift: "Turno", day: "Día", night: "Noche", pickShift: "¿Qué turno vas a trabajar?",
@@ -52,7 +53,7 @@ const TEXT = {
     ride: "¿Necesitas transporte al sitio?", yes: "Sí", no: "No", emergency: "Contacto de emergencia", emergencyName: "Su nombre", emergencyPhone: "Su teléfono",
     save: "Guardar", saved: "Guardado. Nos vemos en el sitio.", cant: "No puedo ir", cantTitle: "¿No puedes ir?", cantHelp: "Avísanos para cubrir tu lugar. El motivo ayuda, pero es opcional.", reason: "Motivo (opcional)",
     cantSend: "Avisar a la oficina que no puedo ir", cancel: "Mejor no", declined: "Gracias por avisar. La oficina ya sabe que no puedes ir.", declinedCall: "¿Cambiaste de opinión? Llama al",
-    expired: "Este enlace ya no está activo.", notFound: "No encontramos este enlace.", problem: "Algo salió mal. Inténtalo de nuevo.", call: "¿Preguntas? Llama al", retry: "Intentar de nuevo",
+    expired: "Este enlace ya no está activo.", notFound: "No encontramos este enlace.", problem: "Algo salió mal. Inténtalo de nuevo.", call: "¿Preguntas? Envíanos un mensaje al", retry: "Intentar de nuevo",
   },
 } as const;
 
@@ -105,7 +106,7 @@ export default function AssignmentConfirm() {
   const decline = useMutation({ mutationFn: () => call({ action: "decline", token, reason: reason.trim() || undefined }), onSuccess: () => { setDeclining(false); void refresh(); } });
 
   const toggle = <ApplyLanguageToggle lang={lang} onChange={setLang} />;
-  const phoneLink = <a className="font-medium underline underline-offset-2" href={`tel:+1${COMPANY_PHONE.replace(/\D/g, "")}`}>{COMPANY_PHONE}</a>;
+  const phoneLink = <CompanyTextLink />;
   const shell = (children: React.ReactNode) => (
     <>
       <SEO title={t.title} description={t.seoDescription} noIndex />

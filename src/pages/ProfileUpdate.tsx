@@ -10,7 +10,7 @@ import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
 import { usePublicLang } from "@/lib/publicLang";
 import { LinkGate } from "@/components/link/LinkGate";
 import { isLocked } from "@/lib/linkGate";
-import { COMPANY_PHONE } from "@/lib/applyPage";
+import { CompanyTextLink } from "@/components/contact/TextUs";
 import { PROFILE_TEXT } from "@/lib/profileGaps";
 import { fetchProfileGaps } from "@/lib/profileUpdateApi";
 
@@ -23,7 +23,7 @@ export default function ProfileUpdate() {
   const t = PROFILE_TEXT[lang];
   // Same cache key as the panel, so the card and this page read one result.
   const q = useQuery({ queryKey: ["profile-gaps", token], enabled: token.length >= 20, retry: false, staleTime: 60_000, queryFn: () => fetchProfileGaps({ token }) });
-  const phone = <a className="font-medium underline underline-offset-2" href={`tel:+1${COMPANY_PHONE.replace(/\D/g, "")}`}>{COMPANY_PHONE}</a>;
+  const phone = <CompanyTextLink />;
 
   return (
     <>
@@ -62,7 +62,7 @@ export default function ProfileUpdate() {
               )}
             </>
           )}
-          <p className="pb-4 text-center text-xs text-muted-foreground">{lang === "es" ? "¿Preguntas? Llama al" : "Questions? Call"} {phone}</p>
+          <p className="pb-4 text-center text-xs text-muted-foreground">{lang === "es" ? "¿Preguntas? Envíanos un mensaje al" : "Questions? Text us at"} {phone}</p>
         </div>
       </main>
     </>

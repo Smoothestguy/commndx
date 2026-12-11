@@ -178,7 +178,21 @@ Deno.serve(async (req: Request) => {
     ];
 
     if (possibleSenders.length === 0) {
-      console.warn(`Unknown sender phone: ${phoneDigits}. Message not stored.`);
+      console.warn(`Unknown sender phone: ${phoneDigits}. No conversation to store it in.`);
+      // The company number is the public contact line, so a question from someone not on file must not be lost:
+      // office staff get a notification with the number and the text (keyword replies like JOBS are skipped).
+      if (!jobsReply && body && phoneDigits.length === 10) {
+        try {
+          const { data: staff } = await supabase.from("user_roles").select("user_id").in("role", ["admin", "manager"]);
+          const shown = `(${phoneDigits.slice(0, 3)}) ${phoneDigits.slice(3, 6)}-${phoneDigits.slice(6)}`;
+          const rows = [...new Set((staff ?? []).map((r: { user_id: string }) => r.user_id))].map((user_id) => ({
+            user_id, notification_type: "general", priority: "normal", group_key: `unknown_sms_${phoneDigits}`,
+            title: `Text from ${shown} (not on file)`, message: body.slice(0, 500), link_url: "/messages",
+            metadata: { kind: "unknown_inbound_sms", phone: phoneDigits, message_sid: messageSid },
+          }));
+          if (rows.length) await supabase.from("admin_notifications").insert(rows);
+        } catch (e) { console.error("Unknown sender alert failed", (e as Error).message); }
+      }
       return new Response(
         twiml(jobsReply),
         { headers: { ...corsHeaders, "Content-Type": "application/xml" } }

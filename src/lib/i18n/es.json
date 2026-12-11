@@ -1248,7 +1248,19 @@
   "¿Qué turno vas a trabajar?": "¿Qué turno vas a trabajar?",
   "• Uploaded": "• Subido",
   "▶ Go to www.irs.gov/FormW9 for instructions and the latest information.": "▶ Visita www.irs.gov/FormW9 para ver las instrucciones y la información más reciente.",
-  "✓ Verified (": "✓ Verificado ("
+  "✓ Verified (": "✓ Verificado (",
+  "Questions? Text us at": "¿Preguntas? Envíanos un mensaje al",
+  "¿Preguntas? Envíanos un mensaje al": "¿Preguntas? Envíanos un mensaje al",
+  "Text the office:": "Envía un mensaje a la oficina:",
+  "Envía un mensaje a la oficina:": "Envía un mensaje a la oficina:",
+  "Document to sign": "Documento para firmar",
+  "Documento para firmar": "Documento para firmar",
+  "This document is waiting for a signature.": "Este documento espera una firma.",
+  "Este documento espera una firma.": "Este documento espera una firma.",
+  "Text or email us and tell us your full name and mobile number. We will delete the photo and confirm.": "Envíanos un mensaje de texto o un correo e indica tu nombre completo y tu número de celular. Eliminaremos la foto y te lo confirmaremos.",
+  "Envíanos un mensaje de texto o un correo e indica tu nombre completo y tu número de celular. Eliminaremos la foto y te lo confirmaremos.": "Envíanos un mensaje de texto o un correo e indica tu nombre completo y tu número de celular. Eliminaremos la foto y te lo confirmaremos.",
+  "Text": "Mensaje de texto",
+  "Mensaje de texto": "Mensaje de texto"
  },
  "patterns": {
   "(XXX) XXX-{0}": "(XXX) XXX-{0}",
@@ -1263,6 +1275,8 @@
   "You must be within {0} of the job site to clock in. You are currently {1} away.": "Debes estar a no más de {0} del lugar de trabajo para registrar tu entrada. Actualmente estás a {1} de distancia.",
   "Your session will expire in about {0} minutes. Please complete and submit the form soon.": "Tu sesión vencerá en aproximadamente {0} minutos. Completa y envía el formulario pronto.",
   "Your session will expire in {0} minutes. Please complete and submit the form soon.": "Tu sesión vencerá en {0} minutos. Completa y envía el formulario pronto.",
-  "{0} — Timesheet signature": "{0} — Firma del registro de horas"
+  "{0} — Timesheet signature": "{0} — Firma del registro de horas",
+  "Firma tu hoja de horas de la semana del {0}": "Firma tu hoja de horas de la semana del {0}",
+  "Sign your timesheet for the week of {0}": "Firma tu hoja de horas de la semana del {0}"
  }
 }

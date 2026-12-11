@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
 import { LinkGate } from "@/components/link/LinkGate";
-import { COMPANY_PHONE } from "@/lib/applyPage";
+import { TextUs } from "@/components/contact/TextUs";
 import { usePublicLang } from "@/lib/publicLang";
 import type { LinkKind, LinkLock } from "@/lib/linkGate";
 
@@ -34,8 +34,7 @@ export function LinkGateScreen({ kind, token, lock, title, summary, onVerified }
           <LinkGate kind={kind} token={token} lang={lang} lock={lock} onVerified={onVerified} />
         </CardContent></Card>
         <p className="pb-4 text-center text-xs text-muted-foreground">
-          {lang === "es" ? "¿Preguntas? Llama al" : "Questions? Call"}{" "}
-          <a className="font-medium underline underline-offset-2" href={`tel:+1${COMPANY_PHONE.replace(/\D/g, "")}`}>{COMPANY_PHONE}</a>
+          <TextUs lang={lang} />
         </p>
       </div>
     </main>

@@ -4,6 +4,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { SignaturePad } from '@/components/documents/SignaturePad';
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, Loader2, PenLine } from 'lucide-react';
+import { isLocked, readDevices, type LinkLock } from '@/lib/linkGate';
+import { LinkGate } from '@/components/link/LinkGate';
+import { TextUs } from '@/components/contact/TextUs';
+import { usePublicLang } from '@/lib/publicLang';
 
 type Stay = { in: string | null; out: string | null };
 type Day = { date: string; signed: boolean; stays: Stay[] };
@@ -17,9 +21,14 @@ export default function TimesheetSign() {
   const { token } = useParams();
   const [info, setInfo] = useState<Info | null>(null), [err, setErr] = useState(''), [saving, setSaving] = useState<string | null>(null);
   const [ink, setInk] = useState<string | null>(null);
+  // Until this phone enters the texted code, the link shows only the site and the week: no name, days or hours.
+  const [lock, setLock] = useState<(LinkLock & { location?: string; brand?: string | null; week_of?: string }) | null>(null);
+  const { lang } = usePublicLang();
   const navigate = useNavigate();
   const replaced = !!(useLocation().state as { replaced?: boolean } | null)?.replaced;
-  const load = useCallback(() => { setErr(''); setInfo(null); return supabase.functions.invoke('timesheet-signature', { body: { action: 'info', token } }).then(({ data, error }) => {
+  const load = useCallback(() => { setErr(''); setInfo(null); return supabase.functions.invoke('timesheet-signature', { body: { action: 'info', token, devices: readDevices() } }).then(({ data, error }) => {
+    if (isLocked(data)) { setLock(data); return; }
+    setLock(null);
     // An older, replaced link forwards to this person's current link instead of dead-ending.
     if (data?.next_token) { navigate(`/timesheet-sign/${data.next_token}`, { replace: true, state: { replaced: true } }); return; }
     if (error || data?.error) setErr('This link was replaced or is no longer active. Please use the newest text we sent you. / Este enlace fue reemplazado o ya no está activo. Use el mensaje más reciente.'); else setInfo(data);
@@ -28,7 +37,7 @@ export default function TimesheetSign() {
   const sign = async (date: string) => {
     if (!ink) return;
     setSaving(date); setErr('');
-    const { data, error } = await supabase.functions.invoke('timesheet-signature', { body: { action: 'sign', token, date, signature_png_base64: ink } });
+    const { data, error } = await supabase.functions.invoke('timesheet-signature', { body: { action: 'sign', token, date, signature_png_base64: ink, devices: readDevices() } });
     setSaving(null);
     if (data?.next_token) { navigate(`/timesheet-sign/${data.next_token}`, { replace: true, state: { replaced: true } }); return; }
     if (error || data?.error) setErr('Could not save your signature. Try again. / No se pudo guardar.');
@@ -38,6 +47,16 @@ export default function TimesheetSign() {
   const allDone = !!info && left.length === 0;
   const timed = info?.show_times !== false;
   useEffect(() => { if (info?.brand) document.title = `${info.brand} — Timesheet signature`; }, [info?.brand]);
+  if (lock && token) {
+    const week = lock.week_of ? new Date(`${lock.week_of}T12:00:00Z`).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '';
+    return <main lang={lang} className="min-h-dvh bg-background p-4 flex justify-center"><div className="w-full max-w-md space-y-4" data-testid="timesheet-gate">
+      <p className="text-sm font-semibold text-primary">{lock.brand || 'Fairfield Response Group'}</p>
+      {lock.location && <p className="font-medium">{lock.location}</p>}
+      <h1 className="text-xl font-semibold">{lang === 'es' ? `Firma tu hoja de horas de la semana del ${week}` : `Sign your timesheet for the week of ${week}`}</h1>
+      <LinkGate kind="timesheet" token={token} lang={lang} lock={lock} onVerified={() => { void load(); }} />
+      <p className="pb-4 text-center text-xs text-muted-foreground"><TextUs lang={lang} /></p>
+    </div></main>;
+  }
   return <main className="min-h-dvh bg-background p-4 flex justify-center"><div className="w-full max-w-md landscape:max-w-none space-y-4">
     {info?.brand && <p className="text-sm font-semibold text-primary">{info.brand}</p>}
     <h1 className="text-xl font-semibold">Timesheet signature / Firma de hoja de horas</h1>

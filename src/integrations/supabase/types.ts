@@ -3688,6 +3688,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           document_id: string
+          evidence: Json | null
           expires_at: string
           id: string
           personnel_id: string
@@ -3704,6 +3705,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           document_id: string
+          evidence?: Json | null
           expires_at?: string
           id?: string
           personnel_id: string
@@ -3719,6 +3721,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           document_id?: string
+          evidence?: Json | null
           expires_at?: string
           id?: string
           personnel_id?: string
@@ -12784,6 +12787,7 @@ export type Database = {
       timesheet_presence_signatures: {
         Row: {
           created_at: string
+          evidence: Json | null
           id: string
           location_id: string
           personnel_id: string
@@ -12796,6 +12800,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          evidence?: Json | null
           id?: string
           location_id: string
           personnel_id: string
@@ -12807,6 +12812,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          evidence?: Json | null
           id?: string
           location_id?: string
           personnel_id?: string
@@ -14169,6 +14175,7 @@ export type Database = {
           scheduled_end_at: string | null
           scheduled_start_at: string | null
           selfie_url: string | null
+          signature_evidence: Json | null
           signature_url: string | null
           signed_at: string | null
           synced_late: boolean
@@ -14204,6 +14211,7 @@ export type Database = {
           scheduled_end_at?: string | null
           scheduled_start_at?: string | null
           selfie_url?: string | null
+          signature_evidence?: Json | null
           signature_url?: string | null
           signed_at?: string | null
           synced_late?: boolean
@@ -14238,6 +14246,7 @@ export type Database = {
           scheduled_end_at?: string | null
           scheduled_start_at?: string | null
           selfie_url?: string | null
+          signature_evidence?: Json | null
           signature_url?: string | null
           signed_at?: string | null
           synced_late?: boolean
@@ -15001,6 +15010,10 @@ export type Database = {
         Args: { p_contacts: string[]; p_devices: string[] }
         Returns: boolean
       }
+      _link_device_ok_long: {
+        Args: { p_contacts: string[]; p_devices: string[] }
+        Returns: boolean
+      }
       _names_similar: {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean
@@ -15014,6 +15027,11 @@ export type Database = {
           reason: string
         }[]
       }
+      _punch_bind_device: {
+        Args: { p_device: string; p_personnel: string }
+        Returns: undefined
+      }
+      _punch_contacts: { Args: { p_personnel: string }; Returns: string[] }
       _punch_core:
         | {
             Args: {
@@ -15041,6 +15059,10 @@ export type Database = {
             }
             Returns: Json
           }
+      _punch_device_state: {
+        Args: { p_devices: string[]; p_personnel: string }
+        Returns: Json
+      }
       _recall_candidates_core: {
         Args: { p_task_order_id: string }
         Returns: {
@@ -15698,7 +15720,10 @@ export type Database = {
         Args: { p_registration_id: string }
         Returns: string
       }
-      get_site_checkin_info: { Args: { p_token: string }; Returns: Json }
+      get_site_checkin_info: {
+        Args: { p_devices?: string[]; p_token: string }
+        Returns: Json
+      }
       get_vendor_id_for_user: { Args: { _user_id: string }; Returns: string }
       get_vendor_onboarding_info: { Args: { p_token: string }; Returns: Json }
       get_workforce_invite: {
@@ -16026,6 +16051,10 @@ export type Database = {
           phone: string
         }[]
       }
+      punch_link_gate: {
+        Args: { p_devices: string[]; p_token: string }
+        Returns: Json
+      }
       purge_archived_applicants: {
         Args: { p_confirmation: string; p_export_id: string }
         Returns: number
@@ -16221,6 +16250,7 @@ export type Database = {
         Args: {
           p_accuracy?: number
           p_at?: string
+          p_devices?: string[]
           p_early_reason?: string
           p_lat?: number
           p_late_reason?: string

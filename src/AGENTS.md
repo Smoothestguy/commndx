@@ -54,3 +54,7 @@
 - Worker-facing screens with English in code get Spanish from `src/lib/i18n/es.json` via `AutoSpanish`/`WorkerLanguage`; after adding text to a file listed in `scripts/i18n/files.ts`, run `bun scripts/i18n/translate.ts` (`i18n.test.js` fails otherwise). Staff-written job text goes through `usePublicTranslations`.
 - Link pages send `readDevices()` (`src/lib/linkGate.ts`) and render `LinkGate` when the server answers `locked`; never show personal data from a link alone.
 
+- Punch links: `SitePunch` sends `punchDevices()` (this phone's own key first) with every punch call; the server binds the first successful punch's key per worker (`link_devices` kind `punch_bind`, hash of key+contact) and answers `locked` on other phones, which render `LinkGate` kind `punch` and keep the queued punch. Names are "First L." from the server. Why: no code at 6am, but a forwarded link is useless.
+- Signing pages (`/timesheet-sign`, `/sign`) send `readDevices()` and render `LinkGate` on `locked`; supervisor fallback is `MarkSignedOnSite` (stamp image from `onSiteStamp.ts`, never a drawn signature).
+- Public contact number comes only from `src/lib/companyContact.ts` (`CompanyTextLink`, `TextUs`, `TextJobs`; sms: links, build-time default refreshed from `public-config`). Never hard-code a phone number or use tel: for it. Why: the line does not answer calls and personal numbers must not ship.
+- Apply photo is a contained top band (`ApplyBackground` + `ApplyBandSpacer`), never a full-screen cover or fixed background. Why: the 1600x585 panorama blew up and blurred on phones.

@@ -10,6 +10,7 @@
 // 302 straight to the normal apply URL.
 
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { cityState } from '../_shared/inviteMessage.ts';
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SITE = "https://fairfieldrg.com";
@@ -53,10 +54,7 @@ function esc(s: string): string {
 }
 
 function shortLocation(address?: string | null): string | null {
-  if (!address) return null;
-  const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
-  if (parts.length === 0) return null;
-  return parts.slice(-2).join(", ");
+  return cityState(address) || String(address ?? '').trim() || null;
 }
 
 function formatRate(n: number): string {

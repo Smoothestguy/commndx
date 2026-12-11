@@ -2,11 +2,15 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { validSignaturePng } from '../_shared/signatureRules.ts';
+import { Devices, deviceOk, lockedInfo, resolveLink } from '../_shared/linkGate.ts';
 import { LOOKBACK_DAYS, localDay, requestMessage, resendWaitMs, unsignedDates } from '../_shared/signatureBundle.ts';
 
 // Missing-signature requests for daily timesheets. One link per person + location covers every
 // unsigned worked date (multi-day). Staff actions are role-checked; public reads/writes are scoped
 // to one unexpired token and only to the dates that token lists.
+// ROLLOUT ONLY: the page published before this change sends no device list and cannot show the code step.
+// True keeps that old page working until the new page is live; then this is set to false and redeployed.
+const LEGACY_PAGE_OK = true;
 const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const hm = (iso: string | null, zone: string) => iso ? new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)) : null;
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -14,8 +18,10 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('missing'), location_id: z.string().uuid(), personnel_ids: z.array(z.string().uuid()).min(1).max(200) }),
   z.object({ action: z.literal('request'), location_id: z.string().uuid(), sheet_date: date.optional(), personnel_ids: z.array(z.string().uuid()).min(1).max(100), dry_run: z.boolean().optional(), date_from: date.optional(), date_to: date.optional(), show_times: z.boolean().optional(), presence_dates: z.array(date).min(1).max(31).optional() }),
   z.object({ action: z.literal('resend'), location_id: z.string().uuid(), personnel_id: z.string().uuid(), dry_run: z.boolean().optional() }),
-  z.object({ action: z.literal('info'), token: z.string().uuid() }),
-  z.object({ action: z.literal('sign'), token: z.string().uuid(), date: date.optional(), signature_png_base64: z.string().max(280000) }),
+  z.object({ action: z.literal('info'), token: z.string().uuid(), devices: Devices }),
+  z.object({ action: z.literal('sign'), token: z.string().uuid(), date: date.optional(), signature_png_base64: z.string().max(280000), devices: Devices }),
+  // Supervisor fallback when a worker cannot receive a code: admins and managers only, reason required, logged.
+  z.object({ action: z.literal('mark_onsite'), location_id: z.string().uuid(), personnel_id: z.string().uuid(), date, reason: z.string().trim().min(3).max(300), stamp_png_base64: z.string().min(1).max(280000) }),
 ]);
 
 async function trail(db: any, personnelId: string, locationId: string, from: string, to: string) {
@@ -40,7 +46,7 @@ Deno.serve(async req => {
     const v = parsed.data;
     const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
 
-    if (v.action === 'missing' || v.action === 'request' || v.action === 'resend') {
+    if (v.action === 'missing' || v.action === 'request' || v.action === 'resend' || v.action === 'mark_onsite') {
       const { data: u } = await db.auth.getUser((req.headers.get('Authorization') ?? '').replace(/^Bearer /, ''));
       if (!u?.user) return json({ error: 'Unauthorized' }, 401);
       const { data: roles } = await db.from('user_roles').select('role').eq('user_id', u.user.id).in('role', ['admin', 'manager', 'customer_ops']);
@@ -51,6 +57,31 @@ Deno.serve(async req => {
         const asUser = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
         const { data: ok } = await asUser.rpc('customer_ops_location_ok', { _location: v.location_id });
         if (ok !== true) return json({ error: 'Not authorized for this location' }, 403);
+      }
+      if (v.action === 'mark_onsite') {
+        if (!staff) return json({ error: 'Managers only' }, 403);
+        const { data: loc0, error: l0 } = await db.from('project_locations').select('name,timezone').eq('id', v.location_id).single(); if (l0) throw l0;
+        const z0 = loc0.timezone || 'America/Chicago';
+        const stays = await staysFor(db, v.personnel_id, v.location_id, v.date, z0);
+        if (!stays.length) return json({ error: 'No entry for that day' }, 409);
+        if (stays.some(s => s.signature_url)) return json({ ok: true, already: true });
+        const b = v.stamp_png_base64.replace(/^data:image\/png;base64,/, '');
+        let bytes: Uint8Array; try { bytes = Uint8Array.from(atob(b), c => c.charCodeAt(0)); } catch { return json({ error: 'Invalid stamp' }, 400); }
+        if (!validSignaturePng(bytes)) return json({ error: 'Invalid stamp' }, 400);
+        const { data: prof } = await db.from('profiles').select('first_name,last_name').eq('id', u.user.id).maybeSingle();
+        const byName = `${prof?.first_name ?? ''} ${prof?.last_name ?? ''}`.trim() || u.user.email || 'Supervisor';
+        const stay = stays[0], at = new Date().toISOString();
+        const path = `field-signatures/${v.personnel_id}/${stay.visit_personnel_id}.png`;
+        const { error: upErr } = await db.storage.from('project-documents').upload(path, bytes, { contentType: 'image/png', upsert: false });
+        if (upErr) { const { data: ex } = await db.storage.from('project-documents').download(path); if (!ex) return json({ error: 'Could not save' }, 409); }
+        const evidence = { method: 'supervisor_on_site', by: u.user.id, by_name: byName, reason: v.reason, at };
+        const { data: done, error: we } = await db.from('visit_personnel').update({ signature_url: path, signed_at: at, signature_evidence: evidence }).eq('id', stay.visit_personnel_id).is('signature_url', null).select('id').maybeSingle();
+        if (we) throw we;
+        if (!done) return json({ ok: true, already: true });
+        const { error: ae } = await db.from('audit_logs').insert({ user_id: u.user.id, user_email: u.user.email ?? '', action_type: 'mark_signed_on_site', resource_type: 'timesheet_signature', resource_id: stay.visit_personnel_id,
+          changes_after: { signature_url: path, signed_at: at }, success: true, metadata: { supervisor_name: byName, reason: v.reason, personnel_id: v.personnel_id, location_id: v.location_id, location: loc0.name, date: v.date, at } });
+        if (ae) console.error('timesheet-signature audit failed', ae.message);
+        return json({ ok: true, date: v.date, by_name: byName });
       }
       const dryRun = (v.action === 'request' || v.action === 'resend') && v.dry_run === true;
       const { data: loc, error: le } = await db.from('project_locations').select('name,timezone,worker_brand_name').eq('id', v.location_id).single(); if (le) throw le;
@@ -177,6 +208,15 @@ Deno.serve(async req => {
     ]);
     const zone = loc?.timezone || 'America/Chicago';
     const list = datesOf(r);
+    // The link alone shows only the site and the week. Names, days, hours and signing need a code-verified device.
+    const link = await resolveLink(db, 'timesheet', v.token);
+    const verified = (LEGACY_PAGE_OK && v.devices === undefined) || (!!link && await deviceOk(db, link.contacts, v.devices, 'timesheet'));
+    if (!verified) {
+      const first = new Date(`${list[0]}T12:00:00Z`); first.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7));
+      const lock = { ...lockedInfo(link?.contacts ?? []), location: loc?.name, brand: (loc?.worker_brand_name ?? '').trim() || null, week_of: first.toISOString().slice(0, 10) };
+      return v.action === 'info' ? json(lock) : json({ error: 'Verify this phone first', ...lock }, 403);
+    }
+    const evidence = { method: 'code_verified_device', link: 'timesheet', at: new Date().toISOString() };
     const { data: presRows } = await db.from('timesheet_presence_signatures').select('sign_date').eq('personnel_id', r.personnel_id).eq('location_id', r.location_id).in('sign_date', list);
     const presSet = new Set((presRows ?? []).map((x: any) => x.sign_date));
     const days = await Promise.all(list.map(async d => { const stays = await staysFor(db, r.personnel_id, r.location_id, d, zone); return { date: d, stays, signed: stays.some(s => s.signature_url) || presSet.has(d) }; }));
@@ -206,7 +246,7 @@ Deno.serve(async req => {
       const ppath = `field-signatures/${r.personnel_id}/presence-${r.location_id}-${day.date}.png`;
       const { error: pue } = await db.storage.from('project-documents').upload(ppath, bytes, { contentType: 'image/png', upsert: false });
       if (pue) { const { data: ex } = await db.storage.from('project-documents').download(ppath); if (!ex) return json({ error: 'Could not save signature' }, 409); }
-      const { error: pe } = await db.from('timesheet_presence_signatures').insert({ request_id: r.id, personnel_id: r.personnel_id, location_id: r.location_id, sign_date: day.date, signature_path: ppath });
+      const { error: pe } = await db.from('timesheet_presence_signatures').insert({ request_id: r.id, personnel_id: r.personnel_id, location_id: r.location_id, sign_date: day.date, signature_path: ppath, evidence });
       if (pe && pe.code !== '23505') throw pe;
       await markIfDone(day.date);
       console.log('timesheet-signature signed', { request_id: r.id, date: day.date, mode: 'presence' });
@@ -216,7 +256,7 @@ Deno.serve(async req => {
     const { error: ue } = await db.storage.from('project-documents').upload(path, bytes, { contentType: 'image/png', upsert: false });
     if (ue) { const { data: ex } = await db.storage.from('project-documents').download(path); if (!ex) return json({ error: 'Could not save signature' }, 409); }
     const now = new Date().toISOString();
-    const { error: we } = await db.from('visit_personnel').update({ signature_url: path, signed_at: now }).eq('id', first.visit_personnel_id).is('signature_url', null); if (we) throw we;
+    const { error: we } = await db.from('visit_personnel').update({ signature_url: path, signed_at: now, signature_evidence: evidence }).eq('id', first.visit_personnel_id).is('signature_url', null); if (we) throw we;
     if (list.length === 1) await db.from('timesheet_signature_requests').update({ visit_personnel_id: first.visit_personnel_id }).eq('id', r.id);
     await markIfDone(day.date);
     console.log('timesheet-signature signed', { request_id: r.id, date: day.date, mode: 'timed' });
