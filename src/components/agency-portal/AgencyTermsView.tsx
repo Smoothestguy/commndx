@@ -35,7 +35,7 @@ export function AgencyTermsView({ terms: t }: { terms: AgencyTerms }) {
         <Row label="Company documents required">{t.company_requirements.length ? <ul className="list-disc pl-5">{t.company_requirements.map((r) => <li key={r.key}>{r.label}</li>)}</ul> : 'None'}</Row>
         <Row label="Required for each worker">{t.worker_requirements.length ? <ul className="list-disc pl-5">{t.worker_requirements.map((r) => <li key={r.key}>{r.label}</li>)}</ul> : 'None'}</Row>
       </dl>
-      {t.terms_text && <div><h3 className="mb-2 text-sm font-medium">Terms</h3><p className="whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-sm">{t.terms_text}</p></div>}
+      {t.terms_text && <div><h3 className="mb-2 text-sm font-medium">Additional terms</h3><p className="whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-sm">{t.terms_text}</p></div>}
     </div>
   );
 }

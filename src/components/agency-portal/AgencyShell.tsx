@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Loader2, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
@@ -38,6 +38,11 @@ export function AgencyShell() {
             <Button variant="outline" size="sm" className="min-h-10 shrink-0" onClick={out}><LogOut className="mr-1 h-4 w-4" aria-hidden />Sign out</Button>
           </div>
         </div>
+        <nav aria-label="Agency portal" className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2">
+          {[['/vendor/agency', 'Task orders'], ['/vendor/agency/team', 'Team']].map(([to, label]) => (
+            <NavLink key={to} to={to} end={to === '/vendor/agency'} className={({ isActive }) => `inline-flex min-h-10 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium ${isActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</NavLink>
+          ))}
+        </nav>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6"><Outlet context={{ me: me.data } satisfies AgencyOutlet} /></main>
     </div>

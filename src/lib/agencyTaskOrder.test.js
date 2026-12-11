@@ -1,7 +1,7 @@
 import {it,expect} from 'bun:test';
 import {termsState,readyForProposals,positionProblem,forbiddenKeysIn,clock12,requirementKey} from './agencyTaskOrder';
 
-it('terms must be accepted on the current version before anyone can be proposed',()=>{
+it('signing is tracked per version but does not block proposals; a draft or closed order does',()=>{
  const docs=[{key:'coi',label:'COI',on_file:true}];
  expect(termsState({status:'draft',current_version:0,accepted_version:null})).toBe('draft');
  expect(termsState({status:'issued',current_version:1,accepted_version:null})).toBe('awaiting');
@@ -11,8 +11,10 @@ it('terms must be accepted on the current version before anyone can be proposed'
  // edited after issue: the agency still has the old version
  expect(termsState({status:'accepted',current_version:1,accepted_version:1,changed_since_issue:true})).toBe('changed');
  expect(readyForProposals('accepted',docs)).toBe(true);
- expect(readyForProposals('awaiting',docs)).toBe(false);
- expect(readyForProposals('changed',docs)).toBe(false);
+ expect(readyForProposals('awaiting',docs)).toBe(true);
+ expect(readyForProposals('changed',docs)).toBe(true);
+ expect(readyForProposals('draft',docs)).toBe(false);
+ expect(readyForProposals('closed',docs)).toBe(false);
 });
 it('required company documents must all be on file before proposals',()=>{
  expect(readyForProposals('accepted',[{key:'coi',label:'COI',on_file:true},{key:'w9',label:'W-9',on_file:false}])).toBe(false);

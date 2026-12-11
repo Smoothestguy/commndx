@@ -22,7 +22,7 @@ async function access<T>(body: Record<string, unknown>): Promise<T> {
 }
 export function useInviteAgencyUser(vendorId: string) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (v: { email: string; full_name: string; role: string }) => access<{ ok: true }>({ action: 'invite', vendor_id: vendorId, ...v }),
+  return useMutation({ mutationFn: (v: { email: string; full_name: string; role: string; phone?: string }) => access<{ ok: true }>({ action: 'invite', vendor_id: vendorId, ...v }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-users', vendorId] }) });
 }
 export function useRevokeAgencyUser(vendorId: string) {
@@ -121,6 +121,43 @@ export function useAcceptAgencyTerms() {
   }, onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-portal-task-orders'] }) });
 }
 export type CodeStart = { sent: boolean; verification_id?: string; reason?: string; minutes?: number };
-export type CodeCheck = { verified: boolean; reason?: string; minutes?: number; left?: number; access_token?: string; refresh_token?: string };
+export type CodeCheck = { verified: boolean; reason?: string; minutes?: number; left?: number; access_token?: string; refresh_token?: string; step?: 'phone'; verification_id?: string; phone_last4?: string };
 export const startAgencySignIn = (email: string) => access<CodeStart>({ action: 'start', email });
 export const checkAgencyCode = (verification_id: string, code: string) => access<CodeCheck>({ action: 'verify', verification_id, code });
+export const checkAgencyPhoneCode = (email: string, verification_id: string, code: string) => access<CodeCheck>({ action: 'verify_phone', email, verification_id, code });
+export const resendAgencyPhoneCode = (email: string) => access<CodeCheck>({ action: 'resend_phone', email });
+
+// ---- Agency team ---------------------------------------------------------------------------------------------
+export type TeamPerson = { id: string; first_name: string; last_name: string; phone_last4: string; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
+  link: { created_at: string; opened_at: string | null; completed_at: string | null; expires_at: string } | null };
+export function useAgencyTeam() {
+  return useQuery({ queryKey: ['agency-team'], queryFn: async () => {
+    const { data, error } = await supabase.rpc('agency_team_list'); if (error) throw error; return data as unknown as { people: TeamPerson[]; in_review: number };
+  } });
+}
+export function useAddAgencyWorker() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (v: { first: string; last: string; phone: string }) => {
+    const { data, error } = await supabase.rpc('agency_team_add', { p_first: v.first, p_last: v.last, p_phone: v.phone }); if (error) throw error;
+    return data as unknown as { status: 'added' | 'already_on_team' | 'review' };
+  }, onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-team'] }) });
+}
+export function useAgencyProfileLink() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (id: string) => {
+    const { data, error } = await supabase.rpc('agency_team_link', { p_personnel: id }); if (error) throw error; return data as unknown as { path: string; expires_days: number };
+  }, onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-team'] }) });
+}
+// FF side: additions that matched someone already on file.
+export type TeamRequest = { id: string; first_name: string; last_name: string; phone: string; reason: string | null; matched_personnel_id: string | null; created_at: string };
+export function useAgencyTeamRequests(vendorId?: string) {
+  return useQuery({ queryKey: ['agency-team-requests', vendorId], enabled: !!vendorId, queryFn: async () => {
+    const { data, error } = await supabase.from('agency_team_requests').select('id, first_name, last_name, phone, reason, matched_personnel_id, created_at').eq('vendor_id', vendorId!).eq('status', 'review').order('created_at');
+    if (error) throw error; return (data ?? []) as TeamRequest[];
+  } });
+}
+export function useHandleAgencyTeamRequest(vendorId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: async (id: string) => { const { error } = await supabase.from('agency_team_requests').update({ status: 'handled', handled_at: new Date().toISOString() }).eq('id', id); if (error) throw error; },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-team-requests', vendorId] }) });
+}

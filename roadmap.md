@@ -642,8 +642,10 @@
 
 # Staffing Agency Portal (plan approved Dec 11)
 - [x] Phase 1: agency accounts (email code, FF-admin invites), agency task orders with agency rates, versioned terms + e-signature, Vendor → Agency tab, site page list. Tested with ZZ TEST agencies only.
-- [ ] Phase 2: agency team and worker profiles (invite by link/text, profile behind phone code, link the existing 14 DOM people, requirement checklist)
+- [x] Phase 2 core: agency Team page (own people incl. the existing DOM people, add a worker with duplicate check, copy personal profile link, what each profile misses), FF review list for matches
+- [ ] Phase 2 rest: emergency contact, certifications, ID upload and languages on the worker profile; per-worker requirement checklist against the task order; optional FF-sent invite text
 - [ ] Phase 3: proposals up to headcount, FF review queue with bell notice, approve → site roster, unassign requests
 - [ ] Phase 4: hours per day/week, weekly statements at the agency rate, invoice → FF approval → vendor bill
-- [ ] Owner answers still open: sign-in code (email only in use), terms wording source (typed per task order in use), plus plan questions 2 and 4–10
+- [ ] Owner answers still open: plan questions 2 and 4–10
 - Not built in phase 1: agency uploading its own COI/W-9 (FF adds them under vendor Documents), a PDF copy of signed terms, switching off the old hours-only link
+- [x] Owner answers (Dec 11): agency admins sign in with email code + phone code, coordinators email only; no MSA (task order is the agreement), "Additional terms" box shown only when filled, signing optional ("Unsigned"), priority = phase 2 team onboarding

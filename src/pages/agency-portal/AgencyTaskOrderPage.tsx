@@ -31,7 +31,7 @@ export default function AgencyTaskOrderPage() {
     e.preventDefault();
     const signature = pad.current?.toDataURL() ?? '';
     accept.mutate({ id: o.id, version: o.version, sha256: o.sha256, name: name.trim(), title: title.trim(), signature },
-      { onSuccess: () => toast.success('Terms accepted'), onError: (err) => toast.error((err as Error).message) });
+      { onSuccess: () => toast.success('Task order signed'), onError: (err) => toast.error((err as Error).message) });
   };
   return (
     <div className="space-y-6">
@@ -42,14 +42,14 @@ export default function AgencyTaskOrderPage() {
       </div>
       {o.status !== 'closed' && !o.needs_acceptance && o.accepted && (
         <p className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 p-3 text-sm" data-testid="agency-accepted"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-          Accepted by {o.accepted.name}, {o.accepted.title}, on {new Date(o.accepted.at).toLocaleString()}.</p>
+          Signed by {o.accepted.name}, {o.accepted.title}, on {new Date(o.accepted.at).toLocaleString()}.</p>
       )}
       {o.status === 'closed' && <p className="rounded-md border p-3 text-sm">This task order is closed.</p>}
       <Card><CardContent className="p-4 sm:p-6"><AgencyTermsView terms={o.terms} /></CardContent></Card>
 
       {o.company_documents.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-lg">Company documents</CardTitle><CardDescription>Send missing documents to your Fairfield Response Group contact. Workers can be proposed once the terms are accepted and every document is on file.</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="text-lg">Company documents</CardTitle><CardDescription>Send missing documents to your Fairfield Response Group contact.</CardDescription></CardHeader>
           <CardContent><ul className="divide-y rounded-md border" data-testid="agency-docs">{o.company_documents.map((d) => (
             <li key={d.key} className="flex items-center justify-between gap-3 p-3 text-sm"><span className="min-w-0 break-words">{d.label}</span>
               <span className={d.on_file ? 'shrink-0 font-medium' : 'shrink-0 font-medium text-destructive'}>{d.on_file ? 'On file' : 'Missing'}</span></li>
@@ -59,10 +59,10 @@ export default function AgencyTaskOrderPage() {
 
       {o.status !== 'closed' && o.needs_acceptance && (
         <Card data-testid="agency-accept">
-          <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><CircleAlert className="h-5 w-5" aria-hidden />Accept these terms</CardTitle>
-            <CardDescription>{o.accepted ? `Version ${o.accepted.version} was accepted earlier. This updated version needs a new acceptance.` : 'Your agency cannot propose workers for this task order until the terms are accepted.'}</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><CircleAlert className="h-5 w-5" aria-hidden />Sign this task order</CardTitle>
+            <CardDescription>{o.accepted ? `Version ${o.accepted.version} was signed earlier. This updated version is unsigned.` : 'This task order is the agreement. It is unsigned. Signing is optional for now and does not hold anything up.'}</CardDescription></CardHeader>
           <CardContent>
-            {me.role !== 'agency_admin' ? <p className="text-sm">Only your agency admin can accept terms.</p> : (
+            {me.role !== 'agency_admin' ? <p className="text-sm">Only your agency admin can sign.</p> : (
               <form className="space-y-4" onSubmit={submit}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1"><Label htmlFor="accept-name">Your full name</Label><Input id="accept-name" value={name} maxLength={120} required onChange={(e) => setName(e.target.value)} /></div>
@@ -74,9 +74,9 @@ export default function AgencyTaskOrderPage() {
                 </div>
                 <div className="flex items-start gap-2">
                   <Checkbox id="accept-agree" checked={agree} onCheckedChange={(v) => setAgree(v === true)} className="mt-1" />
-                  <Label htmlFor="accept-agree" className="font-normal leading-snug">I am authorized to sign for {me.agency_name}, and I accept the rates, requirements and terms of version {o.version} shown above.</Label>
+                  <Label htmlFor="accept-agree" className="font-normal leading-snug">I am authorized to sign for {me.agency_name}, and I accept the rates and requirements of version {o.version} shown above.</Label>
                 </div>
-                <Button type="submit" className="min-h-11 w-full sm:w-auto" disabled={!canSubmit}>{accept.isPending ? 'Saving…' : 'Accept terms'}</Button>
+                <Button type="submit" className="min-h-11 w-full sm:w-auto" disabled={!canSubmit}>{accept.isPending ? 'Saving…' : 'Sign task order'}</Button>
               </form>
             )}
           </CardContent>

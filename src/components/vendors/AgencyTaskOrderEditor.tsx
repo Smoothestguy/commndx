@@ -109,14 +109,14 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
       <DialogContent className="max-h-[92vh] w-[calc(100vw-1rem)] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{order ? `${order.number} · ${vendorName}` : `New agency task order · ${vendorName}`}</DialogTitle>
-          <DialogDescription>What FF pays this agency at one site. The agency sees only this task order, never customer rates.</DialogDescription>
+          <DialogDescription>The task order is the agreement: what FF pays this agency at one site. The agency sees only this task order, never customer rates.</DialogDescription>
         </DialogHeader>
         {id && loaded.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : id && loaded.isError ? <p role="alert" className="text-sm text-destructive">Could not load this task order.</p> : (
           <div className="space-y-6">
             {order && <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant="outline">{closed ? 'Closed' : order.current_version === 0 ? 'Draft, not sent' : `Version ${order.current_version} issued`}</Badge>
-              {order.accepted_version === order.current_version && order.current_version > 0 && <Badge>Accepted by the agency</Badge>}
-              {order.current_version > 0 && order.accepted_version !== order.current_version && !closed && <Badge variant="secondary">Waiting for acceptance</Badge>}
+              {order.accepted_version === order.current_version && order.current_version > 0 && <Badge>Signed by the agency</Badge>}
+              {order.current_version > 0 && order.accepted_version !== order.current_version && !closed && <Badge variant="secondary">Unsigned</Badge>}
               {dirty && order.current_version > 0 && <span className="text-muted-foreground">Unsaved changes. The agency keeps seeing version {order.current_version} until you issue a new one.</span>}
             </div>}
 
@@ -192,8 +192,8 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
               <div className="space-y-1"><Label htmlFor="ato-cad">Timesheet approval</Label>
                 <Select value={d.timesheet_cadence} onValueChange={(timesheet_cadence) => set({ timesheet_cadence })}><SelectTrigger id="ato-cad"><SelectValue /></SelectTrigger>
                   <SelectContent>{Object.entries(CADENCE_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-1 sm:col-span-2"><Label htmlFor="ato-terms">Terms wording the agency accepts</Label>
-                <Textarea id="ato-terms" rows={6} value={d.terms_text} maxLength={20000} placeholder="Paste or type the terms for this task order." onChange={(e) => set({ terms_text: e.target.value })} /></div>
+              <div className="space-y-1 sm:col-span-2"><Label htmlFor="ato-terms">Additional terms (optional)</Label>
+                <Textarea id="ato-terms" rows={6} value={d.terms_text} maxLength={20000} placeholder="Leave empty unless this task order needs extra wording. Nothing is shown to the agency when it is empty." onChange={(e) => set({ terms_text: e.target.value })} /></div>
             </section>
 
             <section className="grid gap-4 sm:grid-cols-2" aria-label="Requirements">
@@ -211,10 +211,10 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
                       <p className="break-all text-xs text-muted-foreground">Fingerprint {v.sha256}</p>
                       {v.acceptance ? (
                         <div className="flex flex-wrap items-center gap-3">
-                          <span>Accepted by {v.acceptance.signer_name}, {v.acceptance.signer_title}, {new Date(v.acceptance.accepted_at).toLocaleString()}</span>
+                          <span>Signed by {v.acceptance.signer_name}, {v.acceptance.signer_title}, {new Date(v.acceptance.accepted_at).toLocaleString()}</span>
                           <img src={v.acceptance.signature_png} alt={`Signature of ${v.acceptance.signer_name}`} className="h-12 max-w-[12rem] rounded border bg-white object-contain" />
                         </div>
-                      ) : <p className="text-muted-foreground">{v.version === latest?.version ? 'Not accepted yet' : 'Replaced before it was accepted'}</p>}
+                      ) : <p className="text-muted-foreground">{v.version === latest?.version ? 'Unsigned' : 'Replaced before it was signed'}</p>}
                     </li>
                   ))}
                 </ul>
@@ -238,7 +238,7 @@ export function AgencyTaskOrderEditor({ vendorId, vendorName, orderId, onClose }
         <AlertDialog open={confirmIssue} onOpenChange={setConfirmIssue}>
           <AlertDialogContent>
             <AlertDialogHeader><AlertDialogTitle>Issue to {vendorName}?</AlertDialogTitle>
-              <AlertDialogDescription>The agency's portal will show this version with its rates and terms, and the agency admin must accept it before proposing anyone. {order && order.accepted_version ? 'The earlier acceptance stays on record but no longer counts.' : ''} No email or text is sent.</AlertDialogDescription></AlertDialogHeader>
+              <AlertDialogDescription>The agency's portal will show this version with its rates and terms, and the agency admin can sign it. Signing is optional for now: an unsigned task order blocks nothing. {order && order.accepted_version ? 'The earlier signature stays on record for its own version.' : ''} No email or text is sent.</AlertDialogDescription></AlertDialogHeader>
             <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => void doIssue()}>Issue</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

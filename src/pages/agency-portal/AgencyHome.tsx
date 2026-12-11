@@ -28,8 +28,8 @@ export default function AgencyHome() {
                   <p className="break-words text-sm text-muted-foreground">{[o.terms.site.name, o.terms.start_date ? formatLocalDate(o.terms.start_date) : null, `${o.terms.positions.reduce((n, p) => n + p.headcount, 0)} people`].filter(Boolean).join(' · ')}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {o.status === 'closed' ? <Badge variant="secondary">Closed</Badge>
-                      : o.needs_acceptance ? <Badge variant="destructive"><CircleAlert className="mr-1 h-3 w-3" aria-hidden />{o.accepted ? `Updated terms (v${o.version}) need acceptance` : 'Terms need acceptance'}</Badge>
-                      : <Badge><CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />Terms accepted (v{o.version})</Badge>}
+                      : o.needs_acceptance ? <Badge variant="outline"><CircleAlert className="mr-1 h-3 w-3" aria-hidden />{o.accepted ? `Updated (v${o.version}), unsigned` : 'Unsigned'}</Badge>
+                      : <Badge><CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />Signed (v{o.version})</Badge>}
                     {missing.length > 0 && <Badge variant="outline">Documents missing: {missing.length}</Badge>}
                   </div>
                 </Link>
@@ -50,7 +50,6 @@ export default function AgencyHome() {
           </CardContent>
         </Card>
       )}
-      <p className="text-sm text-muted-foreground">Team, proposals, hours and invoices will appear here as they are switched on.</p>
     </div>
   );
 }

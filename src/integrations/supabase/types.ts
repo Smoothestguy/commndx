@@ -303,11 +303,13 @@ export type Database = {
         Row: {
           activated_at: string | null
           email: string
+          email_verified_until: string | null
           full_name: string
           id: string
           invited_at: string
           invited_by: string | null
           last_sign_in_at: string | null
+          phone: string | null
           revoked_at: string | null
           revoked_by: string | null
           role: string
@@ -319,11 +321,13 @@ export type Database = {
         Insert: {
           activated_at?: string | null
           email: string
+          email_verified_until?: string | null
           full_name: string
           id?: string
           invited_at?: string
           invited_by?: string | null
           last_sign_in_at?: string | null
+          phone?: string | null
           revoked_at?: string | null
           revoked_by?: string | null
           role: string
@@ -334,11 +338,13 @@ export type Database = {
         Update: {
           activated_at?: string | null
           email?: string
+          email_verified_until?: string | null
           full_name?: string
           id?: string
           invited_at?: string
           invited_by?: string | null
           last_sign_in_at?: string | null
+          phone?: string | null
           revoked_at?: string | null
           revoked_by?: string | null
           role?: string
@@ -576,6 +582,66 @@ export type Database = {
           },
           {
             foreignKeyName: "agency_task_orders_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_team_requests: {
+        Row: {
+          created_at: string
+          first_name: string
+          handled_at: string | null
+          handled_by: string | null
+          handled_note: string | null
+          id: string
+          last_name: string
+          matched_applicant_id: string | null
+          matched_personnel_id: string | null
+          phone: string
+          reason: string | null
+          requested_by: string | null
+          status: string
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          first_name: string
+          handled_at?: string | null
+          handled_by?: string | null
+          handled_note?: string | null
+          id?: string
+          last_name: string
+          matched_applicant_id?: string | null
+          matched_personnel_id?: string | null
+          phone: string
+          reason?: string | null
+          requested_by?: string | null
+          status?: string
+          vendor_id: string
+        }
+        Update: {
+          created_at?: string
+          first_name?: string
+          handled_at?: string | null
+          handled_by?: string | null
+          handled_note?: string | null
+          id?: string
+          last_name?: string
+          matched_applicant_id?: string | null
+          matched_personnel_id?: string | null
+          phone?: string
+          reason?: string | null
+          requested_by?: string | null
+          status?: string
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_team_requests_vendor_id_fkey"
             columns: ["vendor_id"]
             isOneToOne: false
             referencedRelation: "vendors"
@@ -17013,6 +17079,12 @@ export type Database = {
         Args: { p_location?: string; p_vendor?: string }
         Returns: Json
       }
+      agency_team_add: {
+        Args: { p_first: string; p_last: string; p_phone: string }
+        Returns: Json
+      }
+      agency_team_link: { Args: { p_personnel: string }; Returns: Json }
+      agency_team_list: { Args: Record<PropertyKey, never>; Returns: Json }
       agency_vendor_for: { Args: { _user: string }; Returns: string }
       ai_usage_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       ai_watch_scan: {

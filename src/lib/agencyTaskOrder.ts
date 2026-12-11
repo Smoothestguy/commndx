@@ -19,7 +19,6 @@ export type CompanyDoc = Requirement & { on_file: boolean };
 export const COMPANY_REQUIREMENTS: Requirement[] = [
   { key: 'coi', label: 'Certificate of insurance (COI)' },
   { key: 'w9', label: 'Agency W-9' },
-  { key: 'msa', label: 'Signed MSA or terms' },
 ];
 export const WORKER_REQUIREMENTS: Requirement[] = [
   { key: 'gov_id', label: 'Government ID' },
@@ -39,10 +38,13 @@ export function termsState(o: { status: string; current_version: number; accepte
   return o.accepted_version === o.current_version ? 'accepted' : 'awaiting';
 }
 export const TERMS_LABEL: Record<TermsState, string> = {
-  draft: 'Draft, not sent', changed: 'Edited, issue a new version', awaiting: 'Waiting for the agency to accept', accepted: 'Terms accepted', closed: 'Closed',
+  draft: 'Draft, not sent', changed: 'Edited, issue a new version', awaiting: 'Unsigned', accepted: 'Signed', closed: 'Closed',
 };
-/** Workers can be proposed only on accepted, unchanged terms with every required company document on file. */
-export const readyForProposals = (state: TermsState, docs: CompanyDoc[]) => state === 'accepted' && docs.every((d) => d.on_file);
+/**
+ * The task order itself is the agreement (owner: there is no master agreement) and signing does not block anything for now:
+ * workers can be proposed on any issued, open task order once every required company document is on file.
+ */
+export const readyForProposals = (state: TermsState, docs: CompanyDoc[]) => state !== 'draft' && state !== 'closed' && docs.every((d) => d.on_file);
 
 export const money = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? '' : `$${Number(n).toFixed(2)}`);
 /** "07:00" -> "7:00 AM". Anything else is returned as typed. */
