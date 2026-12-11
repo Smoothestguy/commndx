@@ -5,7 +5,7 @@ import { FLOW_TEXT } from "@/lib/applyFlow";
 /** English / Español. The whole apply flow follows this one choice; it is remembered on the device. */
 export function ApplyLanguageToggle({ lang, onChange }: { lang: ApplyLang; onChange: (l: ApplyLang) => void }) {
   return (
-    <div role="radiogroup" aria-label={FLOW_TEXT[lang].language} className="inline-flex shrink-0 rounded-full border border-white/20 bg-black/40 p-0.5" data-testid="apply-language">
+    <div role="radiogroup" aria-label={FLOW_TEXT[lang].language} className="inline-flex shrink-0 rounded-full border border-white/20 bg-black/60 p-0.5" data-testid="apply-language">
       {(["en", "es"] as const).map((l) => (
         <button
           key={l}

@@ -1719,7 +1719,8 @@ export default function PublicApplicationForm() {
   };
 
   // Template background (when staff set one) replaces the company photo; otherwise the hero is used.
-  const cardClass = "border-white/10 bg-background/92 shadow-xl";
+  // The apply flow is always dark over the photo (`dark` on the shell), whatever theme the browser remembers.
+  const cardClass = "border-white/10 bg-background/95 shadow-xl";
 
   if (isLoading) {
     return (
@@ -1746,7 +1747,7 @@ export default function PublicApplicationForm() {
 
   if (submitted) {
     return (
-      <div className="relative min-h-screen" style={{ fontFamily: theme.fontFamily || "inherit" }}>
+      <div className="dark relative min-h-[100dvh] bg-[#0e1418] text-foreground [&_.text-destructive]:text-red-400" data-testid="apply-shell" style={{ fontFamily: theme.fontFamily || "inherit" }}>
         <ApplyBackground customUrl={theme.backgroundImage} />
         <main className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-4">
           <AutoSpanish />
@@ -1854,7 +1855,7 @@ export default function PublicApplicationForm() {
         description={shareDescription(taskOrder as any, positions as any).slice(0, 200)}
         image={APPLY_SHARE_IMAGE}
       />
-      <div className="relative min-h-screen" style={{ fontFamily: theme.fontFamily || "inherit" }}>
+      <div className="dark relative min-h-[100dvh] bg-[#0e1418] text-foreground [&_.text-destructive]:text-red-400" data-testid="apply-shell" style={{ fontFamily: theme.fontFamily || "inherit" }}>
         <ApplyBackground customUrl={theme.backgroundImage} />
         <main className={cn("relative z-10 mx-auto max-w-2xl space-y-5 px-4 py-6", stickyBar && "pb-28 sm:pb-8")}>
           <ApplyBrandHeader lang={lang} languageSelector={languageToggle} />
@@ -1874,15 +1875,15 @@ export default function PublicApplicationForm() {
           {/* Entry choice: first thing under the job */}
           {showEntry && (
             <section aria-label={t.entryNew} className="grid gap-3 sm:grid-cols-2" data-testid="apply-entry">
-              {linkState === "invalid" && <p className="text-sm text-white/90 sm:col-span-2">{t.linkInvalid}</p>}
-              {inviteNotice && <p role="status" className="rounded-lg bg-background/92 px-4 py-3 text-sm text-foreground sm:col-span-2" data-testid="invite-notice">{inviteNotice}</p>}
+              {linkState === "invalid" && <p className="rounded-lg bg-black/55 px-3 py-2 text-sm text-white sm:col-span-2">{t.linkInvalid}</p>}
+              {inviteNotice && <p role="status" className="rounded-lg bg-background/95 px-4 py-3 text-sm text-foreground sm:col-span-2" data-testid="invite-notice">{inviteNotice}</p>}
               <button type="button" onClick={startNew} data-testid="entry-new"
                 className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-xl bg-primary px-5 py-4 text-left text-black shadow-lg transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]">
                 <span className="flex items-center gap-2 text-lg font-bold"><UserPlus aria-hidden className="h-5 w-5" />{t.entryNew}</span>
                 <span className="text-sm font-medium">{t.entryNewSub}</span>
               </button>
               <button type="button" onClick={() => setReturningStep(true)} data-testid="entry-returning"
-                className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-xl border-2 border-white/40 bg-background/92 px-5 py-4 text-left text-foreground shadow-lg transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]">
+                className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-xl border-2 border-white/40 bg-background/95 px-5 py-4 text-left text-foreground shadow-lg transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]">
                 <span className="flex items-center gap-2 text-lg font-bold"><History aria-hidden className="h-5 w-5" />{t.entryReturning}</span>
                 <span className="text-sm text-muted-foreground">{t.entryReturningSub}</span>
               </button>

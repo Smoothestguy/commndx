@@ -1,36 +1,45 @@
 import hero1600 from "@/assets/apply/job-site-hero-1600.webp.asset.json";
 import hero900 from "@/assets/apply/job-site-hero-900.webp.asset.json";
 
-// 24px blurred preview, inlined so the band never flashes empty while the photo loads.
+// 24px blurred preview, inlined so the screen never flashes empty while the photo loads.
 const PLACEHOLDER = "data:image/webp;base64,UklGRlwAAABXRUJQVlA4IFAAAACwAwCdASoYAAkAPu1orU2ppqSiMAgBMB2JQBadAwjPhgm180OlAAD+dSM9czflNUiTeVbMSymSTdYPSWPARO2B4AfcNy5PvFWpf/qS7If+AA==";
 
 /**
- * The company photo as a contained band across the top of the apply flow, on a solid dark page.
- * The photo is a wide panorama (1600x585). Stretching it over a whole phone screen blew one hard hat up to
- * fill the display and looked blurry, so it is never scaled past its own height: about 16:9 on phones (both
- * workers and the skyline stay in frame), taller on tablets and desktop, fading into the page colour.
- * It scrolls with the page (no fixed backgrounds, which iOS handles badly). Phones get a file sharp enough
- * for 3x screens through srcset. A template's own background, when staff set one, replaces the photo.
+ * The company photo frozen behind the apply flow: a fixed, full-viewport layer the content scrolls over.
+ * Never `background-attachment: fixed` (iOS ignores or repaints it); a `position: fixed` layer sized with
+ * 100dvh stays put while the phone's address bar shows and hides.
+ * The photo is a wide panorama (1600x585), too small to cover a whole screen without blowing up. So the
+ * viewport is filled with a blurred, darkened copy, and the sharp photo sits on top at a size close to its
+ * own (about 44% of a phone screen, half a tablet, full width on desktop), fading into the blur below.
+ * Crops: phones centre the right-hand worker's vest, tablets sit between, desktop is centred.
+ * A template's own background, when staff set one, replaces the photo and covers the screen.
  */
 export function ApplyBackground({ customUrl }: { customUrl?: string }) {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[#0e1418]" data-testid="apply-background">
-      <div className="relative h-56 w-full overflow-hidden sm:h-72 lg:h-[22rem]" data-testid="apply-hero-band">
-        <img src={PLACEHOLDER} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl" />
-        <img
-          src={customUrl || hero1600.url}
-          srcSet={customUrl ? undefined : `${hero900.url} 900w, ${hero1600.url} 1600w`}
-          sizes="100vw"
-          alt=""
-          width={1600}
-          height={585}
-          decoding="async"
-          {...{ fetchpriority: "high" }}
-          className="absolute inset-0 h-full w-full object-cover object-[80%_center] lg:object-[center_35%]"
-        />
-        {/* Dim at the top for the white header text, clear in the middle, then fades into the page. */}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/30 to-[#0e1418]" />
-      </div>
+    <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[100dvh] overflow-hidden bg-[#0e1418]" data-testid="apply-background">
+      {customUrl ? (
+        <img src={customUrl} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover" data-testid="apply-custom-background" />
+      ) : (
+        <>
+          <img src={PLACEHOLDER} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover blur-2xl" />
+          <img src={hero900.url} alt="" decoding="async" className="absolute inset-0 h-full w-full scale-125 object-cover object-[80%_center] blur-2xl md:object-[62%_center] lg:object-center" />
+          <div className="absolute inset-0 bg-[#0e1418]/60" />
+          <img
+            src={hero1600.url}
+            srcSet={`${hero900.url} 900w, ${hero1600.url} 1600w`}
+            sizes="(min-width: 1024px) 100vw, (min-width: 768px) 150vw, 280vw"
+            alt=""
+            width={1600}
+            height={585}
+            decoding="async"
+            {...{ fetchpriority: "high" }}
+            data-testid="apply-hero-photo"
+            className="absolute inset-x-0 top-0 h-[44dvh] max-h-[26rem] w-full object-cover object-[80%_center] [mask-image:linear-gradient(to_bottom,black_62%,transparent)] md:h-[50dvh] md:max-h-[40rem] md:object-[62%_center] lg:h-[min(100dvh,42vw)] lg:max-h-none lg:object-center"
+          />
+        </>
+      )}
+      {/* Dim at the top for the white header text, lighter over the photo, darker below where the card scrolls. */}
+      <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/55 to-black/75" />
     </div>
   );
 }

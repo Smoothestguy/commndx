@@ -152,7 +152,7 @@ export function ApplyJobOverview({ taskOrder, positions, lang, fallbackDescripti
 export function ApplyTrustFooter({ lang }: { lang: ApplyLang }) {
   const t = APPLY_TEXT[lang];
   return (
-    <footer className="space-y-1 pb-2 text-center text-xs text-white/80" data-testid="apply-trust">
+    <footer className="mx-auto w-fit max-w-full space-y-1 rounded-lg bg-black/55 px-3 py-2 text-center text-xs text-white/90" data-testid="apply-trust">
       <p>{t.trust}</p>
       <p>
         Fairfield Response Group · {t.questions}{" "}
