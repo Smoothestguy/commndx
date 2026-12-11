@@ -27,6 +27,8 @@ export function usePublicTranslations(postingToken: string | undefined, lang: Ap
     queryKey: ["apply-translate", postingToken, key],
     enabled: lang === "es" && !!postingToken && list.length > 0,
     staleTime: Infinity, gcTime: Infinity, retry: 1,
+    // While a longer list loads (the form's questions arrive after the job), keep showing what is already Spanish.
+    placeholderData: (prev) => prev,
     queryFn: async () => {
       const { data, error } = await supabase.functions.invoke("apply-translate", { body: { posting_token: postingToken, texts: list } });
       if (error) throw error;

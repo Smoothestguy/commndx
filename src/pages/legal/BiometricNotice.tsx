@@ -1,3 +1,4 @@
+import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -51,6 +52,7 @@ export default function BiometricNotice() {
     <>
       <SEO title={t.title} description="How Fairfield Response Group collects, uses, keeps and deletes identity photos." />
       <main lang={lang} className="min-h-screen bg-background px-4 py-10 sm:px-6">
+        <AutoSpanish />
         <div className="mx-auto max-w-2xl space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div>

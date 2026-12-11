@@ -1,3 +1,4 @@
+import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import type { ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
@@ -21,6 +22,7 @@ export function LinkGateScreen({ kind, token, lock, title, summary, onVerified }
   const { lang, setLang } = usePublicLang();
   return (
     <main lang={lang} className="min-h-screen bg-background px-4 py-6 text-foreground">
+        <AutoSpanish />
       <div className="mx-auto max-w-md space-y-4">
         <header className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold">Fairfield Response Group</p>

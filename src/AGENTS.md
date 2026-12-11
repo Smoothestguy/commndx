@@ -50,3 +50,7 @@
 - All recruiting invites go through `InviteCandidatesDialog` → `invite_candidates` (paged, last-four phones only) → `invite-candidates` function, which re-runs `_invite_candidates_core` and refuses hidden or no-consent people. Full phone only via admin `invite_candidate_phone` (logged). Why: exclusions cannot be bypassed from the client.
 - Invite text is stored with `{{merge_tags}}`; staff see bracket words (`inviteEditor.ts`). `src/lib/inviteMessage.ts` and `supabase/functions/_shared/inviteMessage.ts` stay identical below line 1.
 - Call new RPCs as `(supabase as any).rpc(...)`; a detached `supabase.rpc` reference loses its client and fails at runtime.
+- Public language: one store, `src/lib/publicLang.tsx` (`usePublicLang`, `adoptPublicLang` for link/profile defaults; manual choice wins). Don't add per-page language state.
+- Worker-facing screens with English in code get Spanish from `src/lib/i18n/es.json` via `AutoSpanish`/`WorkerLanguage`; after adding text to a file listed in `scripts/i18n/files.ts`, run `bun scripts/i18n/translate.ts` (`i18n.test.js` fails otherwise). Staff-written job text goes through `usePublicTranslations`.
+- Link pages send `readDevices()` (`src/lib/linkGate.ts`) and render `LinkGate` when the server answers `locked`; never show personal data from a link alone.
+

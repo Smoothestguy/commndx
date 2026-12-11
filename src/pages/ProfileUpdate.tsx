@@ -1,3 +1,4 @@
+import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +29,7 @@ export default function ProfileUpdate() {
     <>
       <SEO title={t.pageTitle} description={lang === "es" ? "Actualiza tu perfil de Fairfield Response Group." : "Update your Fairfield Response Group profile."} noIndex />
       <main lang={lang} className="min-h-screen bg-background px-4 py-6">
+        <AutoSpanish />
         <div className="mx-auto max-w-md space-y-4">
           <header className="flex items-center justify-between gap-3">
             <p className="text-sm font-semibold">Fairfield Response Group</p>

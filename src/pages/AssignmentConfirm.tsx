@@ -1,3 +1,4 @@
+import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -109,6 +110,7 @@ export default function AssignmentConfirm() {
     <>
       <SEO title={t.title} description={t.seoDescription} noIndex />
       <main lang={lang} className="min-h-screen bg-background px-4 py-6">
+        <AutoSpanish />
         <div className="mx-auto max-w-md space-y-4">
           <header className="flex items-center justify-between gap-3">
             <p className="text-sm font-semibold">Fairfield Response Group</p>

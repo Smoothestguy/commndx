@@ -1,3 +1,5 @@
+import { LangSwitcher, usePublicLang } from "@/lib/publicLang";
+import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { ReactNode, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { 
@@ -45,6 +47,8 @@ interface PortalLayoutProps {
 }
 
 export function PortalLayout({ children }: PortalLayoutProps) {
+  // The worker's language choice applies to the whole portal (page language attribute included).
+  usePublicLang();
   const { signOut } = useAuth();
   const location = useLocation();
   const { data: personnel } = useCurrentPersonnel();
@@ -143,6 +147,7 @@ export function PortalLayout({ children }: PortalLayoutProps) {
       </nav>
       
       <div className={cn("p-4 border-t", collapsed && "px-2")}>
+        {!collapsed && <LangSwitcher inline className="mb-2" />}
         {collapsed ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -173,6 +178,7 @@ export function PortalLayout({ children }: PortalLayoutProps) {
 
   return (
     <TooltipProvider>
+      <AutoSpanish />
       <div className="min-h-screen bg-background">
         {/* Desktop/Tablet Sidebar */}
         {!isMobile && (
@@ -204,6 +210,7 @@ export function PortalLayout({ children }: PortalLayoutProps) {
         {isMobile && (
           <header className="sticky top-0 z-50 flex items-center justify-between p-4 border-b bg-card">
             <h2 className="font-semibold">Personnel Portal</h2>
+            <LangSwitcher inline className="ml-auto mr-2" />
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger asChild>
                 <Button variant="ghost" size="icon" className="min-h-[44px] min-w-[44px]">

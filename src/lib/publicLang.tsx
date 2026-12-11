@@ -74,9 +74,9 @@ export function usePublicLang(htmlLang = true) {
   return { lang, setLang: setPublicLang, tr, pick: (text: string) => pickLang(text, lang) };
 }
 
-export function LangSwitcher({ className = '' }: { className?: string }) {
-  const { lang, setLang } = usePublicLang();
-  return <div role="group" aria-label="Language / Idioma" className={`fixed top-3 right-3 z-50 flex rounded-md border border-border bg-background/80 text-xs font-semibold backdrop-blur ${className}`}>
-    {(['en', 'es'] as const).map(l => <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => setLang(l)} className={`px-2.5 py-1.5 min-w-10 ${lang === l ? 'bg-primary text-primary-foreground rounded-md' : 'text-muted-foreground'}`}>{l.toUpperCase()}</button>)}
+export function LangSwitcher({ className = '', inline = false }: { className?: string; inline?: boolean }) {
+  const { lang, setLang } = usePublicLang(false);
+  return <div role="group" aria-label={lang === 'es' ? 'Idioma' : 'Language'} data-no-translate data-testid="lang-switcher" className={`${inline ? 'inline-flex shrink-0' : 'fixed top-3 right-3 z-50 flex'} rounded-md border border-border bg-background/80 text-xs font-semibold backdrop-blur ${className}`}>
+    {(['en', 'es'] as const).map(l => <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => setLang(l)} className={`px-2.5 py-1.5 min-w-10 min-h-9 ${lang === l ? 'bg-primary text-primary-foreground rounded-md' : 'text-muted-foreground'}`}>{l.toUpperCase()}</button>)}
   </div>;
 }

@@ -55,6 +55,7 @@ const BiometricPhotoStep = onDemand(() => import("@/components/apply/BiometricPh
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { usePublicLang, adoptPublicLang } from "@/lib/publicLang";
 import { LinkGate } from "@/components/link/LinkGate";
+import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { jobTextsForSpanish, usePublicTranslations } from "@/lib/applyTranslate";
 import { readDevices, type LinkKind, type LinkLock } from "@/lib/linkGate";
 import { FIELD_EN, FIELD_ES, FLOW_TEXT, STANDARD_IDS, isStartDate, optionLabel, standardQuestion, type FlowText, type HistoryRow } from "@/lib/applyFlow";
@@ -1748,6 +1749,7 @@ export default function PublicApplicationForm() {
       <div className="relative min-h-screen" style={{ fontFamily: theme.fontFamily || "inherit" }}>
         <ApplyBackground customUrl={theme.backgroundImage} />
         <main className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-4">
+          <AutoSpanish />
           <ApplyBrandHeader lang={lang} languageSelector={languageToggle} />
           <Card className={cardClass}>
             <CardHeader className="text-center">

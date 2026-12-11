@@ -118,6 +118,7 @@ const PortalTaxForms = lazy(() => import("./pages/portal/PortalTaxForms"));
 const PortalTimeClock = lazy(() => import("./pages/portal/PortalTimeClock"));
 const PortalLogin = lazy(() => import("./pages/portal/PortalLogin"));
 const AcceptPortalInvitation = lazy(() => import("./pages/portal/AcceptPortalInvitation"));
+import { WorkerLanguage } from "./components/i18n/WorkerLanguage";
 import { PortalProtectedRoute } from "./components/portal/PortalProtectedRoute";
 const ContractorPortal = lazy(() => import("./pages/contractor/ContractorPortal"));
 const ContractorSubmissionSuccess = lazy(() => import("./pages/contractor/ContractorSubmissionSuccess"));
@@ -267,14 +268,14 @@ const App = () => {
                     />
                     <Route
                       path="/personnel/register"
-                      element={<PersonnelRegistrationPortal />}
+                      element={<WorkerLanguage><PersonnelRegistrationPortal /></WorkerLanguage>}
                     />
                     <Route
                       path="/register/:token"
-                      element={<PersonnelInviteRegister />}
+                      element={<WorkerLanguage><PersonnelInviteRegister /></WorkerLanguage>}
                     />
-                    <Route path="/legal/privacy" element={<PrivacyPolicy />} />
-                    <Route path="/legal/terms" element={<TermsOfService />} />
+                    <Route path="/legal/privacy" element={<WorkerLanguage><PrivacyPolicy /></WorkerLanguage>} />
+                    <Route path="/legal/terms" element={<WorkerLanguage><TermsOfService /></WorkerLanguage>} />
                     <Route path="/legal/eula" element={<EULA />} />
                     <Route path="/legal/copyright" element={<Copyright />} />
                     <Route path="/legal/biometric" element={<BiometricNotice />} />
@@ -286,10 +287,10 @@ const App = () => {
                       element={<PublicApplicationForm />}
                     />
                     {/* Public list of open jobs (referral links land here) */}
-                    <Route path="/work" element={<OpenJobs />} />
+                    <Route path="/work" element={<WorkerLanguage><OpenJobs /></WorkerLanguage>} />
                     <Route
                       path="/apply/edit/:editToken"
-                      element={<EditApplication />}
+                      element={<WorkerLanguage><EditApplication /></WorkerLanguage>}
                     />
                     <Route path="/photo/:token" element={<PhotoRequest />} />
                     <Route path="/punch/:token" element={<SitePunch />} />
@@ -299,9 +300,9 @@ const App = () => {
                     <Route path="/customer/:token" element={<CustomerPortal />} />
                     <Route path="/agency/:token" element={<AgencyPortal />} />
                     <Route path="/kiosk/:token" element={<Kiosk />} />
-                    <Route path="/sign/:token" element={<DocumentSign />} />
-                    <Route path="/timesheet-sign/:token" element={<TimesheetSign />} />
-                    <Route path="/catchup/:token" element={<CatchupSign />} />
+                    <Route path="/sign/:token" element={<WorkerLanguage switcher={false}><DocumentSign /></WorkerLanguage>} />
+                    <Route path="/timesheet-sign/:token" element={<WorkerLanguage><TimesheetSign /></WorkerLanguage>} />
+                    <Route path="/catchup/:token" element={<WorkerLanguage><CatchupSign /></WorkerLanguage>} />
                     <Route path="/quick-apply/:token" element={<QuickApply />} />
                     {/* Short personal invite link from a text: fairfieldrg.com/i/<code> */}
                     <Route path="/i/:code" element={<InviteLink />} />
@@ -314,13 +315,13 @@ const App = () => {
                           fallbackMessage="Tap Try Again to reset the local draft and continue."
                           onBeforeRetry={clearOnboardingDrafts}
                         >
-                          <PersonnelOnboarding />
+                          <WorkerLanguage><PersonnelOnboarding /></WorkerLanguage>
                         </ErrorBoundary>
                       }
                     />
                     <Route
                       path="/onboarding-complete/:token"
-                      element={<OnboardingComplete />}
+                      element={<WorkerLanguage><OnboardingComplete /></WorkerLanguage>}
                     />
                     {/* Vendor Onboarding Routes */}
                     <Route
@@ -348,10 +349,10 @@ const App = () => {
                     />
                     {/* Admin Contractor Routes - moved to SidebarLayout group below */}
                     {/* Portal Routes */}
-                    <Route path="/portal/login" element={<PortalLogin />} />
+                    <Route path="/portal/login" element={<WorkerLanguage><PortalLogin /></WorkerLanguage>} />
                     <Route
                       path="/portal/accept-invite/:token"
-                      element={<AcceptPortalInvitation />}
+                      element={<WorkerLanguage><AcceptPortalInvitation /></WorkerLanguage>}
                     />
                     <Route
                       path="/portal"
