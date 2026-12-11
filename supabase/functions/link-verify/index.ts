@@ -2,6 +2,9 @@
 // already on file for the link's person; the visitor never types or sees that contact. "check" verifies it and
 // remembers this device for that contact for 14 days. Limits: codes per link and per contact per hour, tries
 // per code. Only hashes of the link, the code and the device key are stored.
+// Attempt limits (_shared/attemptLimits.ts): five wrong codes lock the link and the phone, code sends are limited per
+// phone per hour and day, a correct code clears the counters. Office staff are exempt; the punch link keeps its own
+// older limits so a lock can never block a clock-in. Every refusal carries `minutes` for the one wait wording.
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
@@ -13,6 +16,7 @@ import {
   CODE_MINUTES, LINK_KINDS, MAX_CODES_PER_CONTACT_PER_HOUR, MAX_CODES_PER_LINK_PER_HOUR, MAX_CODE_ATTEMPTS,
   Devices, codeText, deviceDays, deviceOk, hintOf, lockedInfo, resolveLink, type Contact,
 } from '../_shared/linkGate.ts';
+import { clearCounters, clientIp, contactSubject, limits, linkSubject, lockWait, sendWait, staffExempt, waitMinutes, wrongTry } from '../_shared/attemptLimits.ts';
 
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start'), kind: z.enum(LINK_KINDS), token: z.string().min(8).max(200), lang: z.enum(['en', 'es']).optional() }).strict(),
@@ -36,20 +40,33 @@ Deno.serve(async (req) => {
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: 'Invalid request' }, 400);
     const v = parsed.data, db = service();
+    const ip = clientIp(req), exempt = await staffExempt(req);
 
     if (v.action === 'start') {
       const link = await resolveLink(db, v.kind, v.token);
       if (!link) return json({ sent: false, reason: 'unavailable' });
       if (!link.contacts.length) return json({ sent: false, reason: 'no_contact' });
+      const gated = v.kind !== 'punch' && !exempt;
+      if (gated) {
+        const wait = await lockWait(db, 'code', [linkSubject(link.linkHash), ...link.contacts.map((c) => contactSubject(c.type, c.value))]);
+        if (wait > 0) return json({ sent: false, reason: 'locked', minutes: waitMinutes(wait) });
+      }
+      const perHour = gated ? (await limits(db)).sends_per_hour : MAX_CODES_PER_LINK_PER_HOUR;
       const since = new Date(Date.now() - 3600_000).toISOString();
       const perLink = await db.from('link_codes').select('id', { count: 'exact', head: true }).eq('link_hash', link.linkHash).gte('created_at', since);
       if (perLink.error) throw perLink.error;
-      if ((perLink.count ?? 0) >= MAX_CODES_PER_LINK_PER_HOUR) return json({ sent: false, reason: 'rate_limited' });
+      if (!exempt && (perLink.count ?? 0) >= perHour) return json({ sent: false, reason: 'rate_limited', minutes: 60 });
       const lang = v.lang ?? 'en';
       for (const c of link.contacts) {
-        const perContact = await db.from('link_codes').select('id', { count: 'exact', head: true }).eq('contact', c.value).gte('created_at', since);
-        if (perContact.error) throw perContact.error;
-        if ((perContact.count ?? 0) >= MAX_CODES_PER_CONTACT_PER_HOUR) return json({ sent: false, reason: 'rate_limited' });
+        if (gated) {
+          // Per phone (or email): counted across every link and code page.
+          const wait = await sendWait(db, contactSubject(c.type, c.value), ip);
+          if (wait > 0) return json({ sent: false, reason: 'rate_limited', minutes: waitMinutes(wait) });
+        } else if (!exempt) {
+          const perContact = await db.from('link_codes').select('id', { count: 'exact', head: true }).eq('contact', c.value).gte('created_at', since);
+          if (perContact.error) throw perContact.error;
+          if ((perContact.count ?? 0) >= MAX_CODES_PER_CONTACT_PER_HOUR) return json({ sent: false, reason: 'rate_limited', minutes: 60 });
+        }
         const id = crypto.randomUUID();
         const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
         const ins = await db.from('link_codes').insert({
@@ -78,6 +95,9 @@ Deno.serve(async (req) => {
     const r = row.data;
     if (!r || r.verified_at || r.send_status !== 'sent') return json({ verified: false, reason: 'invalid' });
     if (new Date(r.expires_at).getTime() < Date.now()) return json({ verified: false, reason: 'expired' });
+    const subjects = [linkSubject(r.link_hash), contactSubject(r.contact_type, r.contact)];
+    const gated = r.link_kind !== 'punch' && !exempt;
+    if (gated) { const wait = await lockWait(db, 'code', subjects); if (wait > 0) return json({ verified: false, reason: 'locked', minutes: waitMinutes(wait) }); }
     if (r.attempts >= MAX_CODE_ATTEMPTS) return json({ verified: false, reason: 'too_many_attempts' });
     const match = (await hashCode(r.id, v.code)) === r.code_hash;
     // The attempt counter moves with a compare-and-set, so parallel guesses cannot exceed the limit.
@@ -85,7 +105,12 @@ Deno.serve(async (req) => {
       .eq('id', r.id).eq('attempts', r.attempts).is('verified_at', null).select('id').maybeSingle();
     if (upd.error) throw upd.error;
     if (!upd.data) return json({ verified: false, reason: 'invalid' });
+    if (!match && gated) {
+      const w = await wrongTry(db, subjects, ip, { kind: r.link_kind, contact: r.contact });
+      if (w.wait > 0) return json({ verified: false, reason: 'locked', minutes: waitMinutes(w.wait) });
+    }
     if (!match) return json({ verified: false, reason: r.attempts + 1 >= MAX_CODE_ATTEMPTS ? 'too_many_attempts' : 'wrong_code', attempts_left: Math.max(0, MAX_CODE_ATTEMPTS - r.attempts - 1) });
+    if (gated) await clearCounters(db, subjects);
     const device = randomToken(32);
     const ins = await db.from('link_devices').insert({
       contact_type: r.contact_type, contact: r.contact, token_hash: await sha256Hex(device), link_kind: r.link_kind,

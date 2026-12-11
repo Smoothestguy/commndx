@@ -1,3 +1,4 @@
+import { WaitScreen } from "@/components/link/WaitNotice";
 import { WORKER_SMS_CONSENT_TEXT } from "@/components/portal/TextConsentCard";
 import { BOOT_SIZES, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { readDevices } from "@/lib/linkGate";
@@ -733,6 +734,9 @@ const PersonnelOnboarding = () => {
       </div>
     );
   }
+
+  // Opened too many times in an hour: a short notice only.
+  if (validationResult?.waitMinutes) return <WaitScreen minutes={validationResult.waitMinutes} />;
 
   // A live link opened on a device that has not entered the code yet: nothing about the person is loaded.
   if (validationResult?.locked && token) {

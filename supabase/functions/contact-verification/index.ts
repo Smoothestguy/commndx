@@ -2,7 +2,9 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
 import { sendTemplateEmail } from '../_shared/emailSend.ts';
-import { normalizeContact, codeMessage, hashCode, CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS_PER_HOUR, linkRefusal, needsStaffNotice, NOTICE_WINDOW_MS } from '../_shared/contactVerification.ts';
+import { sha256Hex } from '../_shared/applyShortcuts.ts';
+import { clearCounters, clientIp, contactSubject, linkSubject, lockWait, sendWait, staffExempt, waitMinutes, wrongTry } from '../_shared/attemptLimits.ts';
+import { normalizeContact, codeMessage, hashCode, CODE_TTL_MS, MAX_ATTEMPTS, linkRefusal, needsStaffNotice, NOTICE_WINDOW_MS } from '../_shared/contactVerification.ts';
 
 const context = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('onboarding'), token: z.string().min(8).max(200), devices: z.array(z.string().max(200)).max(20).optional() }),
@@ -78,6 +80,8 @@ Deno.serve(async (req) => {
     const parsed = schema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: 'Invalid request' }, 400);
     const v = parsed.data, db = service();
+    // Attempt limits: office staff are exempt; everyone else is counted per phone/email (and per onboarding link).
+    const ip = clientIp(req), exempt = await staffExempt(req);
     if (v.action === 'send' && v.context.kind === 'onboarding') { const token = v.context.token, step = v.step, contact_type = v.contact_type; failed = (reason, detail) => logOnboardingFailure(db, token, { step, contact_type, reason, detail }); }
 
     if (v.action === 'send') {
@@ -85,10 +89,13 @@ Deno.serve(async (req) => {
       if (!contact) return json({ error: 'Invalid contact' }, 400);
       const refusal = await contextRefusal(db, v.context);
       if (refusal) { if (!failed) return json({ error: 'Link unavailable' }, 403); await failed(refusal); return json({ sent: false, reason: refusal }); }
-      const since = new Date(Date.now() - 3600_000).toISOString();
-      const recent = await db.from('contact_verification_codes').select('id', { count: 'exact', head: true }).eq('contact_type', v.contact_type).eq('contact', contact).not('send_status', 'in', '(device,sms_link)').gte('created_at', since);
-      if (recent.error) throw recent.error;
-      if ((recent.count ?? 0) >= MAX_SENDS_PER_HOUR) { await failed?.('rate_limited'); return json({ sent: false, reason: 'rate_limited' }); }
+      if (!exempt) {
+        const subjects = [contactSubject(v.contact_type, contact), ...(v.context.kind === 'onboarding' ? [linkSubject(await sha256Hex(`onboarding:${v.context.token}`))] : [])];
+        const locked = await lockWait(db, 'code', subjects);
+        if (locked > 0) { await failed?.('rate_limited', 'locked after wrong codes'); return json({ sent: false, reason: 'locked', minutes: waitMinutes(locked) }); }
+        const wait = await sendWait(db, subjects[0], ip);
+        if (wait > 0) { await failed?.('rate_limited'); return json({ sent: false, reason: 'rate_limited', minutes: waitMinutes(wait) }); }
+      }
       if (v.contact_type === 'phone') {
         const opt = await db.from('applicants').select('id').eq('phone', contact).eq('sms_opted_out', true).limit(1);
         if (opt.data?.length) { await failed?.('unavailable', 'texts are turned off for this number'); return json({ sent: false, reason: 'unavailable' }); }
@@ -108,11 +115,18 @@ Deno.serve(async (req) => {
     const r = row.data;
     if (!r || r.verified_at || r.consumed_at) return json({ verified: false, reason: 'invalid' });
     if (new Date(r.expires_at).getTime() < Date.now()) return json({ verified: false, reason: 'expired' });
+    const subjects = [contactSubject(r.contact_type, r.contact)];
+    if (!exempt) { const wait = await lockWait(db, 'code', subjects); if (wait > 0) return json({ verified: false, reason: 'locked', minutes: waitMinutes(wait) }); }
     if (r.attempts >= MAX_ATTEMPTS) return json({ verified: false, reason: 'too_many_attempts' });
     const match = (await hashCode(r.id, v.code)) === r.code_hash;
     const upd = await db.from('contact_verification_codes').update(match ? { attempts: r.attempts + 1, verified_at: new Date().toISOString() } : { attempts: r.attempts + 1 }).eq('id', r.id).eq('attempts', r.attempts);
     if (upd.error) throw upd.error;
+    if (!match && !exempt) {
+      const w = await wrongTry(db, subjects, ip, { kind: r.purpose, contact: r.contact });
+      if (w.wait > 0) return json({ verified: false, reason: 'locked', minutes: waitMinutes(w.wait) });
+    }
     if (!match) return json({ verified: false, reason: r.attempts + 1 >= MAX_ATTEMPTS ? 'too_many_attempts' : 'wrong_code', attempts_left: Math.max(0, MAX_ATTEMPTS - r.attempts - 1) });
+    if (!exempt) await clearCounters(db, subjects);
     return json({ verified: true, proof_id: r.id });
   } catch (e) {
     console.error('contact-verification failed', (e as Error).message);

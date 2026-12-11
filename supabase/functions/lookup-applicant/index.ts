@@ -3,14 +3,18 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { isNoEmail } from "../_shared/noEmail.ts";
+import { clientIp, lookupWait, staffExempt, waitMinutes } from "../_shared/attemptLimits.ts";
 
-// Public endpoint: without a verified (unconsumed) apply-code proof for the same contact it returns only { found }.
+// Public endpoint: without a verified (unconsumed) apply-code proof for the same contact it always answers { found: false }
+// (the same for everyone) and is limited per network address and device.
 const BodySchema = z.object({
   email: z.string().trim().max(255).optional(),
   phone: z.string().trim().max(32).optional(),
   proof_id: z.string().uuid().optional(),
   // Open posting the person is applying to: decides whether its form requires the photo.
   posting_token: z.string().min(16).max(200).optional(),
+  // Random id this browser keeps; unverified checks are limited per network address and per device.
+  device: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/).optional(),
 });
 
 interface ApplicantData {
@@ -53,7 +57,7 @@ serve(async (req) => {
     if (!parsed.success) {
       return new Response(JSON.stringify({ found: false, error: parsed.error.flatten().fieldErrors }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
-    const { email, phone, proof_id, posting_token } = parsed.data;
+    const { email, phone, proof_id, posting_token, device } = parsed.data;
 
     // Validate input
     if (!email && !phone) {
@@ -67,6 +71,28 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+    // Profile data only with a valid proof for the looked-up contact; check is read-only (submit consumes it).
+    let verified = false;
+    if (proof_id) {
+      const { data: ok, error: proofErr } = await supabase.rpc("check_contact_proof", {
+        p_proof: proof_id,
+        p_type: email ? "email" : "phone",
+        p_contact: email ? email : phone!,
+        p_purpose: "apply",
+      });
+      verified = !proofErr && ok === true;
+    }
+    // A check without a valid code proof only says whether the contact is known, so it is limited per network
+    // address and per device per hour. Verified checks and signed-in office staff are not counted.
+    if (!verified && !(await staffExempt(req))) {
+      const ip = clientIp(req);
+      const wait = await lookupWait(supabase, [...(ip ? [`ip:${ip}`] : []), ...(device ? [`dev:${device}`] : [])], ip);
+      if (wait > 0) return new Response(JSON.stringify({ found: false, limited: true, minutes: waitMinutes(wait) }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // Without a valid proof the answer is the same for everyone, so it cannot reveal whether a contact is on file.
+    if (!verified) return new Response(JSON.stringify({ found: false }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
     // Build query - prioritize email lookup
     let query = supabase
@@ -94,17 +120,6 @@ serve(async (req) => {
       );
     }
 
-    // Profile data only with a valid proof for the looked-up contact; check is read-only (submit consumes it).
-    let verified = false;
-    if (proof_id) {
-      const { data: ok, error: proofErr } = await supabase.rpc("check_contact_proof", {
-        p_proof: proof_id,
-        p_type: email ? "email" : "phone",
-        p_contact: email ? email : phone!,
-        p_purpose: "apply",
-      });
-      verified = !proofErr && ok === true;
-    }
     if (!applicants || applicants.length === 0) {
       // Personnel-only match (phone proof required): basic contact profile, no previous answers.
       if (verified && phone && !email) {
@@ -125,10 +140,6 @@ serve(async (req) => {
     }
 
     const applicant: ApplicantData = applicants[0];
-
-    if (!verified) {
-      return new Response(JSON.stringify({ found: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    }
 
     // Fetch the most recent application's answers for this applicant
     // Also fetch the form template fields so we can do smart matching by label

@@ -71,6 +71,8 @@ export interface OnboardingValidationResult {
   applicationAnswers: Record<string, unknown> | null;
   /** The link is live, but this device has not entered the code sent to the person's phone yet. Nothing personal is loaded. */
   locked?: LinkLock;
+  /** The link was opened too many times in an hour: minutes to wait. Nothing is loaded. */
+  waitMinutes?: number;
 }
 
 /**
@@ -102,13 +104,18 @@ export function useOnboardingToken(token: string | undefined) {
       if (error) throw error;
 
       const result = (data ?? {}) as unknown as {
-        status: "valid" | "locked" | "expired" | "used" | "revoked" | "not_found";
+        status: "valid" | "locked" | "wait" | "expired" | "used" | "revoked" | "not_found";
+        minutes?: number;
         channel?: "sms" | "email" | null;
         hint?: string | null;
         token?: OnboardingTokenData;
         personnel?: PersonnelOnboardingData;
         application_answers?: Record<string, unknown> | null;
       };
+
+      if (result.status === "wait") {
+        return { isValid: false, isExpired: false, isUsed: false, token: null, personnel: null, applicationAnswers: null, waitMinutes: result.minutes ?? 15 };
+      }
 
       if (result.status === "locked") {
         return { isValid: false, isExpired: false, isUsed: false, token: null, personnel: null, applicationAnswers: null,

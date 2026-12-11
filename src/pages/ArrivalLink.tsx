@@ -1,3 +1,4 @@
+import { WaitNotice, isWait } from "@/components/link/WaitNotice";
 import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -61,8 +62,9 @@ export default function ArrivalLink() {
   const t = TEXT[lang];
   const key = ["arrival-link", token];
   const q = useQuery({ queryKey: key, enabled: token.length >= 20, retry: false, queryFn: () => call({ action: "arrival_get", token }) as Promise<Info | Locked> });
+  const waiting = isWait(q.data) ? q.data : null;
   const locked = isLocked(q.data) ? (q.data as Locked) : null;
-  const info = q.data && !isLocked(q.data) ? (q.data as Info) : undefined;
+  const info = q.data && !isLocked(q.data) && !isWait(q.data) ? (q.data as Info) : undefined;
   const setArrival = (a?: Arrival) => { if (a) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, arrival: a } : old)); };
   const setTravel = (tr?: LinkCommute) => { if (tr) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, travel: tr } : old)); };
 
@@ -113,6 +115,7 @@ export default function ArrivalLink() {
   );
 
   if (q.isLoading) return shell(<div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>);
+  if (waiting) return shell(<WaitNotice lang={lang} minutes={waiting.minutes} />);
   if (locked) return shell(
     <Card><CardContent className="space-y-4 p-5" data-testid="arrival-locked">
       {head(locked)}

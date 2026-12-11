@@ -3,6 +3,7 @@
 // this browser's storage (never in the link) and sent with later requests, so the next tap skips the code for
 // 14 days. The key reveals nothing by itself and the server stores only its hash.
 import { supabase } from "@/integrations/supabase/client";
+import { waitText } from "@/lib/attemptWords";
 
 export type LinkKind = "invite" | "apply_link" | "quick" | "confirm" | "profile" | "edit" | "onboarding" | "punch" | "timesheet" | "document";
 export type LinkLock = { locked: true; channel: "sms" | "email" | null; hint: string | null };
@@ -43,13 +44,13 @@ export function punchDevices(s?: Store): string[] {
 }
 export const isLocked = (v: unknown): v is LinkLock => !!v && typeof v === "object" && (v as { locked?: unknown }).locked === true;
 
-export type StartResult = { sent: true; challenge_id: string; channel: "sms" | "email"; hint: string } | { sent: false; reason: "rate_limited" | "unavailable" | "no_contact" | "undeliverable" };
+export type StartResult = { sent: true; challenge_id: string; channel: "sms" | "email"; hint: string } | { sent: false; reason: "rate_limited" | "locked" | "unavailable" | "no_contact" | "undeliverable"; minutes?: number };
 export async function startLinkCode(kind: LinkKind, token: string, lang: "en" | "es"): Promise<StartResult> {
   const { data, error } = await supabase.functions.invoke("link-verify", { body: { action: "start", kind, token, lang } });
   if (error || !data) return { sent: false, reason: "unavailable" };
   return data as StartResult;
 }
-export type CheckResult = { verified: true } | { verified: false; reason: "wrong_code" | "expired" | "too_many_attempts" | "invalid"; attempts_left?: number };
+export type CheckResult = { verified: true } | { verified: false; reason: "wrong_code" | "expired" | "too_many_attempts" | "locked" | "invalid"; attempts_left?: number; minutes?: number };
 export async function checkLinkCode(challenge_id: string, code: string): Promise<CheckResult> {
   const { data, error } = await supabase.functions.invoke("link-verify", { body: { action: "check", challenge_id, code } });
   if (error || !data) return { verified: false, reason: "invalid" };
@@ -66,8 +67,8 @@ export const GATE_TEXT = {
     sending: "Sending code…", codeLabel: "6-digit code", sentSms: (h: string) => `Code sent to •••-${h}. It may take a few seconds.`, sentEmail: (h: string) => `Code sent to ${h}.`,
     verify: "Continue", checking: "Checking…", resend: "Send a new code",
     wrong: (n?: number) => (n ? `That code is not right. ${n} ${n === 1 ? "try" : "tries"} left.` : "That code is not right."),
-    expired: "That code expired. Send a new one.", tooMany: "Too many tries. Send a new code.",
-    rateLimited: "Too many codes were requested for this link. Try again in an hour.",
+    expired: "That code expired. Send a new one.",
+    wait: (minutes?: number) => waitText("en", minutes),
     undeliverable: "We couldn't send a code to the contact on file.", unavailable: "This link is no longer active.",
     noContact: "We can't verify this link online.", call: "Text us at", notMe: "Not me — apply as someone else", notMeShort: "Not me",
     remembered: (days: number) => `This device will be remembered for ${days} days.`,
@@ -79,8 +80,8 @@ export const GATE_TEXT = {
     sending: "Enviando código…", codeLabel: "Código de 6 dígitos", sentSms: (h: string) => `Código enviado al •••-${h}. Puede tardar unos segundos.`, sentEmail: (h: string) => `Código enviado a ${h}.`,
     verify: "Continuar", checking: "Verificando…", resend: "Enviar un código nuevo",
     wrong: (n?: number) => (n ? `Ese código no es correcto. Te ${n === 1 ? "queda 1 intento" : `quedan ${n} intentos`}.` : "Ese código no es correcto."),
-    expired: "Ese código venció. Envía uno nuevo.", tooMany: "Demasiados intentos. Envía un código nuevo.",
-    rateLimited: "Se pidieron demasiados códigos para este enlace. Inténtalo de nuevo en una hora.",
+    expired: "Ese código venció. Envía uno nuevo.",
+    wait: (minutes?: number) => waitText("es", minutes),
     undeliverable: "No pudimos enviar un código al contacto registrado.", unavailable: "Este enlace ya no está activo.",
     noContact: "No podemos verificar este enlace en línea.", call: "Envíanos un mensaje al", notMe: "No soy yo — aplicar como otra persona", notMeShort: "No soy yo",
     remembered: (days: number) => `Recordaremos este dispositivo por ${days} días.`,

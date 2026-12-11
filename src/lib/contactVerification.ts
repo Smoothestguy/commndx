@@ -6,9 +6,9 @@ export type VerificationContext =
   | { kind: "registration"; invite_token?: string }
   | { kind: "apply"; posting_id: string; posting_token?: string; agency_token?: string };
 
-export type SendFailure = "rate_limited" | "unavailable" | "link_locked" | "link_inactive" | "network" | "error";
-export type SendResult = { sent: true; verification_id: string } | { sent: false; reason: SendFailure };
-export type VerifyResult = { verified: true; proof_id: string } | { verified: false; reason: string; attempts_left?: number };
+export type SendFailure = "rate_limited" | "locked" | "unavailable" | "link_locked" | "link_inactive" | "network" | "error";
+export type SendResult = { sent: true; verification_id: string } | { sent: false; reason: SendFailure; minutes?: number };
+export type VerifyResult = { verified: true; proof_id: string } | { verified: false; reason: string; attempts_left?: number; minutes?: number };
 
 export const normalizeEmail = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
 export const normalizePhone = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "").slice(-10);
@@ -36,7 +36,7 @@ export const sendText = (lang?: "en" | "es") => lang ? SEND_TEXT[lang]
 type Invoke = (body: unknown) => Promise<{ data: unknown; error: unknown }>;
 const invokeSend: Invoke = (body) => supabase.functions.invoke("contact-verification", { body });
 export const SEND_RETRY_WAITS_MS = [1000, 3000];
-const KNOWN: SendFailure[] = ["rate_limited", "unavailable", "link_locked", "link_inactive"];
+const KNOWN: SendFailure[] = ["rate_limited", "locked", "unavailable", "link_locked", "link_inactive"];
 
 /**
  * A send failure never blocks the worker: the UI offers Try again and "I can't get the code". A network problem or a
@@ -50,9 +50,9 @@ export async function sendContactCode(context: VerificationContext, contact_type
     let status: number | null = null;
     try {
       const { data, error } = await invoke({ action: "send", context, contact_type, contact, lang, ...(opts.step ? { step: opts.step } : {}) });
-      const d = data as { sent?: boolean; verification_id?: string; reason?: string } | null;
+      const d = data as { sent?: boolean; verification_id?: string; reason?: string; minutes?: number } | null;
       if (!error && d?.sent === true && d.verification_id) return { sent: true, verification_id: d.verification_id };
-      if (!error && d?.sent === false) return { sent: false, reason: KNOWN.includes(d.reason as SendFailure) ? (d.reason as SendFailure) : "error" };
+      if (!error && d?.sent === false) return { sent: false, reason: KNOWN.includes(d.reason as SendFailure) ? (d.reason as SendFailure) : "error", ...(typeof d.minutes === "number" ? { minutes: d.minutes } : {}) };
       const s = (error as { context?: { status?: unknown } } | null)?.context?.status;
       status = typeof s === "number" ? s : null;
     } catch { status = null; }

@@ -5,6 +5,10 @@ import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
 import { sendContactCode, sendText, verifyContactCode, type ContactType, type VerificationContext } from "@/lib/contactVerification";
 import { FLOW_TEXT } from "@/lib/applyFlow";
+import { waitText, waitTextBoth } from "@/lib/attemptWords";
+
+/** Every lock or wait uses the one owner wording, with the minutes the server gave. */
+const WAIT_REASONS = ["locked", "too_many_attempts", "rate_limited"];
 
 interface Props {
   open: boolean;
@@ -29,8 +33,6 @@ interface Props {
 const reasonText: Record<string, string> = {
   wrong_code: "That code isn't right. / Ese código no es correcto.",
   expired: "That code expired. Send a new one. / El código venció. Envía uno nuevo.",
-  too_many_attempts: "Too many tries. Send a new code. / Demasiados intentos. Envía un código nuevo.",
-  rate_limited: "Too many codes sent. Try again later or tap “I can't get the code”. / Demasiados códigos enviados.",
   unavailable: "We couldn't send a code right now. / No pudimos enviar un código ahora.",
   invalid: "Send a new code. / Envía un código nuevo.",
 };
@@ -39,6 +41,7 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
   const one = lang ? FLOW_TEXT[lang] : null;
   const sendWords = sendText(lang);
   const reasons: Record<string, string> = { ...(one ? one.codeReasons : reasonText), ...sendWords };
+  const why = (reason: string, minutes?: number) => WAIT_REASONS.includes(reason) ? (lang ? waitText(lang, minutes) : waitTextBoth(minutes)) : reasons[reason] ?? reasons.error;
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +55,7 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
     const r = await sendContactCode(context, contactType, contact, lang ?? "en", { step });
     setBusy(false);
     if (r.sent === true) setVerificationId(r.verification_id);
-    else { const reason = (r as { reason: string }).reason; setVerificationId(null); setMessage(reasons[reason] ?? reasons.error); setSendFailed(reason); onSendFailed?.(reason); }
+    else { const { reason, minutes } = r as { reason: string; minutes?: number }; setVerificationId(null); setMessage(why(reason, minutes)); setSendFailed(reason); onSendFailed?.(reason); }
   };
 
   useEffect(() => {
@@ -68,8 +71,8 @@ export function ContactCodeDialog({ open, onOpenChange, context, contactType, co
     const r = await verifyContactCode(verificationId, code);
     setBusy(false);
     if (r.verified === true) { onVerified(r.proof_id); onOpenChange(false); return; }
-    const reason = (r as { reason: string }).reason;
-    setMessage(reasons[reason] ?? reasons.error);
+    const { reason, minutes } = r as { reason: string; minutes?: number };
+    setMessage(why(reason, minutes));
     if (reason !== "wrong_code") setVerificationId(null);
   };
 

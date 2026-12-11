@@ -1,3 +1,4 @@
+import { WaitNotice, isWait } from "@/components/link/WaitNotice";
 import { AutoSpanish } from "@/lib/i18n/autoSpanish";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -102,8 +103,9 @@ export default function AssignmentConfirm() {
   const [shiftError, setShiftError] = useState(false);
   const [gear, setGear] = useState({ shirt_size: "", pants_waist: "", pants_length: "", boot_size: "", own_ppe: [] as string[], needs_ride: null as boolean | null, emergency_name: "", emergency_phone: "" });
   const [savedInfo, setSavedInfo] = useState(false);
+  const waiting = isWait(q.data) ? q.data : null;
   const locked = isLocked(q.data) ? q.data : null;
-  const info = q.data && !isLocked(q.data) ? q.data : undefined;
+  const info = q.data && !isLocked(q.data) && !isWait(q.data) ? q.data : undefined;
   useEffect(() => {
     if (!info) return;
     setShift(info.shift_choice ?? "");
@@ -135,6 +137,8 @@ export default function AssignmentConfirm() {
   );
 
   if (q.isLoading) return shell(<div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>);
+  // Opened too many times in an hour: a short notice, nothing else.
+  if (waiting) return shell(<WaitNotice lang={lang} minutes={waiting.minutes} />);
   // Before the code: the job only (site, city, role, report time) and one button.
   if (locked) {
     return shell(

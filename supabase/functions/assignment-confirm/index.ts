@@ -11,6 +11,7 @@ import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.t
 import { arrivalActions, handleArrival, isArrivalAction } from './arrival.ts';
 import { onMyWayAllowed } from '../_shared/arrival.ts';
 import { workerShift } from '../_shared/rosterRules.ts';
+import { clientIp, linkSubject, openWait, staffExempt, waitMinutes } from '../_shared/attemptLimits.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const schema = z.discriminatedUnion('action', [
@@ -44,6 +45,12 @@ Deno.serve(async (req) => {
     const c = found.data;
     if (!c) return json({ error: 'not_found' }, 404);
     if (new Date(c.expires_at).getTime() < Date.now()) return json({ error: 'expired' }, 410);
+    // Page opens of /confirm and /arrive are limited per link per hour; over that the page says "Please wait".
+    // Only the opening read is counted, never a button, and never for signed-in office staff.
+    if ((v.action === 'get' || v.action === 'arrival_get') && !(await staffExempt(req))) {
+      const wait = await openWait(db, linkSubject(await sha256Hex(`confirm:${v.token}`)), clientIp(req), { kind: 'confirm', personType: 'personnel', personId: c.personnel_id });
+      if (wait > 0) return json({ ok: true, wait: true, minutes: waitMinutes(wait) });
+    }
 
     const [asg, loc, person] = await Promise.all([
       db.from('location_assignments').select('id,status,unassigned_at,role_label,shift_choice,commute_declined_at').eq('id', c.location_assignment_id).maybeSingle(),

@@ -121,7 +121,7 @@ export const FLOW_TEXT = {
     codeTitle: "Enter your code", codeWelcome: (m: string) => `We texted a code to ${m}. Enter it to continue. If you've applied before, we'll fill in your details.`, codeOnFile: "This contact is already on file. Enter the code we sent to confirm it's you.",
     codeSentTo: (w: string, c: string) => `We sent a 6-digit code to your ${w}: ${c}`, codeEmail: "email", codePhone: "phone", codeConfirm: "Confirm", codeNoCode: "Didn't get the code?", codeResend: "Send a new code",
     codeSkipNew: "Continue without code", codeCant: "I can't get the code", codeLabel: "Verification code", codeCouldntText: "We couldn't text a code — please continue with the form.",
-    codeReasons: { wrong_code: "That code isn't right.", expired: "That code expired. Send a new one.", too_many_attempts: "Too many tries. Send a new code.", rate_limited: "Too many codes sent. Try again later or tap “I can't get the code”.", unavailable: "We couldn't send a code right now.", error: "We couldn't reach the server.", invalid: "Send a new code." } as Record<string, string>,
+    codeReasons: { wrong_code: "That code isn't right.", expired: "That code expired. Send a new one.", unavailable: "We couldn't send a code right now.", error: "We couldn't reach the server.", invalid: "Send a new code." } as Record<string, string>,
   },
   es: {
     company: "Fairfield Response Group", language: "Idioma",
@@ -166,7 +166,7 @@ export const FLOW_TEXT = {
     codeTitle: "Ingresa tu código", codeWelcome: (m: string) => `Te enviamos un código al ${m}. Ingrésalo para continuar. Si ya has aplicado antes, completaremos tus datos.`, codeOnFile: "Este contacto ya está registrado. Ingresa el código que enviamos para confirmar que eres tú.",
     codeSentTo: (w: string, c: string) => `Enviamos un código de 6 dígitos a tu ${w}: ${c}`, codeEmail: "correo", codePhone: "teléfono", codeConfirm: "Confirmar", codeNoCode: "¿No recibiste el código?", codeResend: "Enviar un código nuevo",
     codeSkipNew: "Continuar sin código", codeCant: "No recibo el código", codeLabel: "Código de verificación", codeCouldntText: "No pudimos enviar el código — continúa con la solicitud.",
-    codeReasons: { wrong_code: "Ese código no es correcto.", expired: "El código venció. Envía uno nuevo.", too_many_attempts: "Demasiados intentos. Envía un código nuevo.", rate_limited: "Se enviaron demasiados códigos. Inténtalo más tarde o toca “No recibo el código”.", unavailable: "No pudimos enviar un código ahora.", error: "No pudimos conectar con el servidor.", invalid: "Envía un código nuevo." } as Record<string, string>,
+    codeReasons: { wrong_code: "Ese código no es correcto.", expired: "El código venció. Envía uno nuevo.", unavailable: "No pudimos enviar un código ahora.", error: "No pudimos conectar con el servidor.", invalid: "Envía un código nuevo." } as Record<string, string>,
   },
 } as const;
 export type FlowText = (typeof FLOW_TEXT)[ApplyLang];

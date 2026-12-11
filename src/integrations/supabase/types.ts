@@ -2299,6 +2299,80 @@ export type Database = {
         }
         Relationships: []
       }
+      attempt_events: {
+        Row: {
+          action: string
+          created_at: string
+          id: number
+          ip: string | null
+          subject: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          created_at?: string
+          id?: never
+          ip?: string | null
+          subject: string
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          id?: never
+          ip?: string | null
+          subject?: string
+        }
+        Relationships: []
+      }
+      attempt_locks: {
+        Row: {
+          cleared_at: string | null
+          contact: string | null
+          created_at: string
+          id: string
+          ip: string | null
+          link_kind: string | null
+          locked_until: string
+          notified_at: string | null
+          person_id: string | null
+          person_name: string | null
+          reason: string
+          scope: string
+          subjects: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          cleared_at?: string | null
+          contact?: string | null
+          created_at?: string
+          id?: string
+          ip?: string | null
+          link_kind?: string | null
+          locked_until: string
+          notified_at?: string | null
+          person_id?: string | null
+          person_name?: string | null
+          reason: string
+          scope: string
+          subjects: string[]
+        }
+        Update: {
+          cleared_at?: string | null
+          contact?: string | null
+          created_at?: string
+          id?: string
+          ip?: string | null
+          link_kind?: string | null
+          locked_until?: string
+          notified_at?: string | null
+          person_id?: string | null
+          person_name?: string | null
+          reason?: string
+          scope?: string
+          subjects?: string[]
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action_type: string
@@ -12797,6 +12871,28 @@ export type Database = {
           },
         ]
       }
+      security_settings: {
+        Row: {
+          id: boolean
+          limits: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: boolean
+          limits?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: boolean
+          limits?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       sensitive_data_access_log: {
         Row: {
           access_basis: string
@@ -16049,6 +16145,28 @@ export type Database = {
     }
     Functions: {
       _archived_purge_snapshot: { Args: { p_ids: string[] }; Returns: Json }
+      _attempt_lock: {
+        Args: {
+          p_contact: string
+          p_ip: string
+          p_link_kind: string
+          p_person_id: string
+          p_person_type: string
+          p_reason: string
+          p_scope: string
+          p_subjects: string[]
+        }
+        Returns: number
+      }
+      _attempt_window_wait: {
+        Args: {
+          p_action: string
+          p_max: number
+          p_subject: string
+          p_window: string
+        }
+        Returns: number
+      }
       _closed_site_end: {
         Args: { p_location: string }
         Returns: {
@@ -16522,6 +16640,42 @@ export type Database = {
         }
         Returns: string
       }
+      attempt_check: {
+        Args: { p_scope: string; p_subjects: string[] }
+        Returns: number
+      }
+      attempt_clear: { Args: { p_subjects: string[] }; Returns: undefined }
+      attempt_limits: { Args: Record<PropertyKey, never>; Returns: Json }
+      attempt_lookup: {
+        Args: { p_ip: string; p_subjects: string[] }
+        Returns: number
+      }
+      attempt_open: {
+        Args: {
+          p_contact?: string
+          p_ip: string
+          p_link_kind: string
+          p_person_id?: string
+          p_person_type?: string
+          p_subject: string
+        }
+        Returns: number
+      }
+      attempt_send: {
+        Args: { p_ip: string; p_subject: string }
+        Returns: number
+      }
+      attempt_wrong: {
+        Args: {
+          p_contact: string
+          p_ip: string
+          p_link_kind: string
+          p_person_id?: string
+          p_person_type?: string
+          p_subjects: string[]
+        }
+        Returns: Json
+      }
       availability_checkin_recipients: {
         Args: { p_applicant_ids?: string[] }
         Returns: {
@@ -16541,7 +16695,10 @@ export type Database = {
         }
         Returns: boolean
       }
-      check_returning_contact: { Args: { _contact: string }; Returns: boolean }
+      check_returning_contact: {
+        Args: { _contact: string; _device?: string }
+        Returns: boolean
+      }
       checkin_confirm_by_phone: { Args: { p_checkin: string }; Returns: Json }
       checkin_keep_anyway: { Args: { p_checkin: string }; Returns: Json }
       close_out_stale_applications: {

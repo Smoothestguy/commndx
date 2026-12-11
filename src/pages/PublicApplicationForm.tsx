@@ -1,3 +1,4 @@
+import { browserId } from "@/lib/browserId";
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense, type ComponentProps, type ComponentType } from "react";
 import { renderMergeTags } from "@/lib/mergeTags";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -709,7 +710,7 @@ export default function PublicApplicationForm() {
     logEvent("phone_step_submitted");
     setExpressChecking(true);
     try {
-      const { data, error } = await supabase.rpc("check_returning_contact", { _contact: digits });
+      const { data, error } = await supabase.rpc("check_returning_contact", { _contact: digits, _device: browserId() });
       if (error) throw error;
       if (data === true) {
         logEvent("phone_returning_found");
@@ -806,7 +807,7 @@ export default function PublicApplicationForm() {
       logEvent("sms_link_redeemed");
       form.setValue("phone", data.phone);
       setStepPhone(data.phone);
-      const { data: known, error: kErr } = await supabase.rpc("check_returning_contact", { _contact: data.phone });
+      const { data: known, error: kErr } = await supabase.rpc("check_returning_contact", { _contact: data.phone, _device: browserId() });
       if (!kErr && known === true) await applyPhoneProof(data.proof_id);
       else setExpressPath("new");
       setLinkState("idle");
@@ -958,7 +959,7 @@ export default function PublicApplicationForm() {
         // Returning-contact lookup so they can use Express mode.
         if (profile.email) {
           try {
-            const { data } = await supabase.rpc("check_returning_contact", { _contact: profile.email });
+            const { data } = await supabase.rpc("check_returning_contact", { _contact: profile.email, _device: browserId() });
             setExpressPath(data === true ? "returning" : "new");
           } catch {
             setExpressPath((p) => p ?? "new");

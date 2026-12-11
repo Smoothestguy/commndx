@@ -37,7 +37,7 @@ export function LinkGate({ kind, token, lang, lock, onVerified, onNotMe, notMeLa
     const r = await startLinkCode(kind, token, lang);
     setBusy(null);
     if (r.sent === true) { setChallenge({ id: r.challenge_id, channel: r.channel, hint: r.hint }); return; }
-    setError(r.reason === "rate_limited" ? t.rateLimited : r.reason === "undeliverable" ? t.undeliverable : r.reason === "no_contact" ? t.noContact : t.unavailable);
+    setError(r.reason === "rate_limited" || r.reason === "locked" ? t.wait(r.minutes) : r.reason === "undeliverable" ? t.undeliverable : r.reason === "no_contact" ? t.noContact : t.unavailable);
   };
   const check = async (value: string) => {
     if (!challenge || checking.current || value.length !== 6) return;
@@ -47,7 +47,7 @@ export function LinkGate({ kind, token, lang, lock, onVerified, onNotMe, notMeLa
     if (r.verified === true) { onVerified(); return; }
     setCode("");
     if (r.reason === "wrong_code") setError(t.wrong(r.attempts_left));
-    else { setChallenge(null); setError(r.reason === "expired" ? t.expired : r.reason === "too_many_attempts" ? t.tooMany : t.unavailable); }
+    else { setChallenge(null); setError(r.reason === "expired" ? t.expired : r.reason === "too_many_attempts" || r.reason === "locked" ? t.wait(r.minutes) : t.unavailable); }
   };
 
   const notMe = onNotMe && (

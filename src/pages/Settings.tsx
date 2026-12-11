@@ -47,6 +47,7 @@ import { AssignmentTextCard } from "@/components/settings/AssignmentTextCard";
 import { SigninProvidersCard } from "@/components/settings/SigninProvidersCard";
 import { ModulesCard } from '@/components/settings/ModulesCard';
 import { AutoTextsCard } from '@/components/settings/AutoTextsCard';
+import { SecurityLimitsCard } from '@/components/settings/SecurityLimitsCard';
 import { RecruitingDigestToggle } from '@/components/settings/RecruitingDigestToggle';
 import { TravelPaySettings } from '@/components/travel/TravelPaySettings';
 import { AiAssistantSettings } from '@/components/assistant/AiAssistantSettings';
@@ -198,6 +199,7 @@ export default function Settings() {
           {(role === "admin" || role === "manager") && <InvitationDefaultsCard />}
 
           {(role === "admin" || role === "manager") && <SigninProvidersCard />}
+          {role === "admin" && <SecurityLimitsCard />}
 
 
           {/* Two-column grid for main settings */}

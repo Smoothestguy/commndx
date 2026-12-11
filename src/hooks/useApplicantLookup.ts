@@ -1,3 +1,4 @@
+import { browserId } from "@/lib/browserId";
 import { useState, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -71,7 +72,7 @@ export function useApplicantLookup() {
 
     try {
       const { data, error } = await supabase.functions.invoke<LookupResult>("lookup-applicant", {
-        body: { email, phone, proof_id: proofId, posting_token: postingToken },
+        body: { email, phone, proof_id: proofId, posting_token: postingToken, device: browserId() },
       });
 
       if (error) {
