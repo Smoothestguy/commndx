@@ -12,6 +12,9 @@ export const ProfilePatch = z.object({
   days_per_week: z.string().trim().max(2).optional(),
   shift_pref: z.string().trim().max(10).optional(),
   work_auth: z.string().trim().max(5).optional(),
+  gender: z.enum(['male', 'female']).optional(),
+  shirt_size: z.string().trim().max(4).optional(),
+  boot_size: z.string().trim().max(5).optional(),
   language: z.enum(['en', 'es']).optional(),
 }).strict();
 export type ProfilePatchInput = z.infer<typeof ProfilePatch>;

@@ -12,6 +12,8 @@ import { Activity,ArrowLeftRight,ChevronDown,ChevronRight,CheckCheck,MapPin,Cloc
 import { localTime } from '@/lib/signinSheets';
 import { phoneDefaultSite } from '@/lib/mobileOperations';
 import { PhoneToday } from './PhoneToday';
+import { FinishProfilePanel } from '@/components/profile/FinishProfilePanel';
+import { usePublicLang } from '@/lib/publicLang';
 function clock(at:string,zone:string){return localTime(at,zone).replace(':','');}
 export function PhoneHome(){
  const {navRole,navKnown,hasError,retry}=useUserRole();
@@ -24,7 +26,9 @@ function WorkerHome(){
  const q=useMyDay();
  const {user}=useAuth();
  const identity=useQuery({queryKey:['phone-worker-identity',user?.id],enabled:!!user,queryFn:async()=>{const r=await supabase.from('personnel').select('first_name,last_name').eq('user_id',user?.id||'').maybeSingle();if(r.error)throw r.error;return r.data;}});
- return <HomeCards manager={false} defaultSiteId={phoneDefaultSite(q.data?.sites||[])} fullName={identity.data?[identity.data.first_name,identity.data.last_name].filter(Boolean).join(' '):undefined} sites={(q.data?.sites||[]).map(l=>({id:l.id,name:l.name,project:l.project.name,projectId:l.project_id,openAt:l.openAt,zone:l.timezone||'America/Chicago'}))} updatedAt={q.dataUpdatedAt} error={!!q.error}/>;
+ const {lang}=usePublicLang(false);
+ // In-app only: asks for what the worker's own profile is missing; never blocks the clock or check-in below it.
+ return <>{identity.data&&user&&<div className="px-4 pt-3"><FinishProfilePanel auth={{}} cacheKey={`phone:${user.id}`} lang={lang} dismissKey={`profile-card-dismissed:${user.id}`}/></div>}<HomeCards manager={false} defaultSiteId={phoneDefaultSite(q.data?.sites||[])} fullName={identity.data?[identity.data.first_name,identity.data.last_name].filter(Boolean).join(' '):undefined} sites={(q.data?.sites||[]).map(l=>({id:l.id,name:l.name,project:l.project.name,projectId:l.project_id,openAt:l.openAt,zone:l.timezone||'America/Chicago'}))} updatedAt={q.dataUpdatedAt} error={!!q.error}/></>;
 }
 type Site={id:string;name:string;project:string;projectId:string;openAt?:string|null;zone?:string};
 function HomeCards({manager,sites,count,updatedAt,error,context,fullName,defaultSiteId}:{manager:boolean;sites:Site[];count?:number;updatedAt:number;error:boolean;context?:string;fullName?:string;defaultSiteId?:string}){

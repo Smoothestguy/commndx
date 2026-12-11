@@ -6,6 +6,7 @@ import { ChipGroup } from "@/components/apply/ChipGroup";
 import { FLOW_TEXT, optionLabel, standardQuestion } from "@/lib/applyFlow";
 import type { ApplyLang } from "@/lib/applyPage";
 import { PROFILE_TEXT, type Gap, type GapKey, type ProfilePatch } from "@/lib/profileGaps";
+import { BOOT_SIZES, SHIRT_SIZES } from "../../../supabase/functions/_shared/assignmentConfirm";
 
 interface Props {
   gaps: Gap[];
@@ -40,7 +41,8 @@ export function FinishProfileCard({ gaps, lang, value, onChange, hide = [], hide
   const askStart = !hideQuestions.includes("available_start"), askDays = !hideQuestions.includes("days_per_week"), askShift = !hideQuestions.includes("shift_pref");
   const availability = has("availability") && (askStart || askDays || askShift) ? has("availability") : undefined;
   const workAuth = has("work_auth") && !hideQuestions.includes("work_auth") ? has("work_auth") : undefined;
-  const main = [has("photo"), has("biometric_consent"), has("terms"), has("zip"), availability].filter(Boolean) as Gap[];
+  const sex = has("sex"), shirt = has("shirt_size"), boot = has("boot_size");
+  const main = [has("photo"), has("biometric_consent"), has("terms"), has("zip"), availability, sex, shirt, boot].filter(Boolean) as Gap[];
   const extra = [has("sms_consent"), has("email"), workAuth].filter(Boolean) as Gap[];
   if (!main.length && !extra.length) return null;
   const tag = (g: Gap) => (
@@ -109,6 +111,33 @@ export function FinishProfileCard({ gaps, lang, value, onChange, hide = [], hide
           {askStart && <ChipGroup label={qLabel("available_start", lang)} value={value.available_start ?? ""} onChange={(v) => set({ available_start: v || undefined })} options={chips("available_start", START, lang)} />}
           {askDays && <ChipGroup compact label={qLabel("days_per_week", lang)} value={value.days_per_week ?? ""} onChange={(v) => set({ days_per_week: v || undefined })} options={chips("days_per_week", ["1", "2", "3", "4", "5", "6", "7"], lang)} />}
           {askShift && <ChipGroup label={qLabel("shift_pref", lang)} value={value.shift_pref ?? ""} onChange={(v) => set({ shift_pref: v || undefined })} options={chips("shift_pref", ["Day", "Night", "Either"], lang)} />}
+        </div>
+      )}
+
+      {sex && (
+        <div data-gap="sex">
+          <ChipGroup label={`${t.sex} *`} value={value.gender ?? ""} onChange={(v) => set({ gender: v === "male" || v === "female" ? v : undefined })}
+            options={[{ value: "male", label: t.male }, { value: "female", label: t.female }]} />
+          {bad("sex") && <p role="alert" className="mt-1 text-sm font-medium text-destructive">{t.errRequired}</p>}
+        </div>
+      )}
+
+      {shirt && (
+        <div data-gap="shirt_size">
+          <ChipGroup compact label={`${t.shirt} *`} value={value.shirt_size ?? ""} onChange={(v) => set({ shirt_size: v || undefined })} options={SHIRT_SIZES.map((s) => ({ value: s, label: s }))} />
+          {bad("shirt_size") && <p role="alert" className="mt-1 text-sm font-medium text-destructive">{t.errRequired}</p>}
+        </div>
+      )}
+
+      {boot && (
+        <div data-gap="boot_size" className="space-y-1.5">
+          <Label htmlFor="profile-boot" className="text-sm font-medium">{t.boot} <span className="text-destructive">*</span></Label>
+          <select id="profile-boot" className="h-11 w-full max-w-40 rounded-md border border-input bg-background px-3 text-base" value={value.boot_size ?? ""}
+            onChange={(e) => set({ boot_size: e.target.value || undefined })} aria-invalid={bad("boot_size") || undefined}>
+            <option value="">{t.bootPick}</option>
+            {BOOT_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <p className="text-xs text-muted-foreground">{bad("boot_size") ? <span role="alert" className="font-medium text-destructive">{t.errRequired}</span> : t.bootHelp}</p>
         </div>
       )}
 

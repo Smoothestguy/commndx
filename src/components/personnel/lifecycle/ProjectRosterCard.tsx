@@ -1,3 +1,7 @@
+import { SizeSummary } from '@/components/personnel/SizeSummary';
+import { sizesLabel, type Sized } from '@/lib/sizeCounts';
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
 import { EnhancedDataTable, type EnhancedColumn } from '@/components/shared/EnhancedDataTable';
 import { PersonnelBulkActions } from '@/components/personnel/PersonnelBulkActions';
 import { useTransientSelection } from '@/hooks/useTransientSelection';
@@ -35,6 +39,13 @@ export function ProjectRosterCard({ projectId }: { projectId: string }) {
   const standbyRate = (project as any)?.standby_rate != null ? Number((project as any).standby_rate) : null;
   const { rows, isLoading } = useProjectRoster(projectId, showCosts);
   const { data: expenses = [] } = useProjectPersonnelExpenses(projectId);
+  // Shirt and boot sizes for the roster column and the order count.
+  const rosterIds = rows.map((r) => r.personnel_id).sort();
+  const { data: sizes = {} } = useQuery({ queryKey: ['project-roster-sizes', projectId, rosterIds], enabled: rosterIds.length > 0, staleTime: 60000, queryFn: async () => {
+    const out: Record<string, Sized> = {};
+    for (let i = 0; i < rosterIds.length; i += 300) { const { data, error } = await supabase.from('personnel').select('id,shirt_size,boot_size').in('id', rosterIds.slice(i, i + 300)); if (error) throw error; for (const p of data ?? []) out[p.id] = p; }
+    return out;
+  } });
   const equipment = useProjectAssetBilling(projectId);
   const [sel, setSel] = useState<string[]>([]);
   const [badgeSelection, setBadgeSelection] = useTransientSelection<string[]>(`project-roster:${projectId}:selection`, []);
@@ -65,6 +76,7 @@ export function ProjectRosterCard({ projectId }: { projectId: string }) {
     { key: 'name', header: 'Name', width: 240, getValue: nm, render: r => <Link to={`/personnel/${r.personnel_id}`} className="hover:underline hover:text-primary">{nm(r)}</Link> },
     { key: 'employer', header: 'Agency / employer', getValue: r => employerName(r.personnel_id) || agencyName(r.personnel_id) || 'FRG', render: r => <><AgencyChip name={agencyName(r.personnel_id)} /><NonBillableChip value={nonBillableByPerson[r.personnel_id]} employer={employerName(r.personnel_id)} /></> },
     { key: 'status', header: 'Status', render: r => <PersonnelStatusButton personnelId={r.personnel_id} projectId={projectId} projectName={project?.name} hideProjectName /> },
+    { key: 'sizes', header: 'Sizes', width: 120, getValue: r => sizesLabel(sizes[r.personnel_id]) },
     { key: 'effective_at', header: 'Since' }, { key: 'days', header: 'Days' }, { key: 'hours', header: 'Hours' },
     ...(showCosts ? [{ key: 'laborCost', header: 'Labor cost', getValue: (r: GridRow) => nonBillableByPerson[r.personnel_id] === false ? r.laborCost : null }] : []),
     { key: 'actions', header: 'Actions', sortable: false, filterable: false, noExport: true, render: r => <span className="flex items-center gap-1"><PersonnelBadgeActions personnelId={r.personnel_id} compact /><Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Send site text to ${nm(r)}`} onClick={() => setTextFor(r.personnel_id)}><MessageSquare className="h-3.5 w-3.5" /></Button>{showCosts && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Log time for ${nm(r)}`} onClick={() => setLogFor(r)}><Clock className="h-3.5 w-3.5" /></Button>}<Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Add expense for ${nm(r)}`} onClick={() => setExpFor(r.personnel_id)}><Receipt className="h-3.5 w-3.5" /></Button></span> },
@@ -85,6 +97,7 @@ export function ProjectRosterCard({ projectId }: { projectId: string }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
+        <SizeSummary people={rows.map((r) => sizes[r.personnel_id])} />
         {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No one is currently on standby, mobilizing, or activated for this project.</p>
         ) : (

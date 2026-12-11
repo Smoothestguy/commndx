@@ -549,3 +549,10 @@
 - [x] Workforce list columns, batched name/photo lookups and the capped bell count were already live from Phase 15 part 1 (re-measured)
 - [ ] Daily automatic trim of scheduled-job history: the platform blocks jobs that touch that history; trimmed by hand for now
 - [ ] Offered, not done: move the three onboarding signature images out of the person record into private storage; page the vendors list
+
+# Small fixes (2026-12-11)
+- [x] Application Details on phone: stacked contact fields, tap-to-call / mailto, left subtitle, stacked responses, Approve/Reject row + More menu, full-screen above the bottom bar
+- [x] Sex required on the application; shown to staff in Application Details; copied to the worker where empty
+- [x] Shirt and boot size required in onboarding (on the first screen, not two extra screens); sizes on profile, Sizes column and count on project and site rosters; worker edits own sizes in Settings
+- [x] Returning people: Finish your profile card asks Sex, shirt, boot (apply after code, worker app home, portal); in-app only
+- [ ] Not exercised in a browser: a new applicant submitting, the onboarding screen, a worker account

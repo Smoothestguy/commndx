@@ -241,6 +241,7 @@ export default function PublicApplicationForm() {
   // Biometric (face photo) consent: separate from the one-tap box and stored with its own timestamp.
   const [bioConsent, setBioConsent] = useState(false);
   const [gender, setGender] = useState<"male" | "female" | null>(null);
+  const [sexError, setSexError] = useState<string | null>(null);
   // Language for every string on the page: the person's own choice, else the link, else the phone's language.
   const { lang, setLang: changeLang } = usePublicLang();
   const t = FLOW_TEXT[lang];
@@ -1163,6 +1164,15 @@ export default function PublicApplicationForm() {
       logEvent("submit_blocked", { stage: "photo_required" });
       toast.error(message);
       focusField("biometric");
+      return;
+    }
+
+    // Sex is required for new applicants (returning people are asked on the profile card when it is missing).
+    if (!isExpressMode && !gender) {
+      setSexError(t.errSex);
+      logEvent("submit_blocked", { stage: "sex_required", fieldId: "sex" });
+      toast.error(t.errSex);
+      focusField("apply-sex");
       return;
     }
 
@@ -2131,8 +2141,11 @@ export default function PublicApplicationForm() {
                           />
                         )}
                         {!isExpressMode && (
-                          <ChipGroup label={t.gender} value={gender ?? ""} onChange={(g) => setGender(g === "male" || g === "female" ? g : null)}
-                            options={[{ value: "male", label: t.male }, { value: "female", label: t.female }]} />
+                          <div data-field-id="apply-sex" className="scroll-mt-24">
+                            <ChipGroup label={`${t.gender} *`} value={gender ?? ""} onChange={(g) => { setGender(g === "male" || g === "female" ? g : null); setSexError(null); }}
+                              options={[{ value: "male", label: t.male }, { value: "female", label: t.female }]} />
+                            {sexError && <p role="alert" className="mt-1 text-sm font-medium text-destructive">{sexError}</p>}
+                          </div>
                         )}
                         {!isExpressMode && <ApplyConsents lang={lang} checked={smsConsent} onChange={(v) => { setSmsConsent(v); if (v) setSmsConsentError(null); }} error={smsConsentError}
                           termsUrl={formSettings.termsOfServiceUrl} privacyUrl={formSettings.privacyPolicyUrl} />}

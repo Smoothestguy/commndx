@@ -16,7 +16,7 @@ export function PersonnelGearCard({ personnel }: { personnel: Gear }) {
     <Card data-testid="personnel-gear">
       <CardHeader className="pb-2"><CardTitle className="text-base">Sizes & gear</CardTitle></CardHeader>
       <CardContent>
-        {none ? <p className="text-sm text-muted-foreground">Not provided yet. Workers fill this in from the confirmation link in their assignment text.</p> : (
+        {none ? <p className="text-sm text-muted-foreground">Not provided yet. Workers give their sizes in onboarding, in their own profile, or from the confirmation link in their assignment text.</p> : (
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
             {item("Shirt", personnel.shirt_size)}
             {item("Pants (waist × length)", pants)}

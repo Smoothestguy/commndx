@@ -1,4 +1,5 @@
 import { DayStaffingBreakdown } from '@/components/project-hub/DayStaffingBreakdown';
+import { sizesLabel } from '@/lib/sizeCounts';
 import { MobeSection } from '@/components/signin/MobeSection';
 import { EnhancedDataTable, type EnhancedColumn } from '@/components/shared/EnhancedDataTable';
 import { useSessionState } from '@/hooks/useSessionState';
@@ -425,6 +426,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
         {r.stays.some(st => st.auto_closed_at) && <Badge variant="outline" className="text-warning" title="Forgot to clock out · auto-closed">Auto-closed</Badge>}
       </span>; } },
     // Sizes and gear: off by default; turn them on in the Columns menu to see them and include them in the export.
+    { key: 'sizes', header: 'Sizes', width: 120, getValue: r => sizesLabel(crew.gear?.[r.id]) },
     { key: 'shirt', header: 'Shirt', width: 70, defaultHidden: true, getValue: r => crew.gear?.[r.id]?.shirt_size ?? '' },
     { key: 'pants', header: 'Pants (W×L)', width: 100, defaultHidden: true, getValue: r => { const g = crew.gear?.[r.id]; return g?.pants_waist || g?.pants_length ? `${g?.pants_waist ?? '?'}×${g?.pants_length ?? '?'}` : ''; } },
     { key: 'boots', header: 'Boots', width: 70, defaultHidden: true, getValue: r => crew.gear?.[r.id]?.boot_size ?? '' },

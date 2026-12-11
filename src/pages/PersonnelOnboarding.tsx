@@ -1,4 +1,5 @@
 import { WORKER_SMS_CONSENT_TEXT } from "@/components/portal/TextConsentCard";
+import { BOOT_SIZES, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { readDevices } from "@/lib/linkGate";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
@@ -240,6 +241,11 @@ const PersonnelOnboarding = () => {
 
   // --- sessionStorage persistence helpers ---
   const storageKey = `onboarding-progress-${token}`;
+  // Shirt and boot size: kept beside the saved progress so a reload does not lose them.
+  const [sizes, setSizes] = useState<{ shirt: string; boot: string }>(() => {
+    try { const raw = sessionStorage.getItem(`onboarding-sizes-${token}`); const v = raw ? JSON.parse(raw) : null; return { shirt: typeof v?.shirt === "string" ? v.shirt : "", boot: typeof v?.boot === "string" ? v.boot : "" }; } catch { return { shirt: "", boot: "" }; }
+  });
+  const saveSizes = (next: { shirt: string; boot: string }) => { setSizes(next); try { sessionStorage.setItem(`onboarding-sizes-${token}`, JSON.stringify(next)); } catch { /* storage unavailable */ } };
   const restoredFromStorage = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -432,7 +438,8 @@ const PersonnelOnboarding = () => {
           formData.last_name.trim() !== "" &&
           formData.email.trim() !== "" &&
           !!formData.phone && formData.phone.trim() !== "" &&
-          !!formData.date_of_birth && formData.date_of_birth.trim() !== ""
+          !!formData.date_of_birth && formData.date_of_birth.trim() !== "" &&
+          !!sizes.shirt && !!sizes.boot
         );
       case 2:
         return (
@@ -567,6 +574,11 @@ const PersonnelOnboarding = () => {
       toast.error("Please complete all required fields before submitting.");
       return;
     }
+    if (!sizes.shirt || !sizes.boot) {
+      setCurrentStep(1);
+      toast.error("Please choose your shirt size and boot size.");
+      return;
+    }
 
     // Guard against sessionStorage restore stripping signatures:
     // re-validate every required signature and bounce the user back to re-sign.
@@ -611,6 +623,13 @@ const PersonnelOnboarding = () => {
         } catch (consentError) {
           console.error("[Onboarding] Text consent record failed (non-blocking):", consentError);
         }
+      }
+      // Sizes are saved while the link is still valid; staff order shirts and water shoes from them.
+      const sized = await verificationClient.rpc("onboarding_set_sizes", { p_token: tokenData.token, p_devices: readDevices(), p_shirt: sizes.shirt, p_boot: sizes.boot } as never);
+      if (sized.error || !(sized.data as { ok?: boolean } | null)?.ok) {
+        console.error("[Onboarding] Sizes not saved:", sized.error?.code ?? (sized.data as { error?: string } | null)?.error);
+        toast.error("We couldn't save your sizes. Please try again.");
+        return;
       }
       await completeOnboarding.mutateAsync({
         token: tokenData.token,
@@ -872,6 +891,26 @@ const PersonnelOnboarding = () => {
                       value={formData.date_of_birth}
                       onChange={(e) => updateField("date_of_birth", e.target.value)}
                     />
+                  </div>
+                </div>
+
+                <div className="space-y-4 border-t pt-4" data-testid="onboarding-sizes">
+                  <div className="space-y-2">
+                    <Label id="shirt-size-label">Shirt size *</Label>
+                    <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="shirt-size-label">
+                      {SHIRT_SIZES.map((s) => (
+                        <button key={s} type="button" role="radio" aria-checked={sizes.shirt === s} onClick={() => saveSizes({ ...sizes, shirt: s })}
+                          className={`h-11 min-w-12 rounded-md border px-3 text-sm font-medium ${sizes.shirt === s ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background"}`}>{s}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="boot_size">Boot / shoe size (US) *</Label>
+                    <select id="boot_size" className="h-11 w-full max-w-40 rounded-md border border-input bg-background px-3 text-base" value={sizes.boot} onChange={(e) => saveSizes({ ...sizes, boot: e.target.value })}>
+                      <option value="">Select a size</option>
+                      {BOOT_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <p className="text-xs text-muted-foreground">Used for boots and water shoes on flood assignments.</p>
                   </div>
                 </div>
               </div>

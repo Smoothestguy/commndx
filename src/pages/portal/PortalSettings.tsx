@@ -8,11 +8,14 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Settings, Bell, Mail, Smartphone, Briefcase, DollarSign, UserPlus, Landmark, ChevronRight } from "lucide-react";
 import { DeleteAccountSection } from "@/components/settings/DeleteAccountSection";
+import { MySizesCard } from "@/components/portal/MySizesCard";
+import { usePublicLang } from "@/lib/publicLang";
 
 export default function PortalSettings() {
   const { data: personnel } = useCurrentPersonnel();
   const { data: preferences, isLoading } = usePersonnelNotificationPreferences(personnel?.id);
   const updatePreferences = useUpdateNotificationPreferences();
+  const { lang: portalLang } = usePublicLang(false);
 
   const handleToggle = (key: string, value: boolean) => {
     if (!personnel?.id) return;
@@ -49,6 +52,8 @@ export default function PortalSettings() {
           <h1 className="text-2xl font-bold">Settings</h1>
           <p className="text-muted-foreground">Manage your notification preferences</p>
         </div>
+
+        {personnel?.id && <MySizesCard key={`${(personnel as { shirt_size?: string | null }).shirt_size ?? ""}:${(personnel as { boot_size?: string | null }).boot_size ?? ""}`} shirt={(personnel as { shirt_size?: string | null }).shirt_size} boot={(personnel as { boot_size?: string | null }).boot_size} lang={portalLang} />}
 
         <Card>
           <CardHeader>

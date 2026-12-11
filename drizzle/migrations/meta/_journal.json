@@ -1016,6 +1016,20 @@
       "when": 1796999112484,
       "tag": "0144_speed_applications_paging",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1796999939363,
+      "tag": "0145_sex_and_sizes_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1797000286580,
+      "tag": "0146_save_profile_update_error_list_fix",
+      "breakpoints": true
     }
   ]
 }

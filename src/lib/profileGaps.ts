@@ -4,7 +4,9 @@ import type { ApplyLang } from "@/lib/applyPage";
  * "Finish your profile" — the list of what is missing comes from the database (`profile_gaps`), which is the
  * single rule for every screen. This file only names the gaps, holds the card wording and checks a patch.
  */
-export type GapKey = "photo" | "biometric_consent" | "terms" | "zip" | "availability" | "sms_consent" | "email" | "work_auth";
+export type GapKey = "photo" | "biometric_consent" | "terms" | "zip" | "availability" | "sms_consent" | "email" | "work_auth" | "sex" | "shirt_size" | "boot_size";
+/** Asked on the person's own screens whenever missing, whatever level the database gives them (staff completeness ignores them). */
+export const ALWAYS_ASKED: GapKey[] = ["sex", "shirt_size", "boot_size"];
 export type GapLevel = "required" | "recommended" | "optional";
 export type Gap = { gap: GapKey; level: GapLevel; reason?: string };
 
@@ -19,13 +21,16 @@ export type ProfilePatch = {
   days_per_week?: string;
   shift_pref?: string;
   work_auth?: string;
+  gender?: "male" | "female";
+  shirt_size?: string;
+  boot_size?: string;
   language?: ApplyLang;
 };
 
 /** Staff-facing names (badge, filter, tooltips). */
 export const GAP_LABEL: Record<GapKey, string> = {
   photo: "Photo", biometric_consent: "Biometric consent", terms: "Terms", zip: "ZIP", availability: "Availability",
-  sms_consent: "Text consent", email: "Email", work_auth: "Work authorization",
+  sms_consent: "Text consent", email: "Email", work_auth: "Work authorization", sex: "Sex", shirt_size: "Shirt size", boot_size: "Boot size",
 };
 
 /** A profile counts as complete when nothing required or recommended is missing (optional items never count). */
@@ -42,13 +47,16 @@ const filled = (gap: GapKey, p: ProfilePatch): boolean => {
     case "sms_consent": return !!p.sms_consent;
     case "email": return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email ?? "");
     case "work_auth": return !!p.work_auth;
+    case "sex": return p.gender === "male" || p.gender === "female";
+    case "shirt_size": return !!p.shirt_size;
+    case "boot_size": return !!p.boot_size;
   }
 };
 export const gapFilled = filled;
 
 /** Required gaps the patch does not cover yet; these block Continue. Recommended and optional ones never block. */
 export const missingRequired = (gaps: Gap[], patch: ProfilePatch, skip: GapKey[] = []): GapKey[] =>
-  gaps.filter((g) => g.level === "required" && !skip.includes(g.gap) && !filled(g.gap, patch)).map((g) => g.gap);
+  gaps.filter((g) => (g.level === "required" || ALWAYS_ASKED.includes(g.gap)) && !skip.includes(g.gap) && !filled(g.gap, patch)).map((g) => g.gap);
 
 /** Only the keys that carry an answer, so an untouched optional item is never sent. */
 export function cleanProfilePatch(p: ProfilePatch): ProfilePatch {
@@ -59,19 +67,22 @@ export function cleanProfilePatch(p: ProfilePatch): ProfilePatch {
   if (p.sms_consent) out.sms_consent = true;
   if (p.email?.trim()) out.email = p.email.trim();
   if (p.zip?.trim()) out.zip = p.zip.trim();
-  for (const k of ["available_start", "days_per_week", "shift_pref", "work_auth"] as const) if (p[k]) out[k] = p[k];
+  for (const k of ["available_start", "days_per_week", "shift_pref", "work_auth", "shirt_size", "boot_size"] as const) if (p[k]) out[k] = p[k];
+  if (p.gender) out.gender = p.gender;
   if (p.language) out.language = p.language;
   return out;
 }
 export const patchHasAnswers = (p: ProfilePatch) => Object.keys(cleanProfilePatch({ ...p, language: undefined })).length > 0;
 
 export const PROFILE_TEXT: Record<ApplyLang, {
+  sex: string; male: string; female: string; shirt: string; boot: string; bootHelp: string; bootPick: string; sizesTitle: string; sizesEdit: string;
   title: string; sub: string; subOptionalOnly: string; required: string; recommended: string; optional: string; optionalHeading: string;
   photoOnFile: string; termsAgree: string; smsTitle: string; zip: string; zipHelp: string; email: string; emailHelp: string;
   save: string; saving: string; saved: string; later: string; allDone: string; errRequired: string; errSave: string; errEmail: string; errZip: string;
   hi: (name: string) => string; linkGone: string; linkGoneSub: string; pageTitle: string; doneTitle: string; doneSub: string; portalTitle: string;
 }> = {
   en: {
+    sex: "Sex", male: "Male", female: "Female", shirt: "Shirt size", boot: "Boot / shoe size (US)", bootHelp: "Used for boots and water shoes on flood assignments.", bootPick: "Select a size", sizesTitle: "My sizes", sizesEdit: "Change",
     title: "Finish your profile", sub: "A few things are missing. It takes about a minute.", subOptionalOnly: "Optional — these help us place you faster.",
     required: "Required", recommended: "Recommended", optional: "Optional", optionalHeading: "Optional",
     photoOnFile: "We already have your photo. We need your consent to keep using it.",
@@ -83,6 +94,7 @@ export const PROFILE_TEXT: Record<ApplyLang, {
     pageTitle: "Update your profile", doneTitle: "You're all set", doneSub: "Your profile is up to date. You can close this page.", portalTitle: "Finish your profile",
   },
   es: {
+    sex: "Sexo", male: "Masculino", female: "Femenino", shirt: "Talla de camisa", boot: "Talla de bota / zapato (EE. UU.)", bootHelp: "Se usa para botas y zapatos de agua en trabajos por inundación.", bootPick: "Elige una talla", sizesTitle: "Mis tallas", sizesEdit: "Cambiar",
     title: "Completa tu perfil", sub: "Faltan algunos datos. Toma cerca de un minuto.", subOptionalOnly: "Opcional: esto nos ayuda a asignarte más rápido.",
     required: "Obligatorio", recommended: "Recomendado", optional: "Opcional", optionalHeading: "Opcional",
     photoOnFile: "Ya tenemos tu foto. Necesitamos tu consentimiento para seguir usándola.",

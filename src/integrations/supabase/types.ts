@@ -622,6 +622,7 @@ export type Database = {
           background_consent_version: string | null
           biometric_consent_at: string | null
           biometric_consent_version: string | null
+          boot_size: string | null
           capabilities_attempts: number
           capabilities_classified_at: string | null
           capabilities_model: string | null
@@ -649,6 +650,7 @@ export type Database = {
           photo_consent_version: string | null
           photo_url: string | null
           role_tags: string[]
+          shirt_size: string | null
           sms_consent_at: string | null
           sms_consent_version: string | null
           sms_opted_out: boolean
@@ -673,6 +675,7 @@ export type Database = {
           background_consent_version?: string | null
           biometric_consent_at?: string | null
           biometric_consent_version?: string | null
+          boot_size?: string | null
           capabilities_attempts?: number
           capabilities_classified_at?: string | null
           capabilities_model?: string | null
@@ -700,6 +703,7 @@ export type Database = {
           photo_consent_version?: string | null
           photo_url?: string | null
           role_tags?: string[]
+          shirt_size?: string | null
           sms_consent_at?: string | null
           sms_consent_version?: string | null
           sms_opted_out?: boolean
@@ -723,6 +727,7 @@ export type Database = {
           background_consent_version?: string | null
           biometric_consent_at?: string | null
           biometric_consent_version?: string | null
+          boot_size?: string | null
           capabilities_attempts?: number
           capabilities_classified_at?: string | null
           capabilities_model?: string | null
@@ -750,6 +755,7 @@ export type Database = {
           photo_consent_version?: string | null
           photo_url?: string | null
           role_tags?: string[]
+          shirt_size?: string | null
           sms_consent_at?: string | null
           sms_consent_version?: string | null
           sms_opted_out?: boolean
@@ -16398,6 +16404,15 @@ export type Database = {
       onboarding_link_channel: { Args: { p_token: string }; Returns: string }
       onboarding_link_open: {
         Args: { p_devices?: string[]; p_token: string }
+        Returns: Json
+      }
+      onboarding_set_sizes: {
+        Args: {
+          p_boot: string
+          p_devices: string[]
+          p_shirt: string
+          p_token: string
+        }
         Returns: Json
       }
       onboarding_sms_consent: {

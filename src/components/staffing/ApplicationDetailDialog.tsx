@@ -17,7 +17,8 @@ import { formatApplicantLocation } from "@/lib/applicantLocation";
 import { useApplicantLocations } from "@/hooks/useZipLookup";
 import { useState, useMemo, useEffect } from "react";
 import { format } from "date-fns";
-import { Pencil, User, Save, X, AlertCircle, RefreshCw, Trash2, ShieldCheck, Upload, Calendar, CheckCircle2, MessageSquare, Send } from "lucide-react";
+import { Pencil, User, Save, X, AlertCircle, RefreshCw, Trash2, ShieldCheck, Upload, Calendar, CheckCircle2, MessageSquare, Send, MoreHorizontal } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -525,10 +526,10 @@ function ApplicationDetailDialogBody({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-2xl h-[90vh] flex flex-col">
-          <DialogHeader className="flex-shrink-0">
-            <div className="flex items-center justify-between">
-              <div>
+        <DialogContent data-testid="application-details" className="max-w-2xl h-[90vh] flex flex-col max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:px-4 max-sm:pt-[max(1rem,env(safe-area-inset-top))] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <DialogHeader className="flex-shrink-0 text-left">
+            <div className="flex items-start justify-between gap-2 pr-8">
+              <div className="min-w-0 text-left">
                 <DialogTitle className="flex items-center gap-1">
                   <ApplicantStarButton
                     applicantId={application.applicant_id}
@@ -537,7 +538,7 @@ function ApplicationDetailDialogBody({
                   />
                   Application Details
                 </DialogTitle>
-                <DialogDescription>
+                <DialogDescription className="text-left break-words">
                   Review application from {applicant?.first_name}{" "}
                   {applicant?.last_name}
                 </DialogDescription>
@@ -573,9 +574,9 @@ function ApplicationDetailDialogBody({
                     <SecureAvatar bucket="application-files" photoUrl={profilePicture} fallback={<User className="h-8 w-8" />} className="h-20 w-20" enableLightbox />
                   </button>
 
-                  <div className="flex-1 space-y-3">
+                  <div className="flex-1 min-w-0 space-y-3">
                     {isEditing ? (
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <Label className="text-xs text-muted-foreground">
                             First Name
@@ -650,7 +651,7 @@ function ApplicationDetailDialogBody({
                     ) : (
                       <>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-lg font-semibold">
+                          <h3 className="min-w-0 break-words text-lg font-semibold">
                             {applicant?.first_name} {applicant?.last_name}
                           </h3>
                           <Badge className={statusColors[application.status]}>
@@ -663,20 +664,28 @@ function ApplicationDetailDialogBody({
                             </Badge>
                           )}
                         </div>
-                        <div className="grid grid-cols-2 gap-2 text-sm">
-                          <div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm" data-testid="application-contact">
+                          <div className="min-w-0">
                             <span className="text-muted-foreground">
                               Email:
                             </span>{" "}
-                            {realEmail(applicant?.email) || <span className="text-warning">None given — add one before hiring</span>}
+                            {realEmail(applicant?.email)
+                              ? <a href={`mailto:${realEmail(applicant?.email)}`} className="break-all text-primary underline-offset-2 hover:underline">{realEmail(applicant?.email)}</a>
+                              : <span className="text-warning">None given — add one before hiring</span>}
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <span className="text-muted-foreground">
                               Phone:
                             </span>{" "}
-                            {applicant?.phone || "N/A"}
+                            {applicant?.phone
+                              ? <a href={`tel:${applicant.phone.replace(/[^\d+]/g, "")}`} className="break-all text-primary underline-offset-2 hover:underline">{applicant.phone}</a>
+                              : "N/A"}
                           </div>
-                          <div>
+                          <div className="min-w-0">
+                            <span className="text-muted-foreground">Sex:</span>{" "}
+                            {(applicant as { gender?: string | null } | null | undefined)?.gender === "male" ? "Male" : (applicant as { gender?: string | null } | null | undefined)?.gender === "female" ? "Female" : "Not answered"}
+                          </div>
+                          <div className="min-w-0 break-words">
                             <span className="text-muted-foreground">Location:</span>{" "}
                             {formatApplicantLocation(applicant ? resolveLocation(applicant) : null)}
                           </div>
@@ -715,7 +724,21 @@ function ApplicationDetailDialogBody({
                     <Label className="text-muted-foreground text-sm">
                       Form Responses
                     </Label>
-                    <div className="border rounded-lg overflow-hidden">
+                    <dl className="divide-y rounded-lg border sm:hidden" data-testid="responses-stacked">
+                      {formResponses.map((response, idx) => (
+                        <div key={idx} className="space-y-1 p-3">
+                          <dt className="break-words text-xs font-medium text-muted-foreground">{response.label}</dt>
+                          <dd className="min-w-0 break-words text-sm">
+                            {response.isImage ? (
+                              <button type="button" onClick={() => getSignedUrl(getBucketFromUrl(response.value) || "application-files", response.value).then(url => url && setEnlargedImage(url))}>
+                                <SecureImage bucket={getBucketFromUrl(response.value) || "application-files"} path={response.value} alt={response.label} className="max-h-24 rounded border" />
+                              </button>
+                            ) : <span className="whitespace-pre-wrap">{response.value}</span>}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <div className="hidden border rounded-lg overflow-hidden sm:block">
                       <Table>
                         <TableHeader>
                           <TableRow>
@@ -871,7 +894,7 @@ function ApplicationDetailDialogBody({
             </ScrollArea>
           </div>
 
-          <DialogFooter className="flex-shrink-0 pt-4 border-t">
+          <DialogFooter className="flex-shrink-0 pt-4 border-t max-sm:gap-2">
             {isEditing ? (
               <div className="flex flex-wrap gap-2 w-full justify-end">
                 <Button variant="outline" onClick={handleCancelEdit} className="flex-1 sm:flex-none">
@@ -907,7 +930,7 @@ function ApplicationDetailDialogBody({
                       <Button
                         variant="outline"
                         onClick={() => setRequestInfoDialogOpen(true)}
-                        className="flex-1 sm:flex-none"
+                        className="hidden sm:inline-flex sm:flex-none"
                       >
                         <AlertCircle className="h-4 w-4 sm:mr-1" />
                         <span className="hidden sm:inline">Request Info</span>
@@ -917,14 +940,14 @@ function ApplicationDetailDialogBody({
                         variant="destructive"
                         onClick={handleReject}
                         disabled={rejectApplication.isPending}
-                        className="flex-1 sm:flex-none"
+                        className="flex-1 max-sm:order-2 max-sm:h-12 sm:flex-none"
                       >
                         Reject
                       </Button>
                       <Button
                         onClick={handleApprove}
                         disabled={approveApplication.isPending}
-                        className="flex-1 sm:flex-none"
+                        className="flex-1 max-sm:order-1 max-sm:h-12 sm:flex-none"
                       >
                         <span className="hidden lg:inline">Approve & Add to Personnel</span>
                         <span className="lg:hidden">Approve</span>
@@ -1063,7 +1086,23 @@ function ApplicationDetailDialogBody({
                   </div>
                 )}
                 {!showRevokeConfirm && !showRemoveFromPostingConfirm && (
-                  <div className="flex flex-wrap gap-2 w-full justify-end">
+                  <div className="w-full sm:hidden">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="outline" className="h-11 w-full" data-testid="application-more"><MoreHorizontal className="mr-1 h-4 w-4" />More</Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-64">
+                        {(application.status === "submitted" || application.status === "updated") && (
+                          <DropdownMenuItem className="h-11" onSelect={() => setRequestInfoDialogOpen(true)}><AlertCircle className="mr-2 h-4 w-4" />Request info</DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem className="h-11 text-amber-600" onSelect={() => setShowRemoveFromPostingConfirm(true)}><X className="mr-2 h-4 w-4" />Remove from posting</DropdownMenuItem>
+                        <DropdownMenuItem className="h-11 text-destructive" onSelect={() => setShowRevokeConfirm(true)}><Trash2 className="mr-2 h-4 w-4" />Delete entire applicant…</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                )}
+                {!showRevokeConfirm && !showRemoveFromPostingConfirm && (
+                  <div className="hidden flex-wrap gap-2 w-full justify-end sm:flex">
                     <Button
                       variant="outline"
                       className="text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 flex-1 sm:flex-none"

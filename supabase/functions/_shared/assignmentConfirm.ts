@@ -1,5 +1,7 @@
 // Pure rules for the assignment confirmation link (no I/O), shared by the public function and its test.
-export const SHIRT_SIZES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'] as const;
+export const SHIRT_SIZES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'] as const;
+/** US boot / shoe sizes 5 to 16, half sizes included. */
+export const BOOT_SIZES: string[] = Array.from({ length: 23 }, (_, i) => String(5 + i / 2));
 export const PPE_ITEMS = ['hard_hat', 'vest', 'gloves', 'safety_glasses', 'steel_toes'] as const;
 
 type Starts = { day_shift_start?: string | null; night_shift_start?: string | null; day_shift_end?: string | null; night_shift_end?: string | null };
