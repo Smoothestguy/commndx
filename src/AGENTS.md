@@ -58,3 +58,5 @@
 - Signing pages (`/timesheet-sign`, `/sign`) send `readDevices()` and render `LinkGate` on `locked`; supervisor fallback is `MarkSignedOnSite` (stamp image from `onSiteStamp.ts`, never a drawn signature).
 - Public contact number comes only from `src/lib/companyContact.ts` (`CompanyTextLink`, `TextUs`, `TextJobs`; sms: links, build-time default refreshed from `public-config`). Never hard-code a phone number or use tel: for it. Why: the line does not answer calls and personal numbers must not ship.
 - Apply photo is a contained top band (`ApplyBackground` + `ApplyBandSpacer`), never a full-screen cover or fixed background. Why: the 1600x585 panorama blew up and blurred on phones.
+- Application status changes (approve, reject, needs info, reverse) call `moveApplicationStatus` (`src/lib/applicationStatusCache.ts`) right after the status write and invalidate `["applications"]` in `onSettled`. Why: the full list is ~10 MB and takes many seconds to come back, so waiting for it left people in the old tab.
+- Phone application lists render in steps of 30 (`MOBILE_PAGE` in `ApplicationsTable`); never map every card at once. Why: 1,200+ cards froze phones on each change.

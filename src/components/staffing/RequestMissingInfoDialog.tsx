@@ -22,6 +22,8 @@ import {
 } from "@/integrations/supabase/hooks/useApplicationFormTemplates";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
+import { moveApplicationStatus } from "@/lib/applicationStatusCache";
 
 interface RequestMissingInfoDialogProps {
   open: boolean;
@@ -39,6 +41,7 @@ export function RequestMissingInfoDialog({
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
   const [adminMessage, setAdminMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const queryClient = useQueryClient();
 
   const formTemplateId = application?.job_postings?.form_template_id;
   const { data: formTemplate } = useApplicationFormTemplate(formTemplateId || "");
@@ -96,6 +99,9 @@ export function RequestMissingInfoDialog({
       });
 
       if (error) throw error;
+      // The server saved "needs info" unless it says otherwise: move the row now, then refresh the lists.
+      if (!data || data.success || data.applicationUpdated) await moveApplicationStatus(queryClient, application.id, "needs_info");
+      queryClient.invalidateQueries({ queryKey: ["applications"] });
 
       // Check if the response indicates email failure
       if (data && !data.success) {
@@ -161,6 +167,7 @@ export function RequestMissingInfoDialog({
                   >
                     <Checkbox
                       checked={isFieldSelected(field.id, field.label)}
+                      onClick={(e) => e.stopPropagation()}
                       onCheckedChange={() => handleFieldToggle(field.id, field.label)}
                     />
                     <span className="text-sm">{field.label}</span>
@@ -184,6 +191,7 @@ export function RequestMissingInfoDialog({
                     >
                       <Checkbox
                         checked={isFieldSelected(field.id, field.label)}
+                      onClick={(e) => e.stopPropagation()}
                         onCheckedChange={() => handleFieldToggle(field.id, field.label)}
                       />
                       <span className="text-sm">{field.label}</span>

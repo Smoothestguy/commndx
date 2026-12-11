@@ -1,4 +1,5 @@
 import { isNoEmail } from "@/lib/noEmail";
+import { moveApplicationStatus } from "@/lib/applicationStatusCache";
 import { PERSONNEL_SAFE_COLUMNS } from "@/lib/personnelColumns";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -516,6 +517,9 @@ export const useApproveApplicationWithType = () => {
         .eq("id", application.applicant_id);
 
       if (applicantUpdateError) throw applicantUpdateError;
+      // Saved: move the row to Approved now; creating the worker, the email and syncs below must not hold the list back.
+      if (hireDecision) markWorkerPending(queryClient, application.applicant_id);
+      await moveApplicationStatus(queryClient, applicationId, 'approved', 'approved');
 
       let createdPersonnel = null;
       let createdVendor = null;
@@ -682,12 +686,9 @@ export const useApproveApplicationWithType = () => {
 
       return { personnel: createdPersonnel, vendor: createdVendor, customer: createdCustomer, recordType };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["applications"] });
-      queryClient.invalidateQueries({ queryKey: ["applicants"] });
-      queryClient.invalidateQueries({ queryKey: ["personnel"] });
-      queryClient.invalidateQueries({ queryKey: ["vendors"] });
-      queryClient.invalidateQueries({ queryKey: ["customers"] });
+    // Settled, not success: a failure after the status was saved must still bring the true state back.
+    onSettled: () => {
+      for (const key of ["applications", "applicants", "personnel", "personnel-applicant-ids", "vendors", "customers", "recruiting-metrics"]) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 };
@@ -734,6 +735,9 @@ export const useApproveApplication = () => {
         .eq("id", application.applicant_id);
 
       if (applicantUpdateError) throw applicantUpdateError;
+      // Saved: move the row to Approved now; creating the worker and the email below must not hold the list back.
+      markWorkerPending(queryClient, application.applicant_id);
+      await moveApplicationStatus(queryClient, applicationId, 'approved', 'approved');
 
       const hired = await hirePersonnel(applicant, hireDecision);
       if (hired.linked) return hired.personnel;
@@ -764,10 +768,8 @@ export const useApproveApplication = () => {
 
       return personnel;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["applications"] });
-      queryClient.invalidateQueries({ queryKey: ["applicants"] });
-      queryClient.invalidateQueries({ queryKey: ["personnel"] });
+    onSettled: () => {
+      for (const key of ["applications", "applicants", "personnel", "personnel-applicant-ids", "recruiting-metrics"]) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 };
@@ -786,6 +788,7 @@ export const useRejectApplication = () => {
         .single();
 
       if (appError) throw appError;
+      await moveApplicationStatus(queryClient, applicationId, 'rejected');
 
       // Check if applicant has any other non-rejected applications
       const { data: otherApps, error: checkError } = await supabase
@@ -808,9 +811,8 @@ export const useRejectApplication = () => {
 
       return application;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["applications"] });
-      queryClient.invalidateQueries({ queryKey: ["applicants"] });
+    onSettled: () => {
+      for (const key of ["applications", "applicants", "recruiting-metrics"]) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 };
@@ -917,9 +919,10 @@ export const useUpdateApplication = () => {
         .single();
 
       if (error) throw error;
+      if (status !== undefined) await moveApplicationStatus(queryClient, id, status);
       return data;
     },
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
     },
   });
@@ -941,9 +944,10 @@ export const useRemoveFromPosting = () => {
         .single();
 
       if (error) throw error;
+      await moveApplicationStatus(queryClient, applicationId, 'rejected');
       return data;
     },
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
     },
   });
@@ -1042,6 +1046,7 @@ export const useReverseApprovalWithReason = () => {
         .eq("id", applicationId);
 
       if (appUpdateError) throw appUpdateError;
+      await moveApplicationStatus(queryClient, applicationId, 'submitted', 'new');
 
       // 3. Update applicant status back to new (so they can be re-reviewed)
       await supabase
@@ -1095,12 +1100,8 @@ export const useReverseApprovalWithReason = () => {
 
       return { application, reason };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["applications"] });
-      queryClient.invalidateQueries({ queryKey: ["applicants"] });
-      queryClient.invalidateQueries({ queryKey: ["personnel"] });
-      queryClient.invalidateQueries({ queryKey: ["vendors"] });
-      queryClient.invalidateQueries({ queryKey: ["customers"] });
+    onSettled: () => {
+      for (const key of ["applications", "applicants", "personnel", "personnel-applicant-ids", "vendors", "customers", "recruiting-metrics"]) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 };
@@ -1212,6 +1213,11 @@ async function resolveHireDecision(applicant: Applicant): Promise<HireDecisionRe
   if (!decision) throw new HireCancelledError();
   if (decision.action !== "link" && noEmail) throw new Error(NO_EMAIL_HIRE_MESSAGE);
   return decision;
+}
+
+/** The worker record is being created right now: keep "Approved, not hired" off the row meanwhile. The settle refetch restores the truth if the hire fails. */
+function markWorkerPending(queryClient: ReturnType<typeof useQueryClient>, applicantId: string) {
+  queryClient.setQueryData<Set<string>>(["personnel-applicant-ids"], (old) => (old ? new Set([...old, applicantId]) : old));
 }
 
 /** Link sets only an empty applicant_id; nothing else on the existing worker changes. */

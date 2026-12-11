@@ -90,6 +90,8 @@ interface ApplicationsTableProps {
   triage?: boolean;
 }
 
+const MOBILE_PAGE = 30;
+
 export function ApplicationsTable({
   applications: rawApplications,
   isLoading,
@@ -109,6 +111,8 @@ export function ApplicationsTable({
   const [stateFilter, setStateFilter] = useState('all');
   const [triageKeys, setTriageKeys] = useState<Set<TriageFilterKey>>(new Set());
   const [mobileSort, setMobileSort] = useState<'score' | 'latest'>(triage ? 'score' : 'latest');
+  // Phones draw the list in steps: every card at once (1,000+) froze the screen on each change.
+  const [mobileShown, setMobileShown] = useState(MOBILE_PAGE);
   const toggleTriage = (k: TriageFilterKey) => setTriageKeys(prev => { const next = new Set(prev); if (next.has(k)) next.delete(k); else next.add(k); return next; });
   const triageChips = triage ? <div className="flex flex-wrap gap-1.5" role="group" aria-label="Shortlist filters">{TRIAGE_FILTERS.map(f => <Button key={f.key} size="sm" variant={triageKeys.has(f.key) ? 'secondary' : 'outline'} className="h-8 rounded-full" aria-pressed={triageKeys.has(f.key)} onClick={() => toggleTriage(f.key)}>{f.label}</Button>)}</div> : null;
   // Follow-up: approved with no worker record, or waiting on the applicant for over a week.
@@ -398,7 +402,7 @@ export function ApplicationsTable({
         {triageChips}
         {followChips()}
         {selection.size>0 && <div role="region" aria-label="Applicant bulk actions" className="flex flex-wrap items-center gap-2"><span>{selection.size} selected</span>{bulkActions?.(applications.filter(a=>selection.has(a.id)),()=>setSelection(new Set()))}{(()=>{const candidates=[...new Map(applications.filter(a=>selection.has(a.id)&&a.applicants).map(a=>[a.applicant_id,a.applicants as MergeCandidate])).values()];return canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))?<Button variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>:null;})()}<Button variant="ghost" onClick={()=>setSelection(new Set())}>Clear selection</Button></div>}
-        {applications.map((app) => {
+        {applications.slice(0, mobileShown).map((app) => {
           const fieldTypeMap = getFieldTypeMap(app);
           return (
             <MobileApplicationCard
@@ -419,6 +423,7 @@ export function ApplicationsTable({
             />
           );
         })}
+        {applications.length > mobileShown && <Button variant="outline" className="h-11 w-full" onClick={()=>setMobileShown(n=>n+MOBILE_PAGE)}>Show {Math.min(MOBILE_PAGE, applications.length-mobileShown)} more ({applications.length-mobileShown} not shown)</Button>}
         <ApplicantMergeDialog candidates={mergePair} onClose={()=>setMergePair(null)} onMerged={()=>setSelection(new Set())}/>
       </div>
     );
