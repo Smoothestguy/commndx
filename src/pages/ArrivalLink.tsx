@@ -33,7 +33,7 @@ type Locked = Base & LinkLock;
 const TEXT = {
   en: {
     title: "Your arrival", seo: "Your Fairfield Response Group arrival link.", hi: (n: string) => `Hi ${n}, your shift is at`, report: "Report", role: "Role", poc: "Site contact",
-    arrive: "I've arrived", early: "You can confirm your arrival on the day of your shift.", late: "This arrival link has closed. Tell your crew lead you are on site.",
+    arrive: "I've arrived", arriveHint: "Confirms you're at the site", early: "You can confirm your arrival on the day of your shift.", late: "This arrival link has closed. Tell your crew lead you are on site.",
     signTitle: "Confirm your arrival", sign: "Sign with your finger", clear: "Clear", confirm: "Confirm arrival", cancel: "Back",
     offSite: "You don't appear to be at the site. Tell us why, and the office will review it.", noGps: "We couldn't read your location. Tell us why, and the office will review it.", reason: "Reason", reading: "Reading your location…",
     arrived: (t: string) => `Arrived ${t} ✓`, arrivedNote: "This is not a clock-in. Clock in and out the usual way.", clockIn: "Clock in now?", review: "The office will review this arrival.",
@@ -41,7 +41,7 @@ const TEXT = {
   },
   es: {
     title: "Tu llegada", seo: "Tu enlace de llegada con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, tu turno es en`, report: "Preséntate", role: "Puesto", poc: "Contacto del sitio",
-    arrive: "Ya llegué", early: "Podrás confirmar tu llegada el día de tu turno.", late: "Este enlace de llegada ya cerró. Avisa a tu jefe de cuadrilla que estás en el sitio.",
+    arrive: "Ya llegué", arriveHint: "Confirma que está en el sitio", early: "Podrás confirmar tu llegada el día de tu turno.", late: "Este enlace de llegada ya cerró. Avisa a tu jefe de cuadrilla que estás en el sitio.",
     signTitle: "Confirma tu llegada", sign: "Firma con tu dedo", clear: "Borrar", confirm: "Confirmar llegada", cancel: "Atrás",
     offSite: "Parece que no estás en el sitio. Dinos por qué y la oficina lo revisará.", noGps: "No pudimos leer tu ubicación. Dinos por qué y la oficina lo revisará.", reason: "Motivo", reading: "Leyendo tu ubicación…",
     arrived: (t: string) => `Llegaste ${t} ✓`, arrivedNote: "Esto no es registrar tu entrada. Registra tu entrada y salida como siempre.", clockIn: "¿Registrar tu entrada ahora?", review: "La oficina revisará esta llegada.",
@@ -185,6 +185,7 @@ export default function ArrivalLink() {
                   <Button size="lg" className="h-12 w-full text-base font-semibold" disabled={step === "reading"} onClick={() => void begin()} data-testid="arrived-button">
                     {step === "reading" ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t.reading}</> : t.arrive}
                   </Button>
+                  <p className="text-center text-sm text-muted-foreground" data-testid="arrive-hint">{t.arriveHint}</p>
                 </>}
           </CardContent></Card>
           <CantMakeIt token={token} lang={lang} onDone={() => setDeclined(true)} />

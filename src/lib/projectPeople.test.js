@@ -44,6 +44,18 @@ describe("project People tab", () => {
     expect(dup).toEqual({ p1: true, p2: true, p3: true, p5: true, p6: false }); // closed postings are never flagged
   });
 
+  test("possible duplicate is project-wide: open postings with no site get the badge too", () => {
+    const title = "Water Barrier installation personnel";
+    const three = [
+      { id: "w1", title, is_open: true, request_id: "r1", location_id: "L1" },
+      { id: "w2", title, is_open: true, request_id: "r2", location_id: null },
+      { id: "w3", title, is_open: true, request_id: null, location_id: null },
+      { id: "w4", title: "Flagger", is_open: true, request_id: null, location_id: null }];
+    const v = recruitingView(three, [], [], ["L1"]);
+    const dup = Object.fromEntries(v.blocks.flatMap((b) => b.postings).map((p) => [p.id, p.duplicate]));
+    expect(dup).toEqual({ w1: true, w2: true, w3: true, w4: false });
+  });
+
   test("the summary line counts open postings, new and approved", () => {
     const v = recruitingView(postings, [app("a1", "p1", "submitted", "x1"), app("a2", "p3", "approved", "x2"), app("a3", "p4", "submitted", "x3")], [], ["L1", "L2"]);
     expect(v.totals).toEqual({ open: 3, fresh: 2, approved: 1 });

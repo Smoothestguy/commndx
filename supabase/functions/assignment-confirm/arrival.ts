@@ -11,7 +11,7 @@ import { MAP_APPS, arrivalAllowed, clampEta, commuteFromTrip, currentTrip, estim
 import { shiftAt } from '../_shared/rosterRules.ts';
 import { addDay, dayAt } from '../_shared/reconciliation.ts';
 import { savedCommute } from '../_shared/arrivalTrip.ts';
-import { commutePoint } from '../_shared/commute.ts';
+import { arrivalReading, commutePoint } from '../_shared/commute.ts';
 import { closeTrip, openTrip, openTripFor, setTracking, travelState } from '../_shared/travelRun.ts';
 
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
@@ -168,7 +168,7 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   const path = `arrival-signatures/${x.person.id}/${x.c.location_assignment_id}-${workDate}.png`;
   const up = await db.storage.from('project-documents').upload(path, bytes, { contentType: 'image/png', upsert: false });
   if (up.error) { const ex = await db.storage.from('project-documents').download(path); if (!ex.data) return json({ error: 'unavailable' }, 500); }
-  await patch({ arrived_at: nowIso, arrived_lat: pos?.lat ?? null, arrived_lng: pos?.lng ?? null, arrived_accuracy_m: v.accuracy ?? null, in_geofence: f.inside, distance_m: f.distance,
+  await patch({ arrived_at: nowIso, ...arrivalReading(!!x.person.travel_tracking, pos, v.accuracy, f),
     off_site_reason: offSite ? reason : null, needs_review: offSite, signature_path: path });
   // Commute = arrival - departure, the latest value only, kept on the person's place on this site's roster.
   const commute = offSite ? null : commuteFromTrip(row!.departed_at, now);
