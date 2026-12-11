@@ -100,7 +100,7 @@ export function LocationRosterBoard({ projectId, locationId, locationName, summa
           <ul className="divide-y divide-warning/20">
             {pending.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm" data-testid="pending-person">
-                <Link to={`/personnel/${p.personnel_id}`} className="min-w-0 flex-1 truncate font-medium hover:text-primary hover:underline">{p.name}</Link>
+                <Link to={`/personnel/${p.personnel_id}`} className="min-w-0 basis-full truncate font-medium hover:text-primary hover:underline sm:flex-1 sm:basis-0">{p.name}</Link>
                 <span className="text-muted-foreground">{p.role_label || UNASSIGNED_POSITION}</span>
                 <Badge variant="outline" className="whitespace-nowrap">{ONBOARDING_LABEL[p.stage]}</Badge>
                 {canWrite && <>
