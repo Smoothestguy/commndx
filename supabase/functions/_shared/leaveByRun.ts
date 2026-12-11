@@ -18,6 +18,7 @@ import { sha256Hex } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
 import { estimateCommute, leaveByAt, leaveReminderDue, REMIND_BEFORE_MIN, NOT_LEFT_AFTER_MIN } from './arrival.ts';
 import { confirmToken, TEST_SITE_PREFIX, type RunOptions } from './checkinRun.ts';
+import { noticeBlocked, NOTICE_SKIP } from './noticeGate.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any; type Row = Record<string, any>;
@@ -43,6 +44,7 @@ export async function runLeaveBy(db: Db, o: RunOptions) {
     const assignments = must(await db.from('location_assignments').select('id,personnel_id,assigned_at,shift_choice,report_date,status,commute_minutes,commute_updated_at,quiet_text_override').eq('location_id', l.id).eq('status', 'active').or(`unassigned_at.is.null,unassigned_at.gt.${nowIso}`)) as Row[];
     if (!assignments.length) continue;
     const ids = [...new Set(assignments.map((a) => a.personnel_id))];
+    const offRoster = await noticeBlocked(db, ids, { locationId: l.id });
     const people = must(await db.from('personnel').select('id,first_name,last_name,phone,email,worker_text_exempt,sms_opted_out,email_bounced_at,home_lat,home_lng').in('id', ids)) as Row[];
     const prefs = must(await db.from('personnel_notification_preferences').select('personnel_id,email_notifications,assignment_notifications').in('personnel_id', ids)) as Row[];
     const checkins = must(await db.from('assignment_checkins').select('location_assignment_id,start_date,status,checked_in_via').in('location_assignment_id', assignments.map((a) => a.id))) as Row[];
@@ -53,7 +55,7 @@ export async function runLeaveBy(db: Db, o: RunOptions) {
 
     for (const a of assignments) {
       const p = people.find((x) => x.id === a.personnel_id);
-      if (!p || p.worker_text_exempt) continue;
+      if (!p || p.worker_text_exempt || offRoster.has(p.id)) continue;
       const myStart = String(workerShift(a.shift_choice) === 'night' ? nightStart : dayStart).slice(0, 5);
       // The next shift start that has not passed (today's, else tomorrow's).
       const day = shiftAt(today, myStart, zone) > o.now ? today : tomorrow;

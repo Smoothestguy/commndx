@@ -22,6 +22,7 @@ import { isNoEmail } from './noEmail.ts';
 import { defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, LINK, CONFIRM, type Stage, type StepLang } from './nextStep.ts';
 import { contactLine, personShift, pocProblem, renderSiteText, rosterStatus, shiftLine, siteTextSkipReason, siteTextTemplate, tzShort, ROSTER_STATUS, SITE_TEXT_CATEGORY, SITE_TEXT_NAME, type ShiftOption } from './siteText.ts';
 import { employerHandlesOnboarding, personKind } from './recruitingGate.ts';
+import { noticeBlocked, NOTICE_SKIP } from './noticeGate.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -56,6 +57,8 @@ async function plan(db: Db, locationId: string, ids: string[], now: number, opts
   const saved = (must(await db.from('message_templates').select('content_en,content_es').eq('category', SITE_TEXT_CATEGORY).eq('name', SITE_TEXT_NAME).order('updated_at', { ascending: false }).limit(1)) as Row[])[0] ?? null;
   // "Unassigned from project" is recorded per project: the same person under another project is not affected.
   const gone = new Set((must(await db.from('personnel_current_status').select('personnel_id').eq('status', 'demobilized').eq('project_id', loc.project_id).in('personnel_id', ids)) as Row[]).map((r) => r.personnel_id));
+  // Agency and customer personnel: only while on this site's roster (same rule in every sender).
+  const offRoster = await noticeBlocked(db, ids, { locationId });
   const nowIso = new Date(now).toISOString();
   const [assignments, people, prefs] = await Promise.all([
     db.from('location_assignments').select('id,personnel_id,status,assigned_at,unassigned_at,shift_choice,report_date,role_label,created_at').eq('location_id', locationId).in('personnel_id', ids).in('status', ['active', 'pending']).order('created_at', { ascending: false }),
@@ -77,6 +80,7 @@ async function plan(db: Db, locationId: string, ids: string[], now: number, opts
     const a = mine.find((x) => x.status === 'active') ?? mine[0];
     const skip = siteTextSkipReason({ onRoster: !!a, unassignedFromProject: gone.has(id) });
     if (skip || !a) { missing.push({ personnel_id: id, name, reason: skip ?? "not on this site's roster" }); continue; }
+    if (offRoster.has(id)) { missing.push({ personnel_id: id, name, reason: NOTICE_SKIP }); continue; }
     const ours = !employerHandlesOnboarding(await personKind(db, id));
     // Agency and customer personnel are onboarded by their employer: they never get our onboarding link.
     const onboarded = !ours || !!p.onboarding_completed_at || p.onboarding_status === 'completed';

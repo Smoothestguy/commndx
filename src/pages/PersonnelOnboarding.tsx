@@ -3,8 +3,7 @@ import { WORKER_SMS_CONSENT_TEXT } from "@/components/portal/TextConsentCard";
 import { BOOT_SIZES, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { readDevices } from "@/lib/linkGate";
 import { useOnboardingDraft } from "@/hooks/useOnboardingDraft";
-import { draftAnswers, draftSecrets, draftSignatures, filledOrSaved, savedLabel, savedToUse } from "@/lib/onboardingDraft";
-import { usePublicLang } from "@/lib/publicLang";
+import { draftAnswers, draftSecrets, draftSignatures, filledOrSaved, savedTime, savedToUse } from "@/lib/onboardingDraft";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
@@ -224,7 +223,6 @@ const normalizeFormData = (raw: unknown): ExtendedOnboardingFormData => {
 const PersonnelOnboarding = () => {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
-  const { lang } = usePublicLang(false);
   
   const { data: validationResult, isLoading, error, refetch: reloadLink } = useOnboardingToken(token);
   const completeOnboarding = useCompleteOnboarding();
@@ -823,18 +821,14 @@ const PersonnelOnboarding = () => {
   };
 
   // What is already saved for this step, so the worker knows an empty box or signature pad is fine.
-  const es = lang === "es";
-  const keep = es ? "Déjalo vacío para conservarlo, o escríbelo de nuevo para cambiarlo." : "Leave it empty to keep it, or type it again to change it.";
-  const sig = (at: string | undefined) => (es ? `Tu firma ya está guardada (${savedLabel(at, "es").replace("Guardado ", "")}). Firma otra vez solo si quieres cambiarla.` : `Your signature is already saved (${savedLabel(at, "en").replace("Saved ", "")}). Sign again only if you want to replace it.`);
   const savedNotes: string[] = [];
-  if (currentStep === 3 && draft.saved.ssn && !formData.ssn_full) savedNotes.push(`${es ? "Tu Seguro Social que termina en" : "Your Social Security Number ending in"} ${draft.saved.ssn} ${es ? "está guardado" : "is saved"}. ${keep}`);
-  if (currentStep === 3 && draft.saved.itin && !formData.itin) savedNotes.push(`${es ? "Tu ITIN que termina en" : "Your ITIN ending in"} ${draft.saved.itin} ${es ? "está guardado" : "is saved"}. ${keep}`);
-  if (currentStep === 4 && draft.saved.routing && !formData.bank_routing_number) savedNotes.push(`${es ? "Tu número de ruta que termina en" : "Your routing number ending in"} ${draft.saved.routing} ${es ? "está guardado" : "is saved"}. ${keep}`);
-  if (currentStep === 4 && draft.saved.account && !formData.bank_account_number) savedNotes.push(`${es ? "Tu número de cuenta que termina en" : "Your account number ending in"} ${draft.saved.account} ${es ? "está guardado" : "is saved"}. ${keep}`);
-  if (currentStep === 4 && draft.signed.dd && !formData.direct_deposit_signature) savedNotes.push(sig(draft.signed.dd));
-  if (currentStep === 5 && draft.saved.ein && !formData.tax_ein) savedNotes.push(`${es ? "Tu EIN que termina en" : "Your EIN ending in"} ${draft.saved.ein} ${es ? "está guardado" : "is saved"}. ${keep}`);
-  if (currentStep === 5 && draft.signed.w9 && !formData.w9_signature) savedNotes.push(sig(draft.signed.w9));
-  if (currentStep === 6 && draft.signed.ica && !formData.ica_signature) savedNotes.push(sig(draft.signed.ica));
+  if (currentStep === 3 && draft.saved.ssn && !formData.ssn_full) savedNotes.push(`Your Social Security Number ending in ${draft.saved.ssn} is saved. Leave it empty to keep it, or type it again to change it.`);
+  if (currentStep === 3 && draft.saved.itin && !formData.itin) savedNotes.push(`Your ITIN ending in ${draft.saved.itin} is saved. Leave it empty to keep it, or type it again to change it.`);
+  if (currentStep === 4 && draft.saved.routing && !formData.bank_routing_number) savedNotes.push(`Your routing number ending in ${draft.saved.routing} is saved. Leave it empty to keep it, or type it again to change it.`);
+  if (currentStep === 4 && draft.saved.account && !formData.bank_account_number) savedNotes.push(`Your account number ending in ${draft.saved.account} is saved. Leave it empty to keep it, or type it again to change it.`);
+  if (currentStep === 5 && draft.saved.ein && !formData.tax_ein) savedNotes.push(`Your EIN ending in ${draft.saved.ein} is saved. Leave it empty to keep it, or type it again to change it.`);
+  const signedAt = currentStep === 4 && !formData.direct_deposit_signature ? draft.signed.dd : currentStep === 5 && !formData.w9_signature ? draft.signed.w9 : currentStep === 6 && !formData.ica_signature ? draft.signed.ica : undefined;
+  if (signedAt) savedNotes.push(`Your signature is already saved (${savedTime(signedAt)}). Sign again only if you want to replace it.`);
 
   // Main form
   return (
@@ -891,20 +885,18 @@ const PersonnelOnboarding = () => {
           <Progress value={progress} className="h-2" />
           <div className="mt-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="draft-status">
             <span aria-live="polite" data-testid="draft-saved">
-              {draft.failed ? (lang === "es" ? "No se pudo guardar. Se intentará de nuevo." : "Couldn't save just now. We'll keep trying.")
-                : draft.savedAt ? savedLabel(draft.savedAt, lang)
-                : (lang === "es" ? "Tus respuestas se guardan mientras avanzas." : "Your answers are saved as you go.")}
+              {draft.failed ? "Couldn't save just now. We'll keep trying." : draft.savedAt ? `Saved ${savedTime(draft.savedAt)}` : "Your answers are saved as you go."}
             </span>
             <AlertDialog>
-              <AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-11 px-2 underline">{lang === "es" ? "Empezar de nuevo" : "Start over"}</Button></AlertDialogTrigger>
+              <AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-11 px-2 underline">Start over</Button></AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{lang === "es" ? "¿Empezar de nuevo?" : "Start over?"}</AlertDialogTitle>
-                  <AlertDialogDescription>{lang === "es" ? "Se borrarán las respuestas y firmas guardadas de este registro. Tendrás que llenarlo otra vez." : "This erases the answers and signatures saved for this onboarding. You will fill it in again from the start."}</AlertDialogDescription>
+                  <AlertDialogTitle>Start over?</AlertDialogTitle>
+                  <AlertDialogDescription>This erases the answers and signatures saved for this onboarding. You will fill it in again from the start.</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>{lang === "es" ? "Cancelar" : "Cancel"}</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => { void startOver(); }}>{lang === "es" ? "Empezar de nuevo" : "Start over"}</AlertDialogAction>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => { void startOver(); }}>Start over</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>

@@ -638,4 +638,4 @@
 # Three owner answers (Dec 11)
 - [x] 1 Sign-in page link preview: generic Fairfield Response Group card (same picture as apply links); verify + publish.
 - [x] 2 Onboarding progress saved on the server: draft table + device-checked save/get/clear, encrypted sensitive fields, signatures kept once a step is done, Saved timestamp, Start over, 30-day purge, watcher names the step; test with ZZ TEST records at 390px; publish.
-- [ ] 3 Agency/customer personnel: project notices only while active or pending on that project's/site's roster, enforced in every sender (texts, emails, in-app); tests with made-up records; publish.
+- [x] 3 Agency/customer personnel: project notices only while active or pending on that project's/site's roster, enforced in every sender (texts, emails, in-app); tests with made-up records; publish.

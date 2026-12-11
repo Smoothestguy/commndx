@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { changedOnly, draftAnswers, draftSecrets, draftSignatures, filledOrSaved, savedLabel, savedToUse } from "./onboardingDraft";
+import { changedOnly, draftAnswers, draftSecrets, draftSignatures, filledOrSaved, savedTime, savedToUse } from "./onboardingDraft";
 
 const form = { first_name: "ZZ TEST", ssn_full: "123456789", itin: "", bank_routing_number: "021000021", bank_account_number: "12", tax_ein: "", date_of_birth: "1990-01-02",
   direct_deposit_signature: "data:image/png;base64,AAAA", w9_signature: null, ica_signature: null, documents: [{ path: "p" }] };
@@ -23,10 +23,9 @@ test("a saved value counts only while the box is empty, and the final submit use
   expect(savedToUse(empty, { ssn: "6789", itin: "0000", routing: "0021", account: "4567", ein: "1111" }, { dd: "t", ica: "t" })).toEqual(["ssn", "routing", "dd", "ica"]);
   expect(savedToUse({ ...empty, citizenship_status: "non_us_citizen", immigration_status: "other" }, { ssn: "6789", itin: "0000" }, {})).toEqual(["itin"]);
 });
-test("saved label shows the time, and the date when it was another day", () => {
+test("saved time shows the time, and the date when it was another day", () => {
   const now = new Date("2026-12-11T20:00:00");
-  expect(savedLabel("2026-12-11T14:14:00", "en", now)).toBe("Saved 2:14 PM");
-  expect(savedLabel("2026-12-10T14:14:00", "en", now)).toBe("Saved Dec 10, 2:14 PM");
-  expect(savedLabel("2026-12-11T14:14:00", "es", now).startsWith("Guardado")).toBe(true);
-  expect(savedLabel(null, "en")).toBe("");
+  expect(savedTime("2026-12-11T14:14:00", now)).toBe("2:14 PM");
+  expect(savedTime("2026-12-10T14:14:00", now)).toBe("Dec 10, 2:14 PM");
+  expect(savedTime(null)).toBe("");
 });

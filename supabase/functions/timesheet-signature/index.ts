@@ -4,6 +4,7 @@ import { z } from 'npm:zod@3';
 import { validSignaturePng } from '../_shared/signatureRules.ts';
 import { Devices, deviceOk, lockedInfo, resolveLink } from '../_shared/linkGate.ts';
 import { LOOKBACK_DAYS, localDay, requestMessage, resendWaitMs, unsignedDates } from '../_shared/signatureBundle.ts';
+import { noticeBlocked, NOTICE_SKIP } from '../_shared/noticeGate.ts';
 
 // Missing-signature requests for daily timesheets. One link per person + location covers every
 // unsigned worked date (multi-day). Staff actions are role-checked; public reads/writes are scoped
@@ -120,9 +121,12 @@ Deno.serve(async req => {
 
       const ids = v.action === 'resend' ? [v.personnel_id] : v.personnel_ids;
       const { data: people } = await db.from('personnel').select('id,first_name,last_name,phone').in('id', ids);
+      // Agency and customer personnel: only while on this site's roster.
+      const offRoster = await noticeBlocked(db, ids, { locationId: v.location_id });
       const results: any[] = [];
       for (const pid of ids) {
         const p = people?.find((x: any) => x.id === pid); if (!p) { results.push({ personnel_id: pid, status: 'skipped', reason: 'Not found' }); continue; }
+        if (offRoster.has(pid)) { results.push({ personnel_id: pid, status: 'skipped', reason: NOTICE_SKIP }); continue; }
         const presenceMode = v.action === 'request' && !!v.presence_dates;
         if (presenceMode && showTimes) { results.push({ personnel_id: pid, status: 'skipped', reason: 'Presence dates require show_times=false' }); continue; }
         let covered: string[] = [];

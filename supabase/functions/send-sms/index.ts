@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.86.0';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { sendDemoSms } from './demo.ts';
+import { noticeBlocked, NOTICE_SKIP } from '../_shared/noticeGate.ts';
 
 interface SMSRequest {
   recipientType: 'customer' | 'personnel' | 'applicant';
@@ -107,6 +108,18 @@ Deno.serve(async (req: Request) => {
           ? "We could not confirm this person still accepts texts, so nothing was sent. Try again."
           : `${recipientName} opted out of text messages, so this text was not sent.`,
       }), { status: 409, headers: { "Content-Type": "application/json", ...corsHeaders } });
+    }
+
+    // Agency and customer personnel can be texted only while they are on a roster; nothing after they are unassigned.
+    if (recipientType === "personnel") {
+      let offRoster = true;
+      try { offRoster = (await noticeBlocked(supabaseClient, [recipientId])).size > 0; } catch (e) { console.error("send-sms roster check failed", (e as Error).message); }
+      if (offRoster) {
+        return new Response(JSON.stringify({
+          error: NOTICE_SKIP, errorCode: "not_on_roster", errorTitle: "Not on a roster",
+          errorDescription: `${recipientName} works for an agency or the customer and is not on a roster right now, so this text was not sent.`,
+        }), { status: 409, headers: { "Content-Type": "application/json", ...corsHeaders } });
+      }
     }
 
     // Format phone number with country code if missing

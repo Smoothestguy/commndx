@@ -1,6 +1,7 @@
 import {authorize} from '../_shared/signinJobs.ts';
 import {locationZone,zoneLabel} from '../_shared/locationTime.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.86.0';
+import { noticeBlocked, NOTICE_SKIP } from '../_shared/noticeGate.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -81,6 +82,11 @@ Deno.serve(async (req: Request) => {
         status: 404,
         headers: { "Content-Type": "application/json", ...corsHeaders },
       });
+    }
+
+    // Agency and customer personnel: project texts only while on that project's roster.
+    if ((await noticeBlocked(supabaseAdmin, [personnelId], { projectId })).size) {
+      return new Response(JSON.stringify({ success: false, skipped: true, reason: NOTICE_SKIP }), { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } });
     }
 
     // Validate phone number exists

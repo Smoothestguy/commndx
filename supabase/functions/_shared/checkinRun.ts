@@ -12,6 +12,7 @@ import { confirmationExpiry } from './assignmentConfirm.ts';
 import { sha256Hex } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
 import type { EmailKey } from './emailTemplates.ts';
+import { noticeBlocked, NOTICE_SKIP } from './noticeGate.ts';
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -56,6 +57,8 @@ export async function runCheckins(db: Db, o: RunOptions) {
     const assignments = must(await db.from('location_assignments').select('id,personnel_id,assigned_at,shift_choice,report_date,status,role_label').eq('location_id', l.id).in('status', ['active', 'pending']).or(`unassigned_at.is.null,unassigned_at.gt.${nowIso}`)) as Record<string, any>[];
     if (!assignments.length) continue;
     const ids = assignments.map((a) => a.personnel_id);
+    // Agency and customer personnel: only while on this site's roster (same rule in every sender).
+    const offRoster = await noticeBlocked(db, ids, { locationId: l.id });
     const people = must(await db.from('personnel').select('id,first_name,last_name,phone,email,applicant_id,worker_text_exempt,sms_opted_out').in('id', ids)) as Record<string, any>[];
     const rows = must(await db.from('assignment_checkins').select('*').in('location_assignment_id', assignments.map((a) => a.id))) as Record<string, any>[];
     const worked = new Set((must(await db.from('personnel_location_trail').select('personnel_id').eq('location_id', l.id).in('personnel_id', ids)) as { personnel_id: string }[]).map((t) => t.personnel_id));
@@ -65,7 +68,7 @@ export async function runCheckins(db: Db, o: RunOptions) {
     for (const a of assignments) {
       const p = people.find((x) => x.id === a.personnel_id);
       if (!p) continue;
-      if (p.worker_text_exempt) { totals.exempt++; continue; }
+      if (p.worker_text_exempt || offRoster.has(p.id)) { totals.exempt++; continue; }
       const startDate: string | null = a.report_date ?? l.mobe_date;
       if (!startDate) continue;
       const myStart = (workerShift(a.shift_choice) === 'night' ? nightStart : dayStart).slice(0, 5);
@@ -155,6 +158,8 @@ export async function runCheckins(db: Db, o: RunOptions) {
       }
       /** One event to the worker: short text (unless quiet hours, opted out or no phone), email and an in-app notice. */
       async function notify(textKey: TextKey, emailKey: EmailKey, title: string): Promise<{ reachable: boolean }> {
+        // After being unassigned from the project, agency and customer personnel get nothing, not even this notice.
+        if (textKey === 'unassigned' && (await noticeBlocked(db, [p!.id], { locationId: l.id })).size) return { reachable: false };
         const lang: TextLang = contact || o.sink ? await personLanguage(db, { personnelId: p!.id }) : 'en';
         const token = await confirmToken(a.id);
         const link = token ? `${siteUrl()}/confirm/${token}` : `${siteUrl()}/work`;

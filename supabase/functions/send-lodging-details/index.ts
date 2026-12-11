@@ -3,6 +3,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { recordEmailFailure } from "../_shared/emailDelivery.ts";
+import { noticeBlocked, NOTICE_SKIP } from "../_shared/noticeGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -49,6 +50,8 @@ Deno.serve(async (req) => {
     const results: any[] = [];
     for (const a of rows ?? []) {
       const p: any = a.personnel ?? {};
+      // Agency and customer personnel: only while on that project's roster.
+      if ((await noticeBlocked(service, [a.personnel_id], { projectId: a.project_id ?? null, locationId: a.location_id ?? null })).size) { results.push({ assignment_id: a.id, sms: false, email: false, error: NOTICE_SKIP }); continue; }
       const type = TYPE_LABELS[a.lodging_type ?? "hotel"] ?? "Lodging";
       const cityLine = [a.hotel_city, [a.hotel_state, a.hotel_zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
       const addr = [a.hotel_address, cityLine].filter(Boolean).join(", ");

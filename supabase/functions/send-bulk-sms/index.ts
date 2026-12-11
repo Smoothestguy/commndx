@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { noticeBlocked, NOTICE_SKIP } from "../_shared/noticeGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -99,9 +100,13 @@ Deno.serve(async (req) => {
     let totalSent = 0;
     let totalFailed = 0;
 
+    // Agency and customer personnel: only while on that project's roster (any roster when no project is named).
+    const offRoster = await noticeBlocked(supabaseClient, recipientIds, { projectId: projectId || null });
+
     // Process each recipient
     for (const person of personnel || []) {
       const personnelName = `${person.first_name} ${person.last_name}`;
+      if (offRoster.has(person.id)) { results.push({ personnelId: person.id, personnelName, status: "skipped", error: NOTICE_SKIP }); continue; }
 
       // Skip if no phone number
       if (!person.phone) {

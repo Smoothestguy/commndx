@@ -1,6 +1,7 @@
 import { z } from 'npm:zod@3';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { noticeBlocked, NOTICE_SKIP } from './noticeGate.ts';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 export const approvalMessage = (location: string, site: string, token: string | null) => token
   ? `You're approved for ${location}. Check in here: ${site.replace(/\/$/, '')}/punch/${token}`
@@ -14,6 +15,8 @@ export async function sendJoinApproval(db: SupabaseClient, uid: string, body: un
   const { data: request, error } = await db.from('project_join_requests').select('id,status,project_id,location_id,matched_personnel_id,phone,first_name,last_name').eq('id', request_id).maybeSingle();
   if (error) return json({ error: 'Unable to read approval' }, 500);
   if (!request || request.status !== 'approved' || !request.matched_personnel_id) return json({ error: 'Request is not approved' }, 409);
+  try { if ((await noticeBlocked(db, [request.matched_personnel_id], { projectId: request.project_id, locationId: request.location_id })).size) return json({ sms_status: 'skipped', reason: NOTICE_SKIP }); }
+  catch { return json({ error: 'Unable to check the roster' }, 500); }
   // Every recipient/token is resolved from committed approval, never accepted from the browser.
   const digits = String(request.phone).replace(/\D/g, '');
   const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;

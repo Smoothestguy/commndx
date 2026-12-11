@@ -66,13 +66,11 @@ export function savedToUse(form: Form, saved: DraftSaved, signed: DraftSigned): 
   return out;
 }
 
-/** "Saved 2:14 PM" today, "Saved Dec 11, 2:14 PM" otherwise. */
-export function savedLabel(iso: string | null | undefined, lang: "en" | "es", now: Date = new Date()): string {
+/** "2:14 PM" today, "Dec 11, 2:14 PM" otherwise; empty when there is no valid time. */
+export function savedTime(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const locale = lang === "es" ? "es-US" : "en-US";
-  const time = d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-  const day = d.toDateString() === now.toDateString() ? "" : `${d.toLocaleDateString(locale, { month: "short", day: "numeric" })}, `;
-  return `${lang === "es" ? "Guardado" : "Saved"} ${day}${time}`;
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
 }

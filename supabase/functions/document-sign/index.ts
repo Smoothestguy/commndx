@@ -6,6 +6,7 @@ import { z } from 'npm:zod@3';
 import { canSendSignatures, signatureExpired, validSignaturePng } from './rules.ts';
 import { kioskMedia } from '../_shared/kioskMedia.ts';
 import { Devices, deviceOk, lockedInfo, resolveLink } from '../_shared/linkGate.ts';
+import { noticeBlocked, NOTICE_SKIP } from '../_shared/noticeGate.ts';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('kiosk_media'), token: z.string().uuid(), personnel_id: z.string().uuid(), stay_id: z.string().uuid(), selfie: z.string().min(1).max(2000000), signature: z.string().min(1).max(280000) }),
@@ -35,7 +36,7 @@ Deno.serve(async req => {
       const { data: roles, error: roleError } = await db.from('user_roles').select('role').eq('user_id', uid);
       if (roleError) throw roleError;
       if (!canSendSignatures((roles || []).map(r => r.role))) return json({ error: 'Forbidden' }, 403);
-      const { data: doc, error: docError } = await db.from('project_documents').select('id,file_name,requires_signature,file_type').eq('id', body.document_id).maybeSingle();
+      const { data: doc, error: docError } = await db.from('project_documents').select('id,project_id,file_name,requires_signature,file_type').eq('id', body.document_id).maybeSingle();
       if (docError) throw docError;
       if (!doc) return json({ error: 'Document not found' }, 404);
       if (!doc.requires_signature || !doc.file_type?.includes('pdf')) return json({ error: 'Document must be a signature-required PDF' }, 400);
@@ -45,10 +46,13 @@ Deno.serve(async req => {
       const ids = [...new Set(body.personnel_ids)];
       const { data: people, error: peopleError } = await db.from('personnel').select('id,phone,applicant_id').in('id', ids);
       if (peopleError) throw peopleError;
+      // Agency and customer personnel: only while on that project's roster.
+      const offRoster = await noticeBlocked(db, ids, { projectId: doc.project_id });
       const results = [];
       for (const pid of ids) {
         const person = people?.find(p => p.id === pid);
         if (!person) { results.push({ personnel_id: pid, status: 'failed', reason: 'Person not found' }); continue; }
+        if (offRoster.has(pid)) { results.push({ personnel_id: pid, status: 'failed', reason: NOTICE_SKIP }); continue; }
         const { error: insertError } = await db.from('document_signatures').upsert({ document_id: doc.id, personnel_id: pid, created_by: uid }, { onConflict: 'document_id,personnel_id', ignoreDuplicates: true });
         if (insertError) { results.push({ personnel_id: pid, status: 'failed', reason: insertError.message }); continue; }
         const { data: signature, error: sigError } = await db.from('document_signatures').select('id,status').eq('document_id', doc.id).eq('personnel_id', pid).single();

@@ -16503,6 +16503,14 @@ export type Database = {
           reason: string
         }[]
       }
+      _project_notice_blocked: {
+        Args: {
+          p_location_id: string
+          p_personnel_ids: string[]
+          p_project_id: string
+        }
+        Returns: string[]
+      }
       _punch_bind_device: {
         Args: { p_device: string; p_personnel: string }
         Returns: undefined
@@ -17768,6 +17776,14 @@ export type Database = {
           entity_id: string
           gaps: Json
         }[]
+      }
+      project_notice_blocked: {
+        Args: {
+          p_location_id?: string
+          p_personnel_ids: string[]
+          p_project_id?: string
+        }
+        Returns: string[]
       }
       project_personnel_directory: {
         Args: { p_search?: string }
