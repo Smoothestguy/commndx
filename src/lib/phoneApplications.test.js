@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TAB_STATUSES, PHONE_PAGE_SIZE, applicantSearchClauses, badgeCount } from "./phoneApplications";
+import { TAB_STATUSES, applicantSearchClauses, badgeCount } from "./phoneApplications";
 import { tabOf } from "./applicationTabs";
 
 describe("phone applicants list", () => {
@@ -11,7 +11,6 @@ describe("phone applicants list", () => {
     }
     expect([...seen].sort()).toEqual(["approved", "needs_info", "rejected", "reviewing", "submitted", "updated"]);
   });
-  test("loads 30 at a time", () => { expect(PHONE_PAGE_SIZE).toBe(30); });
   test("search: one filter per word, at most three, with filter characters removed", () => {
     expect(applicantSearchClauses("  ")).toEqual([]);
     expect(applicantSearchClauses("ana (lopez),% x y")).toHaveLength(3);

@@ -18,6 +18,8 @@ import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SecureAvatar } from "@/components/ui/secure-avatar";
+import { ApplicantAvatar } from "@/components/staffing/ApplicantAvatar";
+import { PageSizeBar } from "@/components/staffing/PageSizeBar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Eye, CheckCircle, XCircle, User, Trash2, Undo2, Circle, CheckCircle2 } from "lucide-react";
 import { StatusPill, EnhancedDataTable, EnhancedColumn } from "@/components/shared/EnhancedDataTable";
@@ -97,7 +99,9 @@ interface ApplicationsTableProps {
   /** Every application the page loaded, before its own filters: decides who is already approved, so a page filter cannot put them back in New. */
   foldScope?: Application[];
   /** Server paging: the page owns the tab, the database supplies the tab totals, and `applications` holds only the rows loaded so far. */
-  server?: { tab: AppTab; onTabChange: (tab: AppTab) => void; counts?: Record<AppTab, number>; total: number; onShowMore: () => void; onShowAll: () => void; loadingMore: boolean };
+  server?: { tab: AppTab; onTabChange: (tab: AppTab) => void; counts?: Record<AppTab, number>; total: number; page: number; pageSize: number; onPage: (page: number) => void; onPageSize: (size: number) => void; loadingMore: boolean };
+  /** Small signed photos for the rows on screen, keyed by application id (one batched request made by the page). */
+  photoUrls?: Record<string, string>;
 }
 
 const ONBOARDING_TONE: Record<OnboardingStage, string> = {
@@ -129,6 +133,7 @@ export function ApplicationsTable({
   statusTabs,
   foldScope,
   server,
+  photoUrls,
 }: ApplicationsTableProps) {
   const [tabState, setTabState] = useSessionState<AppTab>(`applications-tab:${statusTabs ?? "off"}`, "new");
   const tab: AppTab = server ? server.tab : APP_TABS.some(t => t.value === tabState) ? tabState : "new";
@@ -266,13 +271,17 @@ export function ApplicationsTable({
           const profilePic = app.applicants?.photo_url || getProfilePicture(app.answers as Record<string, unknown>, fieldTypeMap);
         return (
           <div className="flex items-center gap-3">
-            <SecureAvatar
-              bucket="application-files"
-              photoUrl={profilePic}
-              className="h-9 w-9"
-              fallback={<User className="h-4 w-4" />}
-              alt="Profile"
-            />
+            {photoUrls && app.applicants?.photo_url ? (
+              <ApplicantAvatar name={`${app.applicants?.first_name ?? ""} ${app.applicants?.last_name ?? ""}`} url={photoUrls[app.id]} className="h-9 w-9" />
+            ) : (
+              <SecureAvatar
+                bucket="application-files"
+                photoUrl={profilePic}
+                className="h-9 w-9"
+                fallback={<User className="h-4 w-4" />}
+                alt="Profile"
+              />
+            )}
             <span className="min-w-0 truncate font-medium" title={`${app.applicants?.first_name ?? ""} ${app.applicants?.last_name ?? ""}`}>{app.applicants?.first_name} {app.applicants?.last_name}</span>
           </div>
         );
@@ -499,6 +508,6 @@ export function ApplicationsTable({
       exportName="applicant-pool"
       bulkActions={(rows,clear)=>{const candidates=[...new Map(rows.filter(r=>r.applicants).map(r=>[r.applicant_id,r.applicants as MergeCandidate])).values()];return <>{decisionButtons(rows,clear)}{bulkActions?.(rows,clear)}{canMergeApplicants(isAdmin||isManager,candidates.map(r=>r.id))&&<Button size="sm" variant="outline" onClick={()=>setMergePair(candidates)}>Merge applicants</Button>}</>;}}
       attention={app => !app.applicants?.phone ? "Missing phone" : null}
-    />{server && rawApplications.length < server.total && <div className="flex flex-wrap items-center justify-center gap-2 border-t px-3 py-2 text-sm text-muted-foreground" data-testid="applications-more"><span>Showing the newest {rawApplications.length} of {server.total}. Search looks through all of them; column filters, sorting and the chips above work on the ones shown.</span><Button size="sm" variant="outline" disabled={server.loadingMore} onClick={server.onShowMore}>{server.loadingMore ? "Loading…" : "Show 50 more"}</Button><Button size="sm" variant="ghost" disabled={server.loadingMore} onClick={server.onShowAll}>Show all</Button></div>}<ApplicantMergeDialog candidates={mergePair} onClose={()=>setMergePair(null)} onMerged={()=>setSelection(new Set())}/></>
+    />{server && <div className="border-t px-3 py-2" data-testid="applications-more"><PageSizeBar page={server.page} size={server.pageSize} total={server.total} onPage={server.onPage} onSize={server.onPageSize} busy={server.loadingMore} /><p className="mt-1 text-xs text-muted-foreground">Search looks through every applicant; column filters, sorting and the chips above work on the page shown.</p></div>}<ApplicantMergeDialog candidates={mergePair} onClose={()=>setMergePair(null)} onMerged={()=>setSelection(new Set())}/></>
   );
 }

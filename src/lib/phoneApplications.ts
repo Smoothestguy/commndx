@@ -8,8 +8,6 @@ export const TAB_STATUSES: Record<AppTab, string[]> = {
   not_selected: ["rejected"],
 };
 
-export const PHONE_PAGE_SIZE = 30;
-
 /**
  * One filter per typed word (at most three), matched against the applicant's name, email or phone.
  * A long number is matched on its last four digits so the stored phone format does not matter.

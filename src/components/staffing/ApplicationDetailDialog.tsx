@@ -17,7 +17,8 @@ import { formatApplicantLocation } from "@/lib/applicantLocation";
 import { useApplicantLocations } from "@/hooks/useZipLookup";
 import { useState, useMemo, useEffect } from "react";
 import { format } from "date-fns";
-import { Pencil, User, Save, X, AlertCircle, RefreshCw, Trash2, ShieldCheck, Upload, Calendar, CheckCircle2, MessageSquare, Send, MoreHorizontal } from "lucide-react";
+import { Pencil, User, Save, X, AlertCircle, RefreshCw, Trash2, ShieldCheck, Upload, Calendar, CheckCircle2, MessageSquare, Send, MoreHorizontal, MapPin } from "lucide-react";
+import { AssignToSiteDialog } from "@/components/staffing/AssignToSiteDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,6 +128,7 @@ function ApplicationDetailDialogBody({
 
   const { isAdmin, isManager } = useUserRole();
   const canDecide = isAdmin || isManager;
+  const [assignSiteOpen, setAssignSiteOpen] = useState(false);
 
   // Application notes
   const { data: notes = [], isLoading: notesLoading } = useApplicationNotes(application?.id);
@@ -1092,6 +1094,7 @@ function ApplicationDetailDialogBody({
                         <Button variant="outline" className="h-11 w-full" data-testid="application-more"><MoreHorizontal className="mr-1 h-4 w-4" />More</Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-64">
+                        <DropdownMenuItem className="h-11" onSelect={() => setAssignSiteOpen(true)}><MapPin className="mr-2 h-4 w-4" />Assign to site</DropdownMenuItem>
                         {(application.status === "submitted" || application.status === "updated") && (
                           <DropdownMenuItem className="h-11" onSelect={() => setRequestInfoDialogOpen(true)}><AlertCircle className="mr-2 h-4 w-4" />Request info</DropdownMenuItem>
                         )}
@@ -1103,6 +1106,10 @@ function ApplicationDetailDialogBody({
                 )}
                 {!showRevokeConfirm && !showRemoveFromPostingConfirm && (
                   <div className="hidden flex-wrap gap-2 w-full justify-end sm:flex">
+                    <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => setAssignSiteOpen(true)} data-testid="assign-to-site">
+                      <MapPin className="h-4 w-4 sm:mr-1" />
+                      Assign to site
+                    </Button>
                     <Button
                       variant="outline"
                       className="text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 flex-1 sm:flex-none"
@@ -1237,6 +1244,9 @@ function ApplicationDetailDialogBody({
         isLoading={approveApplicationWithType.isPending}
         applicantName={`${application?.applicants?.first_name || ''} ${application?.applicants?.last_name || ''}`}
       />
+      {application && canDecide && assignSiteOpen && (
+        <AssignToSiteDialog open applicationId={application.id} name={`${application.applicants?.first_name || ''} ${application.applicants?.last_name || ''}`.trim() || "Applicant"} onOpenChange={setAssignSiteOpen} />
+      )}
     </>
   );
 }

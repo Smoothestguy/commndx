@@ -15501,6 +15501,18 @@ export type Database = {
         }
         Returns: string
       }
+      application_card_extras: {
+        Args: { p_ids: string[] }
+        Returns: {
+          application_id: string
+          personnel_id: string
+          sites: Json
+        }[]
+      }
+      application_site_options: {
+        Args: { p_application_id: string }
+        Returns: Json
+      }
       applications_fold_scope: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -15650,6 +15662,14 @@ export type Database = {
           p_location_id?: string
           p_personnel_id?: string
           p_project_id?: string
+        }
+        Returns: Json
+      }
+      assign_application_to_site: {
+        Args: {
+          p_application_id: string
+          p_confirm_other_project?: boolean
+          p_location_id: string
         }
         Returns: Json
       }

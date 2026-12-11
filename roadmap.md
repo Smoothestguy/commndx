@@ -556,3 +556,10 @@
 - [x] Shirt and boot size required in onboarding (on the first screen, not two extra screens); sizes on profile, Sizes column and count on project and site rosters; worker edits own sizes in Settings
 - [x] Returning people: Finish your profile card asks Sex, shirt, boot (apply after code, worker app home, portal); in-app only
 - [ ] Not exercised in a browser: a new applicant submitting, the onboarding screen, a worker account
+
+# Applicants list improvements (2026-12-11)
+- [x] Page size 10/20/40/50/100 (phone 20, desktop 50, remembered per device), "1–20 of 136", Previous/Next, reset to page 1 on tab, search or size change; same selector on the desktop list
+- [x] Photo on each card and desktop row: one request per page, 96px copies (~1.6 KB each), lazy-loaded, initials fallback
+- [x] Site chips per card (active/pending, "+N more"), one request per page
+- [x] Assign to site from the card menu and Application Details (admin/manager): posting's site, same project, other projects (confirm); approved only; no texts or emails
+- [ ] Not exercised: a real assignment or unassignment pressed in the browser on a committed record (rule proven in a rolled-back run; buttons proven against a stand-in answer); a read-only staff account in the browser

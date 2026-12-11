@@ -81,7 +81,9 @@ import { useApplicationFormTemplates } from "@/integrations/supabase/hooks/useAp
 import { toast } from "sonner";
 import { NeedsSiteList } from "@/components/staffing/NeedsSiteList";
 import { useUserRole } from "@/hooks/useUserRole";
-import { DESKTOP_PAGE_SIZE, useApplicationFoldScope, useApplicationTabCounts, useApplicationsPage } from "@/hooks/useApplicationsPaged";
+import { useApplicationFoldScope, useApplicationTabCounts, useApplicationsPage } from "@/hooks/useApplicationsPaged";
+import { useApplicantThumbs } from "@/hooks/useApplicationCardExtras";
+import { DESKTOP_DEFAULT_SIZE, DESKTOP_SIZE_KEY, pageWindow, readPageSize, savePageSize } from "@/lib/pageSize";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { APP_TABS, type AppTab } from "@/lib/applicationTabs";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
@@ -164,7 +166,8 @@ export default function StaffingApplications() {
   // so the screen never downloads every application (about 10 MB before).
   const [tabState, setTabState] = useSessionState<AppTab>("applications-tab:applicant-pool", "new");
   const tab: AppTab = APP_TABS.some((t) => t.value === tabState) ? tabState : "new";
-  const [limit, setLimit] = useState(DESKTOP_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState(() => readPageSize(DESKTOP_SIZE_KEY, DESKTOP_DEFAULT_SIZE));
+  const [pageNo, setPageNo] = useState(1);
   // Typing stays instant in the box; the list asks the server once typing pauses and keeps the previous rows meanwhile.
   const settledSearch = useDebouncedValue(search);
   const listQuery = useMemo(() => ({
@@ -173,8 +176,11 @@ export default function StaffingApplications() {
     postingId: postingFilter === "all" ? undefined : postingFilter,
     experience: experienceFilter === "all" ? undefined : experienceFilter,
   }), [settledSearch, projectFilter, postingFilter, experienceFilter]);
-  const page = useApplicationsPage(tab, listQuery, limit);
   const { data: tabCounts } = useApplicationTabCounts(listQuery);
+  const tabTotal = tabCounts?.[tab];
+  // A page past the end (the tab shrank after a decision) falls back to the last page once the total is known.
+  const listPage = tabTotal === undefined ? pageNo : pageWindow(pageNo, pageSize, tabTotal).page;
+  const page = useApplicationsPage(tab, listQuery, listPage, pageSize);
   const { data: foldRows } = useApplicationFoldScope();
   const applications = page.data;
   const isLoading = page.isLoading;
@@ -182,7 +188,11 @@ export default function StaffingApplications() {
     const seen = new Set((applications ?? []).map((a) => a.id));
     return [...(applications ?? []), ...(foldRows ?? []).filter((a) => !seen.has(a.id))];
   }, [applications, foldRows]);
-  useEffect(() => { setLimit(DESKTOP_PAGE_SIZE); }, [tab, listQuery]);
+  // Changing the tab, the search, a filter or the page size starts again at page 1.
+  useEffect(() => { setPageNo(1); }, [tab, listQuery, pageSize]);
+  // Small photos for the page on screen, in one request (the full-size originals average over 1 MB each).
+  const thumbIds = useMemo(() => (applications ?? []).filter((a) => a.applicants?.photo_url).map((a) => a.id), [applications]);
+  const { data: photoUrls } = useApplicantThumbs(thumbIds);
   // Selection is an id; the record comes from the live list so the open dialog and the row always agree.
   const [selectedApp, setSelectedApp] = useSelectedRecord<Application>(applications);
   const { data: taskOrders } = useTaskOrders();
@@ -740,7 +750,8 @@ export default function StaffingApplications() {
             applications={filteredApplications ?? []}
             statusTabs="applicant-pool"
             foldScope={foldScope}
-            server={{ tab, onTabChange: setTabState, counts: tabCounts, total: tabCounts?.[tab] ?? applications?.length ?? 0, onShowMore: () => setLimit((n) => n + DESKTOP_PAGE_SIZE), onShowAll: () => setLimit(5000), loadingMore: page.isFetching && page.isPlaceholderData }}
+            photoUrls={photoUrls}
+            server={{ tab, onTabChange: setTabState, counts: tabCounts, total: tabTotal ?? applications?.length ?? 0, page: listPage, pageSize, onPage: setPageNo, onPageSize: (n) => { savePageSize(DESKTOP_SIZE_KEY, n); setPageSize(n); }, loadingMore: page.isFetching && page.isPlaceholderData }}
         isLoading={isLoading}
         selectable
         selectedIds={selectedIds}

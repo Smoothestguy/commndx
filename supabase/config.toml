@@ -260,3 +260,6 @@ verify_jwt = false
 
 [functions.uptime-check]
 verify_jwt = false
+
+[functions.applicant-thumbs]
+verify_jwt = false

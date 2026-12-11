@@ -3,9 +3,6 @@ import { supabase } from "@/integrations/supabase/client";
 import type { AppTab } from "@/lib/applicationTabs";
 import type { Application } from "@/integrations/supabase/hooks/useStaffingApplications";
 
-/** Rows the desktop applications list loads at a time. */
-export const DESKTOP_PAGE_SIZE = 50;
-
 export interface ApplicationListQuery { search: string; projectId?: string; postingId?: string; experience?: string }
 export type ApplicationTabCounts = Record<AppTab, number> & { postings: string[] };
 
@@ -15,15 +12,15 @@ const args = (q: ApplicationListQuery) => ({ p_search: q.search.trim(), p_projec
 // The database decides the tab, the search and who is folded under an approval; the browser never loads the whole list.
 const db = supabase as unknown as { rpc: (fn: string, a?: Record<string, unknown>) => any };
 
-/** The first `limit` applications of one tab, newest first. Keys start with ["applications"] so status changes refresh them. */
-export function useApplicationsPage(tab: AppTab, query: ApplicationListQuery, limit: number) {
+/** One page of one tab, newest first; only that page is downloaded. Keys start with ["applications"] so status changes refresh them. */
+export function useApplicationsPage(tab: AppTab, query: ApplicationListQuery, page: number, size: number) {
   return useQuery({
-    queryKey: ["applications", "page", tab, query, limit],
+    queryKey: ["applications", "page", tab, query, page, size],
     placeholderData: keepPreviousData,
     staleTime: 30000,
     queryFn: async () => {
       const { data, error } = await db.rpc("applications_tab_rows", { p_tab: tab, ...args(query) }).select(FULL)
-        .order("submitted_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).order("id").range(0, limit - 1);
+        .order("submitted_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).order("id").range((Math.max(1, page) - 1) * size, Math.max(1, page) * size - 1);
       if (error) throw error;
       return (data ?? []) as Application[];
     },
