@@ -1100,6 +1100,20 @@
       "when": 1797008676701,
       "tag": "0156_recruiting_blocked_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1797009332935,
+      "tag": "0157_personnel_merge_reversible",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1797009454636,
+      "tag": "0158_personnel_merge_roster_dedupe",
+      "breakpoints": true
     }
   ]
 }

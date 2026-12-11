@@ -10,6 +10,7 @@ import { useVendorOptions } from "@/integrations/supabase/hooks/useVendors";
 import { useCustomers } from '@/integrations/supabase/hooks/useCustomers';
 import { employerIds } from '@/lib/personnelEmployer';
 import { employedBy, usePersonKinds, KIND_LABEL } from '@/lib/personKind';
+import { MergeHistoryCard } from '@/components/personnel/MergeHistoryCard';
 import { NonBillableChip } from '@/components/personnel/NonBillableChip';
 import { PersonnelBadgeActions } from '@/components/personnel/PersonnelBadgeActions';
 import { useUserRole } from "@/hooks/useUserRole";
@@ -603,6 +604,7 @@ const PersonnelDetail = () => {
           </Card>
         )}
 
+        {(isAdmin || isManager) && id && <MergeHistoryCard personnelId={id} canUndo={isAdmin} />}
         <Tabs defaultValue={defaultTab} className="w-full">
           <ScrollArea className="w-full whitespace-nowrap">
             <TabsList className="inline-flex w-max min-w-full h-auto gap-1 p-1">

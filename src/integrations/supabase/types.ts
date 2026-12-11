@@ -7508,6 +7508,8 @@ export type Database = {
       personnel: {
         Row: {
           address: string | null
+          alt_email: string | null
+          alt_phone: string | null
           applicant_id: string | null
           background_consent_at: string | null
           background_consent_version: string | null
@@ -7528,6 +7530,8 @@ export type Database = {
           boot_size: string | null
           citizenship_status: string | null
           city: string | null
+          contact_confirm_requested_at: string | null
+          contact_confirmed_at: string | null
           created_at: string | null
           date_of_birth: string | null
           deleted_at: string | null
@@ -7619,10 +7623,13 @@ export type Database = {
             | null
           worker_text_exempt: boolean
           zip: string | null
+          _personnel_merge_card: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "_personnel_merge_card"
         Insert: {
           address?: string | null
+          alt_email?: string | null
+          alt_phone?: string | null
           applicant_id?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
@@ -7643,6 +7650,8 @@ export type Database = {
           boot_size?: string | null
           citizenship_status?: string | null
           city?: string | null
+          contact_confirm_requested_at?: string | null
+          contact_confirmed_at?: string | null
           created_at?: string | null
           date_of_birth?: string | null
           deleted_at?: string | null
@@ -7737,6 +7746,8 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          alt_email?: string | null
+          alt_phone?: string | null
           applicant_id?: string | null
           background_consent_at?: string | null
           background_consent_version?: string | null
@@ -7757,6 +7768,8 @@ export type Database = {
           boot_size?: string | null
           citizenship_status?: string | null
           city?: string | null
+          contact_confirm_requested_at?: string | null
+          contact_confirmed_at?: string | null
           created_at?: string | null
           date_of_birth?: string | null
           deleted_at?: string | null
@@ -8559,6 +8572,75 @@ export type Database = {
           {
             foreignKeyName: "personnel_languages_personnel_id_fkey"
             columns: ["personnel_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      personnel_merges: {
+        Row: {
+          id: string
+          merged_at: string
+          merged_by: string | null
+          primary_id: string
+          reason: string | null
+          secondary_id: string
+          snapshot: NonNullable<Json>
+          undo_note: Json | null
+          undone_at: string | null
+          undone_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          merged_at?: string
+          merged_by?: string | null
+          primary_id: string
+          reason?: string | null
+          secondary_id: string
+          snapshot?: NonNullable<Json>
+          undo_note?: Json | null
+          undone_at?: string | null
+          undone_by?: string | null
+        }
+        Update: {
+          id?: string
+          merged_at?: string
+          merged_by?: string | null
+          primary_id?: string
+          reason?: string | null
+          secondary_id?: string
+          snapshot?: NonNullable<Json>
+          undo_note?: Json | null
+          undone_at?: string | null
+          undone_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "personnel_merges_primary_id_fkey"
+            columns: ["primary_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personnel_merges_primary_id_fkey"
+            columns: ["primary_id"]
+            isOneToOne: false
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personnel_merges_secondary_id_fkey"
+            columns: ["secondary_id"]
+            isOneToOne: false
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personnel_merges_secondary_id_fkey"
+            columns: ["secondary_id"]
             isOneToOne: false
             referencedRelation: "personnel_directory"
             referencedColumns: ["id"]
@@ -15754,6 +15836,32 @@ export type Database = {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean
       }
+      _personnel_merge_card: {
+        Args: {
+          p: Omit<
+            Database["public"]["Tables"]["personnel"]["Row"],
+            Database["public"]["Tables"]["personnel"]["ComputedFields"]
+          >
+        }
+        Returns: Json
+      }
+      _personnel_merge_may: {
+        Args: { p_admin_only: boolean }
+        Returns: boolean
+      }
+      _personnel_merge_overlaps: {
+        Args: { p_primary: string; p_secondary: string }
+        Returns: Json
+      }
+      _personnel_merge_targets: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          col: string
+          cond: string
+          ord: number
+          tbl: string
+        }[]
+      }
       _place_on_site: {
         Args: {
           p_allow_pending?: boolean
@@ -16200,6 +16308,10 @@ export type Database = {
           p_years_in_business?: number
           p_zip?: string
         }
+        Returns: Json
+      }
+      confirm_my_contact: {
+        Args: { p_primary_email?: string; p_primary_phone?: string }
         Returns: Json
       }
       confirm_quick_apply: {
@@ -16820,6 +16932,10 @@ export type Database = {
         }
         Returns: Json
       }
+      my_contact_confirmation: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       normalize_application_source: { Args: { p: string }; Returns: string }
       normalize_email: { Args: { p: string }; Returns: string }
       normalize_person_name: { Args: { p: string }; Returns: string }
@@ -16888,6 +17004,40 @@ export type Database = {
           kind: string
           person_id: string
         }[]
+      }
+      personnel_merge: {
+        Args: {
+          p_actor?: string
+          p_first_name?: string
+          p_last_name?: string
+          p_primary: string
+          p_reason: string
+          p_secondary: string
+        }
+        Returns: Json
+      }
+      personnel_merge_execute: {
+        Args: {
+          p_actor?: string
+          p_first_name?: string
+          p_last_name?: string
+          p_primary: string
+          p_reason: string
+          p_secondary: string
+        }
+        Returns: Json
+      }
+      personnel_merge_preview: {
+        Args: { p_a: string; p_b: string }
+        Returns: Json
+      }
+      personnel_merge_revert: {
+        Args: { p_actor?: string; p_merge_id: string }
+        Returns: Json
+      }
+      personnel_merge_undo: {
+        Args: { p_actor?: string; p_merge_id: string }
+        Returns: Json
       }
       place_approved_application: {
         Args: {

@@ -615,3 +615,6 @@
 - [ ] Agency/customer: project notices only while on the roster; no W-9/direct-deposit onboarding or reminders; "Employed by …" on the profile
 - [ ] Commute logging and travel time only for contract labor
 - [ ] Workforce type filter; Vendors tabs with "Needs review" badge
+- [x] B merges run on 13 owner-named pairs (4 were already merged on 11/23); Urdaneta overlap week left for staff review; Leegor Guevara and P-2555574 untouched
+- [x] C recruiting gate, person types, vendor tabs live
+- [ ] Owner: decide the Luis Urdaneta 11/17-11/21 overlapping hours (89.75 h still on archived P-2600203)
