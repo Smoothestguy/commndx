@@ -42,6 +42,8 @@ import { useCompanySettings } from "@/integrations/supabase/hooks/useCompanySett
 import { useQuickBooksConfig } from "@/integrations/supabase/hooks/useQuickBooks";
 import { TimeEntryWithDetails } from "@/integrations/supabase/hooks/useTimeEntries";
 import { supabase } from "@/integrations/supabase/client";
+import { agencyOf, usePersonKinds } from "@/lib/personKind";
+import { agencyPayBlock } from "@/lib/payType";
 import { toast } from "sonner";
 
 interface PersonnelSummary {
@@ -95,6 +97,17 @@ export function CreateVendorBillFromTimeDialog({
   // Find "Contract Labor" category as default
   const contractLaborCategory = categories.find(c => c.name === "Contract Labor");
 
+  // Pay separation (owner rule): an agency worker's hours go only on the agency's weekly invoice, never on a bill made here.
+  const kinds = usePersonKinds(open).data;
+  const agencyBlocked = useMemo(() => {
+    const m = new Map<string, { name: string; agency: string }>();
+    for (const e of selectedEntries) {
+      const agency = e.personnel_id ? agencyOf(kinds?.[e.personnel_id]) : null;
+      if (agency && e.personnel_id) m.set(e.personnel_id, { name: e.personnel ? `${e.personnel.first_name} ${e.personnel.last_name}` : "This person", agency });
+    }
+    return [...m.values()];
+  }, [selectedEntries, kinds]);
+
   // Check for already billed entries
   const alreadyBilledEntries = selectedEntries.filter(e => e.vendor_bill_id);
   const hasAlreadyBilled = alreadyBilledEntries.length > 0;
@@ -104,7 +117,7 @@ export function CreateVendorBillFromTimeDialog({
     const groups = new Map<string, PersonnelSummary>();
 
     // Only process non-billed entries
-    const entriesToProcess = selectedEntries.filter(e => !e.vendor_bill_id);
+    const entriesToProcess = selectedEntries.filter(e => !e.vendor_bill_id && !(e.personnel_id && agencyOf(kinds?.[e.personnel_id])));
 
     entriesToProcess.forEach((entry) => {
       const personnelId = entry.personnel_id || entry.user_id;
@@ -150,7 +163,7 @@ export function CreateVendorBillFromTimeDialog({
     });
 
     return Array.from(groups.values());
-  }, [selectedEntries, weeklyOvertimeThreshold, overtimeMultiplier]);
+  }, [selectedEntries, weeklyOvertimeThreshold, overtimeMultiplier, kinds]);
 
   // Initialize selected personnel when dialog opens
   useEffect(() => {
@@ -445,6 +458,15 @@ export function CreateVendorBillFromTimeDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {agencyBlocked.length > 0 && (
+            <div role="alert" data-testid="agency-pay-block" className="flex items-start gap-2 rounded-lg border border-agency/40 bg-agency/10 p-3 text-agency">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="space-y-1 text-sm">
+                <p className="font-medium">Agency workers are left out of this bill</p>
+                {agencyBlocked.map((b) => <p key={b.name + b.agency} className="text-xs">{agencyPayBlock(b.name, b.agency, "a bill made here")}</p>)}
+              </div>
+            </div>
+          )}
           {/* Warning for already billed entries */}
           {hasAlreadyBilled && (
             <div className="flex items-start gap-2 p-3 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-lg border border-amber-500/20">

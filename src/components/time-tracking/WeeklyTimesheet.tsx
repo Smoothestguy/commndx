@@ -39,6 +39,10 @@ import {
 import { ExportColumnsDialog } from "./ExportColumnsDialog";
 import { QuickRateEditDialog } from "./QuickRateEditDialog";
 import { WH347ExportDialog } from "./WH347ExportDialog";
+import { usePersonKinds, payTypeOf } from "@/lib/personKind";
+import { FF_PAYROLL, matchesPayType, payTypesAmong } from "@/lib/payType";
+import { PayTypeFilter } from "@/components/personnel/PayTypeFilter";
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import { PersonnelAvatar } from "@/components/personnel/PersonnelAvatar";
 import {
   TimeEntry,
@@ -137,10 +141,18 @@ export function WeeklyTimesheet({
     });
   
   // Filter entries by project if projectFilter is set
-  const filteredEntries = useMemo(() => {
+  // Pay type (owner rule): "FF payroll" or "Agency: {name}", from the derived person type. Agency hours never mix into FF pay.
+  const kinds = usePersonKinds(showAllEntries && !roleLoading).data;
+  const payTypeOfId = (id: string | null | undefined) => (id ? payTypeOf(kinds?.[id]) : FF_PAYROLL);
+  const [payFilter, setPayFilter] = useState("all");
+  const projectEntries = useMemo(() => {
     if (!projectFilter) return rawEntries as TimeEntryWithRelations[];
     return (rawEntries as TimeEntryWithRelations[]).filter(e => e.project_id === projectFilter);
   }, [rawEntries, projectFilter]);
+  const payTypes = useMemo(() => payTypesAmong(projectEntries.map((e) => (e.personnel_id ? payTypeOf(kinds?.[e.personnel_id]) : FF_PAYROLL))), [projectEntries, kinds]);
+  const filteredEntries = useMemo(
+    () => projectEntries.filter((e) => matchesPayType(e.personnel_id ? payTypeOf(kinds?.[e.personnel_id]) : FF_PAYROLL, payTypes.includes(payFilter) ? payFilter : "all")),
+    [projectEntries, payFilter, payTypes, kinds]);
   
   const entries = filteredEntries;
 
@@ -613,17 +625,18 @@ export function WeeklyTimesheet({
   };
 
   // Execute the export with selected columns
-  const handleExportWithColumns = async (visibleColumns: string[]) => {
+  const handleExportWithColumns = async (visibleColumns: string[], payType = "all") => {
     if (!pendingExportFormat) return;
 
-    const entriesToExport = exportSelectedOnly
+    const entriesToExport = (exportSelectedOnly
       ? entries.filter((entry) => {
           const rowKey = entry.personnel_id
             ? `${entry.project_id}-${entry.personnel_id}`
             : entry.project_id;
           return selectedRows.has(rowKey);
         })
-      : entries;
+      : entries
+    ).filter((entry) => matchesPayType(payTypeOfId(entry.personnel_id), payType));
 
     if (entriesToExport.length === 0) {
       toast.error("No time entries to export");
@@ -639,6 +652,7 @@ export function WeeklyTimesheet({
         overtimeMultiplier,
         weeklyOvertimeThreshold,
         visibleColumns,
+        payTypeOf: payTypeOfId,
       };
 
       const weekLabel = `${format(weekStart, "MMM-d")}-to-${format(
@@ -809,6 +823,7 @@ export function WeeklyTimesheet({
               </div>
             </div>
 
+            {payTypes.length > 1 && <PayTypeFilter value={payFilter} onChange={setPayFilter} options={payTypes} />}
             {/* Export Button */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -929,6 +944,7 @@ export function WeeklyTimesheet({
                                   size="xs"
                                 />
                                 <span>{row.personnelName}</span>
+                                <AgencyBadge personId={row.personnelId} />
                                 {row.personnelRate !== null && (
                                   <Button
                                     variant="ghost"
@@ -1074,7 +1090,8 @@ export function WeeklyTimesheet({
           </div>
 
           {/* Export Button */}
-          <div className="flex items-center">
+          <div className="flex items-center gap-2">
+            {payTypes.length > 1 && <PayTypeFilter value={payFilter} onChange={setPayFilter} options={payTypes} />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -1302,6 +1319,7 @@ export function WeeklyTimesheet({
         onOpenChange={setExportDialogOpen}
         exportFormat={pendingExportFormat}
         onConfirm={handleExportWithColumns}
+        payTypes={payTypes}
       />
 
       {/* WH-347 Export Dialog */}
@@ -1309,7 +1327,8 @@ export function WeeklyTimesheet({
         <WH347ExportDialog
           open={wh347DialogOpen}
           onOpenChange={setWH347DialogOpen}
-          entries={entries}
+          // Certified payroll is FF payroll only: agency workers are on their agency's payroll, never ours.
+          entries={entries.filter((e) => payTypeOfId(e.personnel_id) === FF_PAYROLL)}
           weekStart={weekStart}
           projectId={projectFilter}
           projectName={rowsByProject.find(p => p.projectId === projectFilter)?.projectName}

@@ -1229,6 +1229,8 @@ export type Database = {
         Row: {
           completed_at: string | null
           created_at: string
+          email_consent_at: string | null
+          email_consent_version: string | null
           employer_ack_at: string | null
           employer_ack_version: string | null
           language: string | null
@@ -1239,6 +1241,7 @@ export type Database = {
           site_terms_accepted_at: string | null
           site_terms_version: string | null
           text_consent_at: string | null
+          text_consent_version: string | null
           text_scope: string | null
           updated_at: string
           vendor_id: string
@@ -1247,6 +1250,8 @@ export type Database = {
         Insert: {
           completed_at?: string | null
           created_at?: string
+          email_consent_at?: string | null
+          email_consent_version?: string | null
           employer_ack_at?: string | null
           employer_ack_version?: string | null
           language?: string | null
@@ -1257,6 +1262,7 @@ export type Database = {
           site_terms_accepted_at?: string | null
           site_terms_version?: string | null
           text_consent_at?: string | null
+          text_consent_version?: string | null
           text_scope?: string | null
           updated_at?: string
           vendor_id: string
@@ -1264,6 +1270,8 @@ export type Database = {
         Update: {
           completed_at?: string | null
           created_at?: string
+          email_consent_at?: string | null
+          email_consent_version?: string | null
           employer_ack_at?: string | null
           employer_ack_version?: string | null
           language?: string | null
@@ -1274,6 +1282,7 @@ export type Database = {
           site_terms_accepted_at?: string | null
           site_terms_version?: string | null
           text_consent_at?: string | null
+          text_consent_version?: string | null
           text_scope?: string | null
           updated_at?: string
           vendor_id?: string
@@ -17356,6 +17365,10 @@ export type Database = {
         Args: { p_staff: boolean; p_vendor: string }
         Returns: Json
       }
+      _agency_pay_refuse: {
+        Args: { p_personnel: string; p_what: string }
+        Returns: undefined
+      }
       _agency_place: {
         Args: {
           p_active: boolean
@@ -17781,6 +17794,13 @@ export type Database = {
           personnel_id: string
           role_label: string
           roster: string
+        }[]
+      }
+      agency_personnel_among: {
+        Args: { p_ids: string[] }
+        Returns: {
+          agency: string
+          personnel_id: string
         }[]
       }
       agency_portal_me: { Args: Record<PropertyKey, never>; Returns: Json }
@@ -18979,6 +18999,7 @@ export type Database = {
         }
         Returns: Json
       }
+      personnel_agency_name: { Args: { p_id: string }; Returns: string }
       personnel_consent_request_recipients: {
         Args: { p_ids?: string[] }
         Returns: {

@@ -2,6 +2,7 @@ import { format, startOfWeek, endOfWeek } from "date-fns";
 import jsPDF from "jspdf";
 import ExcelJS from "exceljs";
 import type { TimeEntryWithDetails } from "@/integrations/supabase/hooks/useTimeEntries";
+import { FF_PAYROLL, isFfPayroll, splitByPayType } from "@/lib/payType";
 
 export interface TimeEntryExportData {
   entries: TimeEntryWithDetails[];
@@ -12,12 +13,17 @@ export interface TimeEntryExportData {
   overtimeMultiplier?: number;
   weeklyOvertimeThreshold?: number;
   visibleColumns?: string[];
+  /** "FF payroll" or "Agency: {name}" for a person. Agency hours are never FF pay: their pay cells stay empty and totals are split. */
+  payTypeOf?: (personnelId: string | null | undefined) => string;
 }
+type PayTypeOf = TimeEntryExportData["payTypeOf"];
+const payOf = (entry: TimeEntryWithDetails, payTypeOf?: PayTypeOf) => payTypeOf?.(entry.personnel_id) ?? FF_PAYROLL;
 
 // All available columns for export
 export const ALL_EXPORT_COLUMNS = [
   "date",
   "personnel",
+  "payType",
   "project",
   "customer",
   "hours",
@@ -36,6 +42,7 @@ export const ALL_EXPORT_COLUMNS = [
 const COLUMN_CONFIG: Record<string, { header: string; width: number; pdfWidth: number }> = {
   date: { header: "Date", width: 12, pdfWidth: 25 },
   personnel: { header: "Personnel", width: 25, pdfWidth: 45 },
+  payType: { header: "Pay type", width: 26, pdfWidth: 38 },
   project: { header: "Project", width: 30, pdfWidth: 55 },
   customer: { header: "Customer", width: 25, pdfWidth: 35 },
   hours: { header: "Hours", width: 10, pdfWidth: 18 },
@@ -82,7 +89,8 @@ function getHourlyRate(entry: TimeEntryWithDetails): number | null {
 // Calculate totals for entries
 function calculateTotals(
   entries: TimeEntryWithDetails[],
-  overtimeMultiplier = 1.5
+  overtimeMultiplier = 1.5,
+  payTypeOf?: PayTypeOf
 ) {
   let totalHours = 0;
   let totalRegularHours = 0;
@@ -95,7 +103,8 @@ function calculateTotals(
     const hours = Number(entry.hours) || 0;
     const regularHours = Number(entry.regular_hours) || hours;
     const overtimeHours = Number(entry.overtime_hours) || 0;
-    const rate = getHourlyRate(entry) || 0;
+    // Agency hours are paid on the agency's weekly invoice at the task order rates, never as FF pay.
+    const rate = isFfPayroll(payOf(entry, payTypeOf)) ? getHourlyRate(entry) || 0 : 0;
 
     totalHours += hours;
     totalRegularHours += regularHours;
@@ -119,9 +128,11 @@ function calculateTotals(
 function getEntryRowValues(
   entry: TimeEntryWithDetails,
   visibleColumns: string[],
-  overtimeMultiplier: number
+  overtimeMultiplier: number,
+  payTypeOf?: PayTypeOf
 ): Record<string, string> {
-  const rate = getHourlyRate(entry) || 0;
+  const payType = payOf(entry, payTypeOf);
+  const rate = isFfPayroll(payType) ? getHourlyRate(entry) || 0 : 0;
   const regularHours = Number(entry.regular_hours) || Number(entry.hours);
   const overtimeHours = Number(entry.overtime_hours) || 0;
   const regularPay = regularHours * rate;
@@ -130,6 +141,7 @@ function getEntryRowValues(
   const allValues: Record<string, string> = {
     date: format(new Date(entry.entry_date), "MMM d, yyyy"),
     personnel: getPersonnelName(entry),
+    payType,
     project: entry.projects?.name || "Unknown",
     customer: entry.projects?.customers?.name || "-",
     hours: Number(entry.hours).toFixed(2),
@@ -156,20 +168,24 @@ function getEntryRowValues(
 // Get totals row values based on selected columns
 function getTotalsRowValues(
   totals: ReturnType<typeof calculateTotals>,
-  visibleColumns: string[]
+  visibleColumns: string[],
+  label = "TOTALS",
+  payType = ""
 ): Record<string, string> {
+  const ff = payType === "" || isFfPayroll(payType);
   const allValues: Record<string, string> = {
-    date: "TOTALS",
+    date: label,
     personnel: "",
+    payType,
     project: "",
     customer: "",
     hours: totals.totalHours.toFixed(2),
     regularHours: totals.totalRegularHours.toFixed(2),
     overtimeHours: totals.totalOvertimeHours.toFixed(2),
     rate: "",
-    regularPay: formatCurrency(totals.totalRegularPay),
-    overtimePay: formatCurrency(totals.totalOvertimePay),
-    totalPay: formatCurrency(totals.totalPay),
+    regularPay: ff ? formatCurrency(totals.totalRegularPay) : "-",
+    overtimePay: ff ? formatCurrency(totals.totalOvertimePay) : "-",
+    totalPay: ff ? formatCurrency(totals.totalPay) : "-",
     billable: "",
     status: "",
     description: "",
@@ -179,7 +195,18 @@ function getTotalsRowValues(
   visibleColumns.forEach((col) => {
     result[col] = allValues[col] || "";
   });
+  // The label always shows, whichever column comes first.
+  if (visibleColumns.length && !visibleColumns.includes("date")) result[visibleColumns[0]] = label;
   return result;
+}
+
+/** Totals split FF payroll vs each agency (owner rule), FF first. One row per pay type. */
+export function payTypeTotals(entries: TimeEntryWithDetails[], overtimeMultiplier = 1.5, payTypeOf?: PayTypeOf) {
+  return splitByPayType(entries, (e) => payOf(e, payTypeOf), (e) => Number(e.hours) || 0)
+    .map((g) => ({ payType: g.payType, entries: g.rows.length, totals: calculateTotals(g.rows, overtimeMultiplier, payTypeOf) }));
+}
+function splitRows(entries: TimeEntryWithDetails[], columns: string[], overtimeMultiplier: number, payTypeOf?: PayTypeOf) {
+  return payTypeTotals(entries, overtimeMultiplier, payTypeOf).map((g) => getTotalsRowValues(g.totals, columns, `TOTAL ${g.payType}`, g.payType));
 }
 
 // Export to CSV
@@ -203,20 +230,23 @@ export function exportTimeEntriesToCSV(
 
   // Build CSV rows
   const rows = entries.map((entry) => {
-    const values = getEntryRowValues(entry, columns, overtimeMultiplier);
+    const values = getEntryRowValues(entry, columns, overtimeMultiplier, data.payTypeOf);
     return columns
       .map((col) => `"${(values[col] || "").replace(/"/g, '""')}"`)
       .join(",");
   });
 
   // Add totals row
-  const totals = calculateTotals(entries, overtimeMultiplier);
+  const totals = calculateTotals(entries, overtimeMultiplier, data.payTypeOf);
   const totalsValues = getTotalsRowValues(totals, columns);
   const totalsRow = columns
     .map((col) => `"${totalsValues[col] || ""}"`)
     .join(",");
 
-  const csvContent = [headers.join(","), ...rows, totalsRow].join("\n");
+  const splitCsv = splitRows(entries, columns, overtimeMultiplier, data.payTypeOf)
+    .map((v) => columns.map((col) => `"${(v[col] || "").replace(/"/g, '""')}"`).join(","));
+
+  const csvContent = [headers.join(","), ...rows, totalsRow, ...splitCsv].join("\n");
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -245,13 +275,14 @@ export function exportTimeEntriesToJSON(
     throw new Error("No time entries to export");
   }
 
-  const totals = calculateTotals(entries, overtimeMultiplier);
+  const totals = calculateTotals(entries, overtimeMultiplier, data.payTypeOf);
 
   // Build entry data based on visible columns
   const mappedEntries = entries.map((entry) => {
     const rate = getHourlyRate(entry);
     const result: Record<string, any> = { id: entry.id };
     
+    if (visibleColumns.includes("payType")) result.payType = payOf(entry, data.payTypeOf);
     if (visibleColumns.includes("date")) result.date = entry.entry_date;
     if (visibleColumns.includes("personnel")) {
       result.personnel = {
@@ -297,6 +328,8 @@ export function exportTimeEntriesToJSON(
     ...(visibleColumns.includes("totalPay") && { totalPay: totals.totalPay }),
     ...(visibleColumns.includes("regularPay") && { regularPay: totals.totalRegularPay }),
     ...(visibleColumns.includes("overtimePay") && { overtimePay: totals.totalOvertimePay }),
+    byPayType: payTypeTotals(entries, overtimeMultiplier, data.payTypeOf).map((g) => ({ payType: g.payType, entries: g.entries, hours: g.totals.totalHours,
+      regularHours: g.totals.totalRegularHours, overtimeHours: g.totals.totalOvertimeHours, ...(isFfPayroll(g.payType) && visibleColumns.includes("totalPay") && { totalPay: g.totals.totalPay }) })),
   };
   
   exportData.entries = mappedEntries;
@@ -329,7 +362,7 @@ export async function exportTimeEntriesToExcel(
   }
 
   const columns = visibleColumns.filter((col) => COLUMN_CONFIG[col]);
-  const totals = calculateTotals(entries, overtimeMultiplier);
+  const totals = calculateTotals(entries, overtimeMultiplier, data.payTypeOf);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Command X Time Tracking";
   workbook.created = new Date();
@@ -358,7 +391,7 @@ export async function exportTimeEntriesToExcel(
 
   // Add data rows
   entries.forEach((entry, index) => {
-    const rowValues = getEntryRowValues(entry, columns, overtimeMultiplier);
+    const rowValues = getEntryRowValues(entry, columns, overtimeMultiplier, data.payTypeOf);
     const row = worksheet.addRow(rowValues);
 
     row.alignment = { vertical: "middle", wrapText: true };
@@ -380,6 +413,9 @@ export async function exportTimeEntriesToExcel(
     pattern: "solid",
     fgColor: { argb: "FFE2E8F0" },
   };
+
+  // Totals split FF payroll vs each agency
+  for (const v of splitRows(entries, columns, overtimeMultiplier, data.payTypeOf)) worksheet.addRow(v).font = { bold: true };
 
   // Add borders
   worksheet.eachRow((row) => {
@@ -426,7 +462,7 @@ export function exportTimeEntriesToPDF(
   }
 
   const columns = visibleColumns.filter((col) => COLUMN_CONFIG[col]);
-  const totals = calculateTotals(entries, overtimeMultiplier);
+  const totals = calculateTotals(entries, overtimeMultiplier, data.payTypeOf);
   const doc = new jsPDF({ orientation: "landscape" });
 
   // Title
@@ -511,7 +547,7 @@ export function exportTimeEntriesToPDF(
       doc.rect(14, y - 5, maxWidth, 8, "F");
     }
 
-    const rowValues = getEntryRowValues(entry, columns, overtimeMultiplier);
+    const rowValues = getEntryRowValues(entry, columns, overtimeMultiplier, data.payTypeOf);
     // Use shorter date format for PDF
     if (rowValues.date) {
       rowValues.date = format(new Date(entry.entry_date), "MMM d");
@@ -530,6 +566,15 @@ export function exportTimeEntriesToPDF(
     });
     y += 8;
   });
+
+  // Totals split FF payroll vs each agency
+  doc.setFont("helvetica", "bold");
+  for (const g of payTypeTotals(entries, overtimeMultiplier, data.payTypeOf)) {
+    if (y > 180) { doc.addPage(); y = 20; }
+    doc.text(`TOTAL ${g.payType}: ${g.totals.totalHours.toFixed(2)} hours (Regular ${g.totals.totalRegularHours.toFixed(2)}, OT ${g.totals.totalOvertimeHours.toFixed(2)})${isFfPayroll(g.payType) ? ` | ${formatCurrency(g.totals.totalPay)}` : " | on the agency's weekly invoice"}`, 16, y);
+    y += 8;
+  }
+  doc.setFont("helvetica", "normal");
 
   // Footer
   doc.setFontSize(8);

@@ -1,3 +1,4 @@
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import { Link } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Clock, User, ChevronDown, ChevronRight } from "lucide-react";
@@ -289,6 +290,7 @@ export function ProjectTimeEntriesList({ projectId }: ProjectTimeEntriesListProp
                                   >
                                     {person.personnelName}
                                   </Link>
+                                  <AgencyBadge personId={person.personnelId} />
                                 </div>
                                 <div className="flex items-center gap-4 text-sm">
                                   <span>

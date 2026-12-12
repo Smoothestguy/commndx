@@ -11,7 +11,7 @@ import { ChipGroup } from "@/components/apply/ChipGroup";
 import { AgencyWorkerExtras } from "@/components/profile/AgencyWorkerExtras";
 import { FLOW_TEXT } from "@/lib/applyFlow";
 import { PROFILE_TEXT } from "@/lib/profileGaps";
-import { FORM_TEXT, STEPS, basicsProblems, employerAcceptance, firstOpenStep, locationQuestion, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
+import { FORM_TEXT, STEPS, basicsProblems, emailConsent, employerAcceptance, finishProblems, firstOpenStep, locationQuestion, textConsent, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
 import { profilePhotoUploader, saveAgencyBasics, saveProfileGaps, saveWorkerExtras, submitAgencyForm, type ProfileAuth, type WorkerExtras } from "@/lib/profileUpdateApi";
 import { BOOT_SIZES, SHIRT_SIZES } from "../../../supabase/functions/_shared/assignmentConfirm";
 
@@ -32,7 +32,9 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
   const [note, setNote] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ url: string | null; consent: boolean }>({ url: null, consent: false });
   const [uploading, setUploading] = useState(false);
-  const [confirm, setConfirm] = useState<{ ack: boolean; location: boolean | null; text: boolean }>({ ack: initial.employer_ack, location: initial.location, text: initial.text_consent });
+  const [confirm, setConfirm] = useState<{ ack: boolean; location: boolean | null; text: boolean; email: boolean }>({ ack: initial.employer_ack, location: initial.location, text: initial.text_consent, email: !!initial.email_consent });
+  // The email consent is asked only when an email is on file; the email itself stays optional.
+  const hasEmail = !!(form.email ?? "").trim();
   const gear = form.asks.gear;
   // A warning belongs to the last attempt: it goes away as soon as the worker changes something.
   const clear = () => { setNote(null); setBad([]); };
@@ -63,7 +65,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
     onError: () => setNote(t.failed),
   });
   const submit = useMutation({
-    mutationFn: () => submitAgencyForm(auth, { employer_ack: confirm.ack, location: confirm.location === true, text_consent: confirm.text, language: lang }),
+    mutationFn: () => submitAgencyForm(auth, { employer_ack: confirm.ack, location: confirm.location === true, text_consent: confirm.text, email_consent: hasEmail && confirm.email, language: lang }),
     onSuccess: (r) => { if (r.form) setForm(r.form); if (r.ok) { setDone(true); window.scrollTo({ top: 0 }); } else setNote(t.missing); },
     onError: () => setNote(t.failed),
   });
@@ -147,12 +149,17 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
               onChange={(v) => { setConfirm({ ...confirm, location: v === "" ? null : v === "yes" }); clear(); }} options={[{ value: "yes", label: t.allow }, { value: "no", label: t.deny }]} />
             <p className="text-xs leading-relaxed text-muted-foreground">{t.locHelp}</p>
           </div>
-          <div className="flex items-start gap-3 border-t pt-4">
-            <Checkbox id="aw-text" checked={confirm.text} onCheckedChange={(c) => setConfirm({ ...confirm, text: c === true })} className="mt-0.5 h-6 w-6" />
-            <div className="space-y-1">
-              <Label htmlFor="aw-text" className="cursor-pointer text-sm font-medium leading-relaxed">{t.textTitle}</Label>
-              <p className="text-xs leading-relaxed text-muted-foreground">{t.textHelp}</p>
+          {/* Communication consents: each its own required box, project messages only. */}
+          <div className="space-y-3 border-t pt-4" data-testid="aw-consents">
+            <div className="flex items-start gap-3" data-testid="aw-text-consent">
+              <Checkbox id="aw-text" required aria-required checked={confirm.text} onCheckedChange={(c) => { setConfirm({ ...confirm, text: c === true }); clear(); }} className="mt-0.5 h-6 w-6" />
+              <Label htmlFor="aw-text" className="cursor-pointer text-sm font-normal leading-relaxed">{textConsent(lang)} *</Label>
             </div>
+            {hasEmail && <div className="flex items-start gap-3" data-testid="aw-email-consent">
+              <Checkbox id="aw-email-consent" required aria-required checked={confirm.email} onCheckedChange={(c) => { setConfirm({ ...confirm, email: c === true }); clear(); }} className="mt-0.5 h-6 w-6" />
+              <Label htmlFor="aw-email-consent" className="cursor-pointer text-sm font-normal leading-relaxed">{emailConsent(lang)} *</Label>
+            </div>}
+            <p className="text-xs leading-relaxed text-muted-foreground">{t.scope}</p>
           </div>
           {/* The only employment wording on the form: one required fine-print acceptance, directly above Submit. */}
           <div className="flex items-start gap-3 border-t pt-4" data-testid="employer-acceptance">
@@ -165,7 +172,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
       {note && <p role="alert" className="text-sm font-medium text-destructive" data-testid="agency-form-note">{note}</p>}
       {step === "you" && nav(() => { const p = basicsProblems(b, gear); setBad(p); if (p.length) { setNote(t.fix); return; } setNote(null); saveYou.mutate(); }, saveYou.isPending)}
       {step === "photo" && nav(() => { if (photo.url && photo.consent) { savePhoto.mutate(); return; } if (form.has_photo) { go("finish"); return; } setNote(t.photoNeed); }, savePhoto.isPending || uploading)}
-      {step === "finish" && nav(() => { if (confirm.location === null) { setNote(t.locNeed); return; } setNote(null); submit.mutate(); }, submit.isPending, t.submit, !confirm.ack)}
+      {step === "finish" && nav(() => { const bad = finishProblems(confirm, hasEmail); if (bad[0] === "location") { setNote(t.locNeed); return; } if (bad.length) { setNote(t.consentNeed); return; } setNote(null); submit.mutate(); }, submit.isPending, t.submit, !confirm.ack)}
     </div>
   );
 }

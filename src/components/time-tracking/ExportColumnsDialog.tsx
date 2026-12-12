@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Download, RotateCcw } from "lucide-react";
+import { PayTypeFilter } from "@/components/personnel/PayTypeFilter";
 
 export interface ExportColumn {
   key: string;
@@ -22,6 +23,7 @@ export interface ExportColumn {
 export const EXPORT_COLUMNS: ExportColumn[] = [
   { key: "date", label: "Date", defaultVisible: true },
   { key: "personnel", label: "Personnel", defaultVisible: true },
+  { key: "payType", label: "Pay type (FF payroll / Agency)", defaultVisible: true },
   { key: "project", label: "Project", defaultVisible: true },
   { key: "customer", label: "Customer", defaultVisible: true },
   { key: "hours", label: "Hours", defaultVisible: true },
@@ -36,13 +38,17 @@ export const EXPORT_COLUMNS: ExportColumn[] = [
   { key: "description", label: "Description", defaultVisible: false },
 ];
 
-const STORAGE_KEY = "time-entry-export-columns";
+// v2: the Pay type column was added; older saved choices would silently leave it out.
+const STORAGE_KEY = "time-entry-export-columns-v2";
 
 interface ExportColumnsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   exportFormat: "excel" | "pdf" | "csv" | "json" | null;
-  onConfirm: (visibleColumns: string[]) => void;
+  /** Second argument: the chosen pay type ("all", "FF payroll" or "Agency: {name}"). */
+  onConfirm: (visibleColumns: string[], payType: string) => void;
+  /** Pay types present in the entries; the filter shows when there is more than one. */
+  payTypes?: string[];
 }
 
 export function ExportColumnsDialog({
@@ -50,7 +56,9 @@ export function ExportColumnsDialog({
   onOpenChange,
   exportFormat,
   onConfirm,
+  payTypes = [],
 }: ExportColumnsDialogProps) {
+  const [payType, setPayType] = useState("all");
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [rememberPreferences, setRememberPreferences] = useState(true);
 
@@ -96,7 +104,7 @@ export function ExportColumnsDialog({
     if (rememberPreferences) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedColumns));
     }
-    onConfirm(selectedColumns);
+    onConfirm(selectedColumns, payTypes.includes(payType) ? payType : "all");
     onOpenChange(false);
   };
 
@@ -118,6 +126,13 @@ export function ExportColumnsDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {payTypes.length > 1 && (
+            <div className="space-y-1.5">
+              <Label className="text-sm">Pay type</Label>
+              <PayTypeFilter value={payType} onChange={setPayType} options={payTypes} className="h-9 w-full" />
+              <p className="text-xs text-muted-foreground">Agency hours are never FF payroll: they carry no pay amounts and totals are split FF vs each agency.</p>
+            </div>
+          )}
           {/* Quick actions */}
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={handleSelectAll}>

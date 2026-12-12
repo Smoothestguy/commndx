@@ -29,7 +29,7 @@ const Body = z.discriminatedUnion('action', [
   // Agency workers only: the agency-branded form (legal name, optional email and home ZIP; then the location answer and the employer acceptance at Submit).
   z.object({ action: z.literal('agency_save'), ...Who, basics: z.object({ first_name: z.string().trim().min(1).max(60).optional(), last_name: z.string().trim().min(1).max(60).optional(),
     email: z.string().trim().max(255).optional(), zip: z.string().trim().max(10).optional() }).strict() }).strict(),
-  z.object({ action: z.literal('agency_submit'), ...Who, employer_ack: z.boolean(), location: z.boolean(), text_consent: z.boolean(), language: z.enum(['en', 'es']) }).strict(),
+  z.object({ action: z.literal('agency_submit'), ...Who, employer_ack: z.boolean(), location: z.boolean(), text_consent: z.boolean(), email_consent: z.boolean().optional(), language: z.enum(['en', 'es']) }).strict(),
   z.object({ action: z.literal('cert_upload'), ...Who, cert_id: z.string().uuid(), type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']), bytes: z.string().min(8).max(11000000) }).strict(),
   z.object({ action: z.literal('request_preview'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('request_send'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
@@ -192,7 +192,7 @@ Deno.serve(async (req) => {
         return json({ ok: true, errors: data?.errors ?? [], form: data?.form ?? null });
       }
       if (v.action === 'agency_submit') {
-        const { data, error } = await db.rpc('agency_worker_form_submit', { p_personnel: who.id, p: { employer_ack: v.employer_ack, location: v.location, text_consent: v.text_consent, language: v.language } });
+        const { data, error } = await db.rpc('agency_worker_form_submit', { p_personnel: who.id, p: { employer_ack: v.employer_ack, location: v.location, text_consent: v.text_consent, email_consent: v.email_consent === true, language: v.language } });
         if (error) throw error;
         if (data?.ok && who.requestId) await db.from('profile_update_requests').update({ completed_at: new Date().toISOString() }).eq('id', who.requestId).is('completed_at', null);
         return json({ ok: !!data?.ok, missing: data?.missing ?? [], form: data?.form ?? null });

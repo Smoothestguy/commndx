@@ -3,6 +3,7 @@ import { pivotTimesheet } from "@/integrations/supabase/hooks/useTimekeeping";
 import { chicagoTime, dayLabel, weekDays } from "@/lib/shifts";
 import { supabase } from "@/integrations/supabase/client";
 import { roleAt, type RolePeriod } from "@/lib/assignmentRoles";
+import { FF_PAYROLL, splitByPayType } from "@/lib/payType";
 
 type DetailExtra = { position: string; late: string; lateReason: string; approval: string };
 /** Internal-only enrichment: role in force at check-in (dated history) and late/approval reasons. */
@@ -45,11 +46,12 @@ function detailRow(e: TimesheetEntry) {
     chicagoTime(e.in_at), e.open ? "Open" : chicagoTime(e.out_at), r2(e.hours), e.source];
 }
 
-export async function exportWeekTimesheet(projectName: string, weekStart: string, entries: TimesheetEntry[]) {
+/** `payTypeOf` gives "FF payroll" or "Agency: {name}" per person; every sheet carries it and totals are split FF vs each agency. */
+export async function exportWeekTimesheet(projectName: string, weekStart: string, entries: TimesheetEntry[], payTypeOf: (personnelId: string) => string = () => FF_PAYROLL) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   const days = weekDays(weekStart);
-  const head = ["Person", ...days.map(dayLabel), "Total"];
+  const head = ["Person", "Pay type", ...days.map(dayLabel), "Total"];
 
   const matrix = (title: string, shift: "all" | "day" | "night") => {
     const ws = wb.addWorksheet(title);
@@ -61,11 +63,16 @@ export async function exportWeekTimesheet(projectName: string, weekStart: string
         const c = p.days[d]; const h = c ? (shift === "all" ? c.day + c.night : c[shift]) : 0;
         col[i] += h; return h ? r2(h) : null;
       });
-      ws.addRow([p.name, ...vals, r2(p.total)]);
+      ws.addRow([p.name, payTypeOf(p.personnel_id), ...vals, r2(p.total)]);
     }
-    const f = ws.addRow(["Total", ...col.map(r2), r2(col.reduce((a, b) => a + b, 0))]); f.font = { bold: true };
-    ws.getColumn(1).width = 28;
-    for (let i = 2; i <= 9; i++) { ws.getColumn(i).width = 11; ws.getColumn(i).numFmt = "0.00"; }
+    const f = ws.addRow(["Total", "", ...col.map(r2), r2(col.reduce((a, b) => a + b, 0))]); f.font = { bold: true };
+    // Totals split FF payroll vs each agency: agency hours go on the agency's weekly invoice, never FF payroll.
+    for (const g of splitByPayType(rows, (p) => payTypeOf(p.personnel_id), (p) => p.total)) {
+      const byDay = days.map((d) => g.rows.reduce((s, p) => { const c = p.days[d]; return s + (c ? (shift === "all" ? c.day + c.night : c[shift]) : 0); }, 0));
+      ws.addRow([`Total ${g.payType}`, g.payType, ...byDay.map(r2), r2(g.hours)]).font = { bold: true };
+    }
+    ws.getColumn(1).width = 28; ws.getColumn(2).width = 26;
+    for (let i = 3; i <= 10; i++) { ws.getColumn(i).width = 11; ws.getColumn(i).numFmt = "0.00"; }
   };
   matrix("Day Shift", "day");
   matrix("Night Shift", "night");
@@ -73,9 +80,9 @@ export async function exportWeekTimesheet(projectName: string, weekStart: string
 
   const det = wb.addWorksheet("Detail");
   const extras = await detailExtras(entries).catch(() => ({} as Record<string, DetailExtra>));
-  det.addRow([...DETAIL_COLS, "Position", "Late", "Late reason", "Late approval"]).font = { bold: true };
-  [...entries].sort((a, b) => a.name.localeCompare(b.name) || a.in_at.localeCompare(b.in_at)).forEach((e) => { const x = extras[e.id]; det.addRow([...detailRow(e), x?.position ?? "", x?.late ?? "", x?.lateReason ?? "", x?.approval ?? ""]); });
-  [28, 24, 11, 8, 11, 11, 9, 14, 16, 8, 24, 30].forEach((w, i) => (det.getColumn(i + 1).width = w));
+  det.addRow([...DETAIL_COLS, "Position", "Late", "Late reason", "Late approval", "Pay type"]).font = { bold: true };
+  [...entries].sort((a, b) => a.name.localeCompare(b.name) || a.in_at.localeCompare(b.in_at)).forEach((e) => { const x = extras[e.id]; det.addRow([...detailRow(e), x?.position ?? "", x?.late ?? "", x?.lateReason ?? "", x?.approval ?? "", payTypeOf(e.personnel_id)]); });
+  [28, 24, 11, 8, 11, 11, 9, 14, 16, 8, 24, 30, 26].forEach((w, i) => (det.getColumn(i + 1).width = w));
   det.getColumn(7).numFmt = "0.00";
 
   const bl = wb.addWorksheet("By Location");

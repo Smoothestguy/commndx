@@ -1,3 +1,4 @@
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import { useState, useMemo } from "react";
 import { format } from "date-fns";
 import { ChevronDown, ChevronRight, Pencil, Trash2, Gift, Clock, DollarSign, Check, X, FileText, Receipt, ClipboardList, CircleDollarSign, Lock, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
@@ -478,6 +479,7 @@ export function GroupedTimeTrackingTable({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <p className="font-medium text-foreground truncate">{group.personnelName}</p>
+                      <AgencyBadge personId={group.entries[0]?.personnel_id} />
                       <ComplianceBadge personnel={getComplianceData(group.personnelData)} compact />
                     </div>
                     <p className="text-sm text-muted-foreground truncate">{group.project}</p>
@@ -871,6 +873,7 @@ export function GroupedTimeTrackingTable({
                       <TableCell className="py-1.5 px-3">
                         <div className="flex items-center gap-1.5">
                           <span className="font-medium text-primary">{group.personnelName}</span>
+                          <AgencyBadge personId={group.entries[0]?.personnel_id} />
                           <ComplianceBadge personnel={getComplianceData(group.personnelData)} compact />
                         </div>
                       </TableCell>

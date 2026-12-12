@@ -1,3 +1,4 @@
+import { AgencyBadge } from '@/components/personnel/AgencyBadge';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -195,6 +196,7 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
     { key: 'name', header: 'Name', width: w(200, 190), wide: true, flex: true, wrap: true, getValue: r => r.name, render: r => <span className="flex min-w-0 items-center gap-2">
       <SecureAvatar bucket="personnel-photos" photoUrl={r.photo} alt="" className="h-6 w-6 shrink-0 text-[10px]" fallback={r.name.split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase()} />
       <Link to={`/personnel/${r.id}`} title={r.name} onClick={e => e.stopPropagation()} className="line-clamp-2 min-w-0 break-words text-[13px] font-medium leading-tight hover:text-primary hover:underline">{r.name}</Link>
+      <AgencyBadge personId={r.id} />
       {r.assignment?.quiet_text_override && checkinOn && <BellRing className="h-3.5 w-3.5 shrink-0 text-warning" aria-label="Text even in quiet hours is on" />}
     </span> },
     { key: 'role', header: 'Role', width: w(140, 124), wide: true, getValue: r => r.role || (r.onRoster ? 'No role' : ''), render: r => r.role || <span className="text-muted-foreground">{r.onRoster ? 'No role' : '—'}</span> },

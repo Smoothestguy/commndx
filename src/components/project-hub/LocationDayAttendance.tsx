@@ -1,3 +1,4 @@
+import { AgencyBadge } from '@/components/personnel/AgencyBadge';
 import { DayStaffingBreakdown } from '@/components/project-hub/DayStaffingBreakdown';
 import { sizesLabel } from '@/lib/sizeCounts';
 import { MobeSection } from '@/components/signin/MobeSection';
@@ -245,7 +246,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
 
   type AttendanceRow = typeof rows[number];
   const columns: EnhancedColumn<AttendanceRow>[] = [
-    { key: 'name', header: 'Person', width: 250, render: r => <span>{r.name || 'Unnamed'} {r.demobilized && <Badge variant="outline">Unassigned from project</Badge>}</span> },
+    { key: 'name', header: 'Person', width: 250, render: r => <span>{r.name || 'Unnamed'} <AgencyBadge personId={r.id} /> {r.demobilized && <Badge variant="outline">Unassigned from project</Badge>}</span> },
     { key: 'role', header: 'Position' },
     { key: 'shiftChoice', header: 'Shift', width: 80, getValue: r => { const c = shiftChoiceOf(r.id); return c ? (c === 'night' ? 'Night' : 'Day') : ''; } },
     { key: 'in', header: 'In', getValue: r => r.stays[0] ? hm(r.stays[0].in_at, tz) : '—', render: r => { const st=r.stays[0]; return <span title={punchTimeDetail(st?.actual_in_at,st?.in_at,tz)}>{st ? hm(st.in_at,tz) : '—'}</span>; } },
@@ -432,7 +433,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const presenceFor = (id: string) => !!q.data?.presence?.some(x => x.personnelId === id);
   const sigFor = (id: string) => { const rs = (q.data?.sigRows ?? []).filter(x => x.personnelId === id); return rs.length ? rs.some(x => x.signature) : null; };
   const crewColumns: EnhancedColumn<AttendanceRow>[] = crew ? [
-    { key: 'name', header: 'Name', width: 220, getValue: r => r.name, render: r => { const o = overlaps.get(r.id); return <span className="flex min-w-0 items-center gap-1"><span className="truncate" title={r.name}>{r.name || 'Unnamed'}</span>{o && <Badge variant="outline" className="shrink-0 text-warning" title={o.sites.map(x => `${x.name} ${x.range}`).join('; ')}>⚠ Also at {o.sites.map(x => x.name).join(', ')}</Badge>}</span>; } },
+    { key: 'name', header: 'Name', width: 220, getValue: r => r.name, render: r => { const o = overlaps.get(r.id); return <span className="flex min-w-0 items-center gap-1"><span className="truncate" title={r.name}>{r.name || 'Unnamed'}</span><AgencyBadge personId={r.id} />{o && <Badge variant="outline" className="shrink-0 text-warning" title={o.sites.map(x => `${x.name} ${x.range}`).join('; ')}>⚠ Also at {o.sites.map(x => x.name).join(', ')}</Badge>}</span>; } },
     { key: 'role', header: 'Role', width: 170, getValue: r => r.role ?? '' },
     { key: 'employer', header: 'Employer', width: 200, getValue: r => crew.agencies.employerName(r.id) || agencyLabel(kinds?.[r.id]) || crew.agencies.agencyName(r.id) || 'FRG', render: r => { const n = crew.agencies.employerName(r.id) || agencyLabel(kinds?.[r.id]) || crew.agencies.agencyName(r.id) || 'FRG'; const nb = crew.agencies.nonBillableByPerson[r.id]; return <span className="inline-flex max-w-full items-center gap-1.5"><Badge variant="outline" className="max-w-[12rem] truncate font-normal" title={n}>{n.replace(/ \(customer\)$/, '')}</Badge>{nb && <span className="h-2 w-2 shrink-0 rounded-full bg-warning" title="Non-billable" aria-label="Non-billable" />}</span>; } },
     { key: 'in', header: 'In', width: 90, getValue: r => pad(r.stays[0]?.in_at), render: r => <span title={punchTimeDetail(r.stays[0]?.actual_in_at, r.stays[0]?.in_at, tz)}><TimeCell label={`Time in for ${r.name}`} disabled={!canWrite} value={pad(r.stays[0]?.in_at) || drafts[r.id] || ''} onCommit={v => saveIn(r, v)} /></span> },

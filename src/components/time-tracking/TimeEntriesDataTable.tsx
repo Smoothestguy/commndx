@@ -1,3 +1,5 @@
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
+import { agencyOf, payTypeOf, usePersonKinds } from "@/lib/personKind";
 import { entryCustomer } from "@/lib/projectForm";
 import { useState } from "react";
 import { format } from "date-fns";
@@ -74,6 +76,8 @@ export function TimeEntriesDataTable({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const isMobile = useIsMobile();
+  // Pay type per person ("FF payroll" or "Agency: {name}"), so agency hours are never mistaken for FF payroll.
+  const kinds = usePersonKinds().data;
 
   const { data: companySettings } = useCompanySettings();
   const overtimeMultiplier = companySettings?.overtime_multiplier ?? 1.5;
@@ -169,6 +173,21 @@ export function TimeEntriesDataTable({
           <span>{name}</span>
         );
       },
+    },
+    {
+      key: "agency",
+      header: "Agency",
+      sortable: true,
+      filterable: true,
+      getValue: (item) => (item.personnel_id ? agencyOf(kinds?.[item.personnel_id]) ?? "" : ""),
+      render: (item) => <AgencyBadge personId={item.personnel_id} />,
+    },
+    {
+      key: "payType",
+      header: "Pay type",
+      sortable: true,
+      filterable: true,
+      getValue: (item) => (item.personnel_id ? payTypeOf(kinds?.[item.personnel_id]) : "FF payroll"),
     },
     {
       key: "project",

@@ -1,3 +1,4 @@
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import React, { useState, useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import {
@@ -709,6 +710,7 @@ export function ProjectTimeEntriesTable({
                                   <span className="font-medium truncate">
                                     {personnel.personnelName}
                                   </span>
+                                  <AgencyBadge personId={personnel.personnelId} />
                                   <ComplianceBadge
                                     personnel={getComplianceData(
                                       personnel.personnelData
@@ -1072,6 +1074,7 @@ export function ProjectTimeEntriesTable({
                                 <span className="block max-w-64 truncate font-medium" title={personnel.personnelName}>
                                   {personnel.personnelName}
                                 </span>
+                                <AgencyBadge personId={personnel.personnelId} />
                               </div>
                             </div>
                           </TableCell>

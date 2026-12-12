@@ -1,3 +1,4 @@
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -452,6 +453,7 @@ export default function TeamTimesheet() {
                       }`}
                     >
                       <span>{person.first_name} {person.last_name}</span>
+                      <AgencyBadge personId={person.id} />
                       <span className="text-xs opacity-80">${person.hourly_rate || 0}/hr</span>
                       {selected && <X className="h-3 w-3 opacity-60" />}
                     </div>

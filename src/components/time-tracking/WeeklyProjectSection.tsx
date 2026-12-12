@@ -1,3 +1,4 @@
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import { useState, useMemo } from "react";
 import { format } from "date-fns";
 import { ChevronRight, ChevronDown, Clock, DollarSign, Lock, Plus, Folder } from "lucide-react";
@@ -225,6 +226,7 @@ export function WeeklyProjectSection({
                               size="xs"
                             />
                             <span className="font-medium">{row.personnelName}</span>
+                            <AgencyBadge personId={row.personnelId} />
                             {row.personnelId && (
                               <Button
                                 variant="ghost"

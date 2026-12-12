@@ -164,12 +164,27 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Pay separation (owner rule): an agency worker's hours are never Fairfield payroll. They roll only into their
+    // agency's weekly statement/invoice, so they are left out here and named in the answer. A failed check stops the run.
+    const { data: agencyRows, error: agencyError } = await supabase.rpc("agency_personnel_among", {
+      p_ids: [...new Set((timeEntries as unknown as TimeEntry[]).map((e) => e.personnel_id).filter(Boolean))],
+    });
+    if (agencyError) throw new Error(`Agency check failed: ${agencyError.message}`);
+    const agencyOf = new Map<string, string>(((agencyRows ?? []) as { personnel_id: string; agency: string }[]).map((r) => [r.personnel_id, r.agency]));
+    const skippedAgency = new Map<string, { name: string; agency: string; hours: number }>();
+
     // Group hours by personnel and project
     const personnelProjectMap = new Map<string, PersonnelProjectHours>();
     const personnelTotalHours = new Map<string, number>();
 
     for (const entry of timeEntries as unknown as TimeEntry[]) {
       if (!entry.personnel || !entry.project) continue;
+      if (agencyOf.has(entry.personnel_id)) {
+        const s = skippedAgency.get(entry.personnel_id) ?? { name: `${entry.personnel.first_name} ${entry.personnel.last_name}`, agency: agencyOf.get(entry.personnel_id)!, hours: 0 };
+        s.hours += (entry.regular_hours || 0) + (entry.overtime_hours || 0);
+        skippedAgency.set(entry.personnel_id, s);
+        continue;
+      }
 
       const key = `${entry.personnel_id}-${entry.project_id}`;
       const personnelName = `${entry.personnel.first_name} ${entry.personnel.last_name}`;
@@ -402,8 +417,11 @@ Deno.serve(async (req) => {
     return new Response(
       JSON.stringify({ 
         success: true, 
-        message: `Payroll generated for ${startDate} to ${endDate}`,
+        message: `Payroll generated for ${startDate} to ${endDate}` + (skippedAgency.size
+          ? `. Left out ${skippedAgency.size} agency worker${skippedAgency.size === 1 ? "" : "s"} (${[...new Set([...skippedAgency.values()].map((s) => s.agency))].join(", ")}): their hours go on the agency's weekly invoice, not FF payroll.`
+          : ""),
         paymentsCreated,
+        agencySkipped: [...skippedAgency.values()],
         payPeriod: { start: startDate, end: endDate },
         paymentDate: paymentDateStr,
       }),

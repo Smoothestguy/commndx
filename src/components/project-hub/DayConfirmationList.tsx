@@ -1,3 +1,4 @@
+import { AgencyBadge } from '@/components/personnel/AgencyBadge';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { CREW_LABEL, CREW_RANK, CREW_SHORT, crewCounts, crewOf, type CrewFilter } from '@/lib/shiftCrew';
 import { Link } from 'react-router-dom';
@@ -107,7 +108,7 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
             {canWrite && selectable(r) && <Checkbox aria-label={`Select ${r.name}`} checked={selected.includes(r.id)} onCheckedChange={v => setSel(s => v ? [...s, r.id] : s.filter(x => x !== r.id))} />}
             <div className="min-w-0 flex-1 basis-48">
               <p className="truncate text-sm font-medium">{r.name || 'Unnamed'}{r.role && <span className="font-normal text-muted-foreground"> · {r.role}</span>}{r.shift && <span className="font-normal text-muted-foreground"> · {r.shift}</span>}</p>
-              {agencyLabel(kinds?.[r.id]) && <p className="break-words text-xs text-muted-foreground" data-testid="day-agency">{agencyLabel(kinds?.[r.id])}</p>}
+              {agencyLabel(kinds?.[r.id]) && <p data-testid="day-agency"><AgencyBadge personId={r.id} /></p>}
               <p className={cn('truncate text-xs', r.lastWarn ? 'text-warning' : 'text-muted-foreground')}>{[r.how, r.last, r.needsRide ? 'Needs a ride' : '', r.declineReason ? `“${r.declineReason}”` : '', r.signatureMissing ? 'Signature missing' : '', r.quietText ? 'Text even in quiet hours' : ''].filter(Boolean).join(' · ')}</p>
             </div>
             <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium', PILL[r.status])} data-testid="status-pill">{DAY_STATUS_LABEL[r.status]}</span>

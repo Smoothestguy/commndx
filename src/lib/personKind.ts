@@ -21,4 +21,4 @@ export function usePersonKinds(enabled = true) {
     },
   });
 }
-export { agencyLabel, employedBy, agenciesAmong, matchesAgency } from "./personKindLabels";
+export { agencyLabel, employedBy, agenciesAmong, matchesAgency, agencyOf, payTypeOf } from "./personKindLabels";

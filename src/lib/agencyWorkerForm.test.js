@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { BIOMETRIC_CONSENT_VERSION, FLOW_TEXT } from "./applyFlow";
-import { CONDITIONAL, EMPLOYER_ACK_VERSION, FORM_TEXT, LOCATION_VERSION, OPTIONAL, REQUIRED, STEPS, basicsProblems, employerAcceptance, finePrint, firstOpenStep, locationQuestion } from "./agencyWorkerForm";
+import { CONDITIONAL, EMAIL_CONSENT_VERSION, EMPLOYER_ACK_VERSION, FORM_TEXT, LOCATION_VERSION, OPTIONAL, REQUIRED, REQUIRED_WHEN, STEPS, TEXT_CONSENT_VERSION, basicsProblems, emailConsent, employerAcceptance, finePrint, finishProblems, firstOpenStep, locationQuestion, textConsent } from "./agencyWorkerForm";
 
 const full = { first_name: "Ana", last_name: "Lopez", email: null, zip: null, shirt_size: null, boot_size: null, phone_last4: "1234", has_photo: true, employer_ack: false, location: null, text_consent: false, completed_at: null, asks: { gear: false, certs: false } };
 const basics = { first_name: "Ana", last_name: "Lopez", em_name: "Luis Lopez", em_phone: "(555) 010-0199", email: "", zip: "", shirt_size: "", boot_size: "" };
@@ -20,9 +20,10 @@ describe("agency worker form", () => {
     expect(LOCATION_VERSION).toBe("agency-mobe-v1-2026-12");
   });
   test("only the owner's short list is required, in three short steps", () => {
-    expect([...REQUIRED]).toEqual(["legal name", "mobile", "face photo with its own biometric consent", "emergency contact", "location check-in answer", "employer acceptance"]);
+    expect([...REQUIRED]).toEqual(["legal name", "mobile", "face photo with its own biometric consent", "emergency contact", "location check-in answer", "project text consent", "employer acceptance"]);
+    expect([...REQUIRED_WHEN]).toEqual(["project email consent (when an email is given)"]);
     expect([...CONDITIONAL]).toEqual(["shirt size", "boot size", "certifications"]);
-    expect([...OPTIONAL]).toEqual(["home zip", "email", "project text consent"]);
+    expect([...OPTIONAL]).toEqual(["home zip", "email"]);
     expect(STEPS.length).toBe(3);
   });
   test("it never asks for tax, bank, work-eligibility or pay details, nor sex, languages, a photo ID or site rules", () => {
@@ -51,8 +52,22 @@ describe("agency worker form", () => {
     for (const f of files) expect([f, /photo_url|photoUrl|biometric|face.?match|createSignedUrl|application-files|personnel-photos/i.test(readFileSync(f, "utf8"))]).toEqual([f, false]);
   });
   test("text consent is for project messages only", () => {
-    expect(FORM_TEXT.en.textHelp).toContain("No job offers or recruiting messages");
-    expect(FORM_TEXT.es.textHelp).toContain("Sin ofertas de trabajo ni mensajes de reclutamiento");
+    expect(textConsent("en")).toBe("I agree to receive project text messages (site details, schedule, check-in and safety notices) from Fairfield Response Group at this number. Msg & data rates may apply. Reply STOP to opt out.");
+    expect(textConsent("es")).toContain("mensajes de texto del proyecto (detalles del sitio, horario, registro de llegada y avisos de seguridad) de Fairfield Response Group en este número");
+    expect(textConsent("es")).toContain("STOP");
+    for (const lang of ["en", "es"]) expect(emailConsent(lang)).toContain(lang === "en" ? "(site details, schedule, check-in and safety notices) from Fairfield Response Group at the email on file" : "(detalles del sitio, horario, registro de llegada y avisos de seguridad) de Fairfield Response Group en el correo electrónico registrado");
+    expect([TEXT_CONSENT_VERSION, EMAIL_CONSENT_VERSION]).toEqual(["agency-project-text-v1-2026-12", "agency-project-email-v1-2026-12"]);
+    expect(FORM_TEXT.en.scope).toBe("Project messages only. No job offers, recruiting or marketing messages, ever.");
+    expect(FORM_TEXT.es.scope).toContain("Nunca ofertas de trabajo, reclutamiento ni publicidad");
+    for (const lang of ["en", "es"]) expect([textConsent(lang), emailConsent(lang)].join(" ").toLowerCase()).not.toMatch(/job alert|opening|vacante|marketing|oferta/);
+  });
+  test("both consents are required: text always, email only when an email is given", () => {
+    const ok = { location: true, text: true, email: true, ack: true };
+    expect(finishProblems(ok, true)).toEqual([]);
+    expect(finishProblems({ ...ok, email: false }, false)).toEqual([]);
+    expect(finishProblems({ ...ok, email: false }, true)).toEqual(["email"]);
+    expect(finishProblems({ ...ok, text: false }, false)).toEqual(["text"]);
+    expect(finishProblems({ location: null, text: false, email: false, ack: false }, true)).toEqual(["location", "text", "email", "ack"]);
   });
   test("the first step needs legal name and an emergency contact; email and ZIP are optional", () => {
     expect(basicsProblems(basics, false)).toEqual([]);

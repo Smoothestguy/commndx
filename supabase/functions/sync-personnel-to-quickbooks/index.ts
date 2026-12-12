@@ -82,6 +82,20 @@ serve(async (req) => {
       );
     }
 
+    // Pay separation (owner rule): an agency worker is never set up as an individual to bill in QuickBooks.
+    const { data: agencyName, error: agencyError } = await supabase.rpc('personnel_agency_name', { p_id: personnel.id });
+    if (agencyError) {
+      return new Response(JSON.stringify({ success: false, error: 'Could not check the agency for this person' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    if (agencyName) {
+      return new Response(
+        JSON.stringify({ success: false, agency: agencyName, error: `${personnel.first_name} ${personnel.last_name} works for the agency ${agencyName} and is paid only through that agency's weekly invoice. An individual QuickBooks vendor or bill is not allowed.` }),
+        // 200 so the screen can show the message naming the agency.
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Check if personnel has completed onboarding
     if (personnel.onboarding_status !== 'completed') {
       console.log('[sync-personnel-to-qb] Personnel has not completed onboarding');

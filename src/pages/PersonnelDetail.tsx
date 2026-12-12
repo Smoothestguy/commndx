@@ -1,3 +1,4 @@
+import { AgencyBadge } from '@/components/personnel/AgencyBadge';
 import { ReferralsChip } from "@/components/staffing/ApplicationSource";
 import { RequestTextConsentDialog } from "@/components/personnel/RequestTextConsentDialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -377,7 +378,7 @@ const PersonnelDetail = () => {
               <div className="flex-1 min-w-0 space-y-3">
                 <div>
                   <h2 className="text-2xl font-bold break-words">
-                    {personnel.first_name} {personnel.last_name}
+                    {personnel.first_name} {personnel.last_name} <AgencyBadge personId={personnel.id} className="text-xs" />
                   </h2>
                   <p className="text-muted-foreground">{personnel.personnel_number}</p>
                   {myKind && <p className="mt-1"><Badge variant="outline" data-testid="person-kind" title="Worked out from this person's existing links; not edited by hand.">{employedBy(myKind) ?? KIND_LABEL[myKind.kind]}</Badge></p>}

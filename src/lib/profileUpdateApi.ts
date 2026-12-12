@@ -42,7 +42,7 @@ export const uploadWorkerCert = async (auth: ProfileAuth, certId: string, file: 
 /** Agency worker form: legal name, plus email and home ZIP when the worker typed them (both optional). */
 export const saveAgencyBasics = (auth: ProfileAuth, basics: { first_name: string; last_name: string; email?: string; zip?: string }) =>
   call<{ ok: true; errors: string[]; form: AgencyForm | null }>({ action: "agency_save", ...auth, basics });
-export const submitAgencyForm = (auth: ProfileAuth, v: { employer_ack: boolean; /** Answer to the location check-in question. */ location: boolean; text_consent: boolean; language: "en" | "es" }) =>
+export const submitAgencyForm = (auth: ProfileAuth, v: { employer_ack: boolean; /** Answer to the location check-in question. */ location: boolean; /** Required. */ text_consent: boolean; /** Required when an email is on file. */ email_consent: boolean; language: "en" | "es" }) =>
   call<{ ok: boolean; missing: string[]; form: AgencyForm | null }>({ action: "agency_submit", ...auth, ...v });
 export const saveProfileGaps = (auth: ProfileAuth, patch: ProfilePatch) => call<{ ok: true; gaps: Gap[]; errors: string[] }>({ action: "save", ...auth, patch });
 

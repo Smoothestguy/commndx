@@ -1,3 +1,4 @@
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import { PersonnelSafeDeleteDialog } from "./PersonnelSafeDeleteDialog";
 import { useUserRole } from "@/hooks/useUserRole";
 import { useState } from "react";
@@ -302,6 +303,7 @@ export function PersonnelTable({
           >
             {person.first_name} {person.last_name}
           </Link>
+          <AgencyBadge personId={person.id} />
         </div>
       ),
     },

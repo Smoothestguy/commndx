@@ -1,3 +1,5 @@
+import { payTypeOf, usePersonKinds } from "@/lib/personKind";
+import { AgencyBadge } from "@/components/personnel/AgencyBadge";
 import { punchTimeDetail } from '@/lib/punchTimes';
 import { useLateStays } from '@/hooks/useLateStays';
 import { localDay } from '@/lib/signinSheets';
@@ -42,6 +44,7 @@ export function TimesheetView({ projectId, projectName, locations, week, setWeek
   const [edit, setEdit] = useState<{ ids: string[]; name: string; date: string }>();
   const [log, setLog] = useState<{ personnelId?: string; personName?: string; date?: string } | null>(null);
   const [agency, setAgency] = useNavigationValue<string>("agency", "all");
+  const kinds = usePersonKinds().data;
   const [agencyExportOpen, setAgencyExportOpen] = useState(false);
   const [exportVendor, setExportVendor] = useState("");
   const { data: project } = useProject(projectId);
@@ -95,7 +98,7 @@ export function TimesheetView({ projectId, projectName, locations, week, setWeek
         <AgencyFilter value={agency} onChange={setAgency} vendors={agencies.vendors} />
         {canLog && <Button variant="outline" size="sm" className="h-8 gap-1" onClick={() => setLog({})}><Clock className="h-3.5 w-3.5" />Log time</Button>}
         <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-8 gap-1 ml-auto" disabled={busy || !entries.length}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}Download</Button></DropdownMenuTrigger><DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={async () => { setBusy(true); try { await exportWeekTimesheet(projectName, week, entries); } catch (e) { toast.error(e instanceof Error ? e.message : "Export failed"); } finally { setBusy(false); } }}>Full week (XLSX)</DropdownMenuItem>
+          <DropdownMenuItem onClick={async () => { setBusy(true); try { await exportWeekTimesheet(projectName, week, agency === "all" ? entries : entries.filter((e) => agencies.vendorByPerson[e.personnel_id] === agency), (id) => payTypeOf(kinds?.[id])); } catch (e) { toast.error(e instanceof Error ? e.message : "Export failed"); } finally { setBusy(false); } }}>Full week (XLSX)</DropdownMenuItem>
           <DropdownMenuItem disabled={agencies.isLoading || !!agencies.error || !agencies.vendors.length} onClick={() => { setExportVendor(agency !== "all" ? agency : agencies.vendors[0]?.id || ""); setAgencyExportOpen(true); }}>Agency hours (XLSX)</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>
 
@@ -109,6 +112,7 @@ export function TimesheetView({ projectId, projectName, locations, week, setWeek
             <table className="w-full text-xs tabular-nums">
               <thead className="text-muted-foreground"><tr>
                 <th className="sticky left-0 z-10 bg-card text-left py-1 pr-2">Person</th>
+                <th className="px-1 text-left">Agency</th>
                 {days.map((d) => <th key={d} className="text-right px-1 whitespace-nowrap"><span className="sm:hidden">{dayLabel(d).slice(0, 2)} {Number(d.slice(8))}</span><span className="hidden sm:inline">{dayLabel(d)}</span></th>)}
                 <th className="text-right pl-2">Total</th>
               </tr></thead>
@@ -116,6 +120,7 @@ export function TimesheetView({ projectId, projectName, locations, week, setWeek
                 {rows.map((r) => (
                   <tr key={r.personnel_id} className="hover:bg-muted/50">
                     <td className="sticky left-0 z-10 bg-card py-1.5 pr-2 font-medium whitespace-nowrap max-w-[8.5rem] truncate sm:max-w-none"><Link to={`/personnel/${r.personnel_id}`} className="hover:text-primary hover:underline">{r.name}</Link> <NonBillableChip value={agencies.nonBillableByPerson[r.personnel_id]} employer={agencies.employerName(r.personnel_id)} /></td>
+                    <td className="px-1 text-left" data-testid="ts-agency"><AgencyBadge personId={r.personnel_id} /></td>
                     {days.map((d) => {
                       const c = r.days[d]; const h = cellH(c);
                       const both = shift === "all" && c && c.day > 0 && c.night > 0;
@@ -141,7 +146,7 @@ export function TimesheetView({ projectId, projectName, locations, week, setWeek
                 ))}
               </tbody>
               <tfoot><tr className="border-t font-semibold">
-                <td className="sticky left-0 z-10 bg-card py-1.5 pr-2">Total</td>
+                <td className="sticky left-0 z-10 bg-card py-1.5 pr-2">Total</td><td />
                 {colTotals.map((t, i) => <td key={i} className="text-right px-1">{t ? fmtH(t) : ""}</td>)}
                 <td className="text-right pl-2">{fmtH(grand)}</td>
               </tr></tfoot>
