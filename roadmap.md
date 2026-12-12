@@ -1,3 +1,7 @@
+# Agency workers' "missing" markers (owner, Dec 12 2026)
+- [x] Photo is the only profile gap for agency workers ("Missing: photo", blocks badges); "Agency form: complete / incomplete" on the vendor Agency tab, proposed workers and the agency Team page; roster Onboarding column and count, profile page, badge windows and onboarding reminder list follow the same rule.
+- Not checked in a browser: the agency's own Team page (needs an agency login), the bulk badge window, issuing a badge from the Badge menu.
+
 # Day actions in the roster table (owner, Dec 12 2026)
 - [x] Row ⋯ menu "Today" section, bulk "Today ▸", side panel "Today" tab with the person's times; day list stays collapsed below for full-crew editing and printing. Shared write path with the day list; copy-only signature link.
 - Not checked: the read-only view for non-managers in a browser, the bulk bar on a phone, a real signature text.

@@ -93,6 +93,8 @@ const PersonnelDetail = () => {
   const updatePersonnel = useUpdatePersonnel();
   const personKinds = usePersonKinds(isAdmin || isManager || isAccounting);
   const myKind = id ? personKinds.data?.[id] : undefined;
+  // Agency workers are not FRG employees: FRG onboarding, tax and work-eligibility markers never apply to them.
+  const isAgencyWorker = myKind?.kind === 'agency';
   const { data: w9Form } = usePersonnelW9Form(id);
   const { data: personnelReimbursements } = usePersonnelReimbursements(id);
   const updateReimbursementStatus = useUpdateReimbursementStatus();
@@ -209,6 +211,7 @@ const PersonnelDetail = () => {
 
   const getComplianceIssues = (): ComplianceIssue[] => {
     const issues: ComplianceIssue[] = [];
+    if (isAgencyWorker) return issues;
     const today = new Date();
     const thirtyDaysFromNow = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
@@ -398,7 +401,7 @@ const PersonnelDetail = () => {
                   {getStatusBadge()}
                   <OnboardingDeliveryBadges personnelId={personnel.id} />
                   {(isAdmin || isManager) && <ReferralsChip personnelId={personnel.id} />}
-                  {personnel.onboarding_status === "pending" && (
+                  {personnel.onboarding_status === "pending" && !isAgencyWorker && (
                     <Badge variant="outline" className="gap-1">
                       <Clock className="h-3 w-3" />
                       Onboarding Pending
@@ -443,7 +446,7 @@ const PersonnelDetail = () => {
                     <IdCard className="mr-2 h-4 w-4" />
                     Generate Badge
                   </Button>
-                  {personnel.onboarding_status !== 'completed' && personnel.onboarding_status !== 'revoked' && (isAdmin || isManager) && (
+                  {personnel.onboarding_status !== 'completed' && personnel.onboarding_status !== 'revoked' && !isAgencyWorker && (isAdmin || isManager) && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild><Button variant="outline" size="sm">Onboarding link<ChevronDown className="ml-2 h-4 w-4" /></Button></DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
@@ -550,7 +553,7 @@ const PersonnelDetail = () => {
             </div>
           </CardContent>
         </Card>
-        {(isAdmin || isManager) && <div className="flex flex-wrap items-center gap-2" data-testid="personnel-profile-status"><span className="text-sm font-medium">Profile</span><ProfileGapsBadge type="personnel" id={personnel.id} showComplete /></div>}
+        {(isAdmin || isManager) && <div className="flex flex-wrap items-center gap-2" data-testid="personnel-profile-status"><span className="text-sm font-medium">Profile</span><ProfileGapsBadge type="personnel" id={personnel.id} showComplete agency={isAgencyWorker} canRequest={!isAgencyWorker} /></div>}
         {(isAdmin || isManager) && <IntakeProfileCard table="personnel" id={personnel.id} canEdit collapsible />}
         <PersonnelGearCard personnel={personnel as any} />
 

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MISSING_PHOTO, agencyFormLabel } from '@/lib/agencyGaps';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Copy, Plus, ShieldCheck, UserPlus } from 'lucide-react';
@@ -37,9 +38,10 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
   const [removing, setRemoving] = useState<AgencyUserRow | null>(null);
   const [inviting, setInviting] = useState<AgencyUserRow | 'new' | null>(null);
   // Who finished the agency's own onboarding form (never FF employee onboarding).
+  // Owner rule: per worker only the agency form's status and "Missing: photo"; FRG employee items never count for them.
   const onboarded = useQuery({ queryKey: ['agency-worker-onboarding', vendorId], enabled: isAgency && canManage, queryFn: async () => {
-    const { data, error } = await supabase.from('agency_worker_onboarding').select('personnel_id, completed_at').eq('vendor_id', vendorId);
-    if (error) throw error; return new Set((data ?? []).filter((r) => r.completed_at).map((r) => r.personnel_id));
+    const { data, error } = await (supabase as any).rpc('agency_team_status', { p_vendor: vendorId });
+    if (error) throw error; return new Map(((data ?? []) as { id: string; form_complete: boolean; missing_photo: boolean }[]).map((r) => [r.id, r]));
   } });
   const reviews = useAgencyTeamRequests(isAgency && canManage ? vendorId : undefined), handle = useHandleAgencyTeamRequest(vendorId);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -81,7 +83,7 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
               : <ul className="divide-y rounded-md border" data-testid="agency-team-staff">{teamPeople.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 text-sm">
                   <Link to={`/personnel/${p.id}`} className="min-w-0 break-words font-medium hover:underline">{p.first_name} {p.last_name}</Link>
-                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground">{onboarded.data && <Badge variant={onboarded.data.has(p.id) ? 'secondary' : 'outline'} className="font-normal">{onboarded.data.has(p.id) ? 'Agency form done' : 'Agency form not finished'}</Badge>}{p.phone && <span>{p.phone}</span>}{p.status !== 'active' && <Badge variant="outline" className="font-normal">{p.status === 'do_not_hire' ? 'Do not hire' : 'Inactive'}</Badge>}</span>
+                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground">{onboarded.data?.get(p.id) && <Badge variant={onboarded.data.get(p.id)!.form_complete ? 'secondary' : 'outline'} className="font-normal" data-testid="staff-form-status">{agencyFormLabel(onboarded.data.get(p.id)!.form_complete)}</Badge>}{onboarded.data?.get(p.id)?.missing_photo && <Badge variant="outline" className="border-warning/60 font-normal text-warning" data-testid="staff-missing-photo">{MISSING_PHOTO}</Badge>}{p.phone && <span>{p.phone}</span>}{p.status !== 'active' && <Badge variant="outline" className="font-normal">{p.status === 'do_not_hire' ? 'Do not hire' : 'Inactive'}</Badge>}</span>
                 </li>))}</ul>}
           </CardContent>
         </Card>

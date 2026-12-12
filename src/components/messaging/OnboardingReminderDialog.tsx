@@ -14,6 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { usePersonKinds } from "@/lib/personKind";
 import { useIncompleteOnboardingPersonnel } from "@/integrations/supabase/hooks/useIncompleteOnboardingPersonnel";
 import { useSendBulkSMS } from "@/integrations/supabase/hooks/useBulkSMS";
 import { Send, AlertTriangle, Users, Phone, Loader2 } from "lucide-react";
@@ -30,7 +31,10 @@ export function OnboardingReminderDialog({
   open,
   onOpenChange,
 }: OnboardingReminderDialogProps) {
-  const { data: personnel, isLoading } = useIncompleteOnboardingPersonnel();
+  const { data: everyone, isLoading } = useIncompleteOnboardingPersonnel();
+  // Agency workers never do FRG onboarding, so they are not "incomplete" and never get this reminder.
+  const kinds = usePersonKinds().data;
+  const personnel = everyone?.filter((p) => kinds?.[p.id]?.kind !== 'agency');
   const sendBulkSMS = useSendBulkSMS();
 
   const [message, setMessage] = useState(DEFAULT_MESSAGE);

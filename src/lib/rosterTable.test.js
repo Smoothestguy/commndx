@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { rosterRowStatus, rosterCounts, phoneLast4, lastText, hoursSoFar } from './rosterTable';
+import { matchesRosterFilter, rosterRowStatus, rosterCounts, phoneLast4, lastText, hoursSoFar } from './rosterTable';
 
 test('status: booked, checked in, on site, can\'t make it, unassigned', () => {
   expect(rosterRowStatus({ onRoster: true, checkin: 'booked' })).toBe('booked');
@@ -46,4 +46,12 @@ test('last text: confirmed wins, then the newest text and how far it got', () =>
 test('hours so far add the running stay', () => {
   const now = Date.parse('2026-12-12T15:00:00Z');
   expect(hoursSoFar([{ in_at: '2026-12-12T12:00:00Z', out_at: '2026-12-12T13:00:00Z', hours: 1 }, { in_at: '2026-12-12T14:00:00Z', out_at: null }], now)).toBe(2);
+});
+
+test('agency workers count under Onboarding incomplete only when their photo is missing', () => {
+  // useSiteRoster gives agency rows onboardingDone = false only for a missing photo, otherwise null, pending or not.
+  const agencyPendingWithPhoto = { ...base, pending: true, status: 'pending', onboardingDone: null };
+  const agencyNoPhoto = { ...base, onboardingDone: false };
+  expect(matchesRosterFilter(agencyPendingWithPhoto, 'onboarding')).toBe(false);
+  expect(matchesRosterFilter(agencyNoPhoto, 'onboarding')).toBe(true);
 });

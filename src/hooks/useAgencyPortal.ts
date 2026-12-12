@@ -142,7 +142,7 @@ export const resendAgencyPhoneCode = (email: string) => access<CodeCheck>({ acti
 
 // ---- Agency team ---------------------------------------------------------------------------------------------
 export type TeamExtras = { emergency: { name: string; relationship: string | null; phone: string } | null; languages: string[]; certifications: { id: string; name: string; expiry_date: string | null }[]; id_on_file: boolean };
-export type TeamPerson = { onboarding?: { completed_at: string | null } | null; sites?: { name: string; state: 'active' | 'pending' }[]; id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
+export type TeamPerson = { /** The agency worker form is finished (everything on it except the photo). */ form_complete?: boolean; onboarding?: { completed_at: string | null } | null; sites?: { name: string; state: 'active' | 'pending' }[]; id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
   link: { created_at: string; opened_at: string | null; completed_at: string | null; expires_at: string } | null };
 export function useAgencyTeam() {
   return useQuery({ queryKey: ['agency-team'], queryFn: async () => {
@@ -202,7 +202,7 @@ export function useAgencyProposalAction(taskOrderId: string) {
 }
 export type StaffProposal = { id: string; task_order_id: string; task_order_number: string; vendor_id: string; vendor_name: string; location_id: string; location_name: string; personnel_id: string; name: string;
   position: string; status: ProposalStatus; proposed_at: string; decided_at: string | null; decision_reason: string | null; shared_note: string | null; roster: RosterState;
-  unassign_requested_at: string | null; unassign_note: string | null; profile_missing: string[]; requirements: WorkerReq[] };
+  unassign_requested_at: string | null; unassign_note: string | null; profile_missing: string[]; form_complete?: boolean; requirements: WorkerReq[] };
 export function useAgencyProposalsStaff(by: { vendorId?: string; locationId?: string }, enabled = true) {
   return useQuery({ queryKey: ['agency-proposals-staff', by.vendorId ?? null, by.locationId ?? null], enabled: enabled && !!(by.vendorId || by.locationId),
     queryFn: () => rpc<StaffProposal[]>('agency_proposals_staff', { p_vendor: by.vendorId ?? null, p_location: by.locationId ?? null }) });

@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useProfileGaps } from "@/hooks/useProfileGaps";
 import { GAP_LABEL, countedGaps, type Gap } from "@/lib/profileGaps";
 import { previewProfileRequest, sendProfileRequest } from "@/lib/profileUpdateApi";
+import { MISSING_PHOTO } from "@/lib/agencyGaps";
 
 interface Props {
   type: "applicant" | "personnel";
@@ -20,17 +21,26 @@ interface Props {
   /** Lists show the badge only; the request action lives on the detail screens. */
   canRequest?: boolean;
   compact?: boolean;
+  /** Agency workers: the only gap is the photo, shown as "Missing: photo"; no "Profile complete" and no FRG profile request. */
+  agency?: boolean;
 }
 
 const LEVEL: Record<string, string> = { required: "Required", recommended: "Recommended", optional: "Optional" };
 
 /** "Profile incomplete" with the list of what is missing and, for managers, "Request profile update". */
-export function ProfileGapsBadge({ type, id, gaps: given, showComplete, canRequest = true, compact }: Props) {
+export function ProfileGapsBadge({ type, id, gaps: given, showComplete, canRequest = true, compact, agency }: Props) {
   const loaded = useProfileGaps(type, given ? null : id);
   const gaps = given ?? loaded.data;
   const [requestOpen, setRequestOpen] = useState(false);
   if (!gaps) return null;
   const counted = countedGaps(gaps);
+  if (agency) {
+    return counted.some((g) => g.gap === "photo") ? (
+      <span data-testid="agency-missing-photo" title="A photo is needed before a badge can be printed" className={`inline-flex items-center gap-1 rounded-full border border-amber-500/60 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400 ${compact ? "text-[10px]" : "text-xs"}`}>
+        <UserRoundX className="h-3 w-3" /> {MISSING_PHOTO}
+      </span>
+    ) : null;
+  }
   if (!counted.length) {
     return showComplete ? (
       <Badge variant="outline" className="gap-1 border-emerald-500/50 font-normal text-emerald-600 dark:text-emerald-400" data-testid="profile-complete-badge">

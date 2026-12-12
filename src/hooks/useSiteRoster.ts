@@ -13,6 +13,7 @@ import { crewOf, type CrewKey } from "@/lib/shiftCrew";
 import { localDay } from "@/lib/signinSheets";
 import { locationTimeIso } from "@/lib/manualTime";
 import { arrivalStatus, type ArrivalKey } from "../../supabase/functions/_shared/arrival";
+import { MISSING_PHOTO, hasRealPhoto } from "@/lib/agencyGaps";
 import { hoursSoFar, lastText, rosterRowStatus, type LastText, type RosterFacts, type RosterStatus } from "@/lib/rosterTable";
 
 const db = supabase as any;
@@ -127,7 +128,9 @@ export function useSiteRoster({ locationId, projectId, timezone, mobeDate, canWr
       const arrState = arr ? arrivalStatus(arr, tz, now) : null;
       const lateMinutes = Math.max(0, ...mine.map((s) => s.late));
       const status = rosterRowStatus({ onRoster, demobilized, pending: isPending, stayToday: mine.length > 0, checkin: ck?.status ?? null });
-      const done = x && "onboarding_status" in x ? !!x.onboarding_completed_at || x.onboarding_status === "completed" : null;
+      // Agency workers are not FRG employees: FRG onboarding never counts for them, only a missing photo does.
+      const agency = kinds?.[id]?.kind === "agency";
+      const done = agency ? (x && "onboarding_status" in x && !hasRealPhoto(x.photo_url) ? false : null) : x && "onboarding_status" in x ? !!x.onboarding_completed_at || x.onboarding_status === "completed" : null;
       const msg = messages.data?.[id];
       const text = lastText(c, msg);
       const due = !!reportAt && Date.parse(reportAt) <= now && localDay(reportAt, tz) === today;
@@ -137,7 +140,7 @@ export function useSiteRoster({ locationId, projectId, timezone, mobeDate, canWr
         arrival: arr, arrivalKey: arrState?.key ?? null, arrivalLabel: arrState?.label ?? "",
         stays: mine, stayToday: mine.length > 0, hours: hoursSoFar(mine, now), lateMinutes,
         late: lateMinutes > 0 || arrState?.key === "late", notArrived: due && !arr?.arrived_at && !mine.length,
-        onboardingDone: isPending ? false : done, onboardingLabel: isPending ? (ONBOARDING_LABEL[o.stage as keyof typeof ONBOARDING_LABEL] ?? "Onboarding incomplete").replace(/^Onboarding /, "").replace(/^./, (ch) => ch.toUpperCase()) : done == null ? "" : done ? "Done" : "Incomplete",
+        onboardingDone: agency ? done : isPending ? false : done, onboardingLabel: agency ? (done === false ? MISSING_PHOTO : "") : isPending ? (ONBOARDING_LABEL[o.stage as keyof typeof ONBOARDING_LABEL] ?? "Onboarding incomplete").replace(/^Onboarding /, "").replace(/^./, (ch) => ch.toUpperCase()) : done == null ? "" : done ? "Done" : "Incomplete",
         wantsBack: ck?.status === "unassigned_no_checkin" && !!ck.reinstate_requested_at, callList: ck?.status === "booked" && !!ck.call_list_at, needsReview: !!arr?.needs_review,
         text, textKind: msg?.kind ?? null, textFailed: text?.label === "Failed",
         phone: x?.phone ?? null, phoneMissing: canWrite && !!x && !x.phone, employer: employerOf(id, o.name), nonBillable: !!agencies.nonBillableByPerson[id], days: days.data?.[id] ?? 0,

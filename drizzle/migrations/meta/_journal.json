@@ -1373,6 +1373,20 @@
       "when": 1797049630499,
       "tag": "0195_signature_link_copied_status",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1797050368396,
+      "tag": "0196_agency_profile_gaps_photo_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1797050537148,
+      "tag": "0197_agency_team_photo_same_test",
+      "breakpoints": true
     }
   ]
 }

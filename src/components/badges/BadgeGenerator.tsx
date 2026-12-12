@@ -9,6 +9,8 @@ import { BadgePreview } from "./BadgePreview";
 import { generateBadgePDF, generateBulkBadgePDF } from "@/utils/badgePdfExport";
 import { toast } from "sonner";
 import { Download, Loader2 } from "lucide-react";
+import { usePersonKinds } from "@/lib/personKind";
+import { badgeBlock } from "@/lib/agencyGaps";
 
 interface BadgeGeneratorProps {
   open: boolean;
@@ -42,6 +44,9 @@ export const BadgeGenerator = ({
   }, [open, defaultTemplate, selectedTemplateId]);
 
   const selectedTemplate = templates?.find((t) => t.id === selectedTemplateId);
+  // Agency workers need a photo before a badge can be made (owner rule).
+  const kinds = usePersonKinds(open).data;
+  const blocked = selectedPersonnelFull ? badgeBlock({ agency: kinds?.[selectedPersonnelFull.id]?.kind === 'agency', photoUrl: selectedPersonnelFull.photo_url }) : null;
 
   const handleGenerate = async () => {
     if (!selectedTemplate) {
@@ -53,6 +58,7 @@ export const BadgeGenerator = ({
       toast.error("Please select personnel");
       return;
     }
+    if (blocked) { toast.error(`${blocked}. Add a photo before making this badge.`); return; }
 
     setIsGenerating(true);
 
@@ -145,7 +151,8 @@ export const BadgeGenerator = ({
           <Button variant="outline" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
             Cancel
           </Button>
-          <Button onClick={handleGenerate} disabled={isGenerating} className="w-full sm:w-auto">
+          {blocked && <p role="alert" className="mr-auto self-center text-sm text-warning" data-testid="badge-blocked">{blocked}. Add a photo before making this badge.</p>}
+          <Button onClick={handleGenerate} disabled={isGenerating || !!blocked} className="w-full sm:w-auto">
             {isGenerating ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />

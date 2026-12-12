@@ -9,10 +9,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAddAgencyWorker, useAgencyMe, useAgencyProfileLink, useAgencyTeam, useAgencyWorkerContact, type TeamPerson } from '@/hooks/useAgencyPortal';
 import { profileLinkMessage, smsHref } from '@/lib/agencyPortal';
+import { MISSING_PHOTO, agencyFormLabel } from '@/lib/agencyGaps';
 
-// The worker form's short list: legal name, photo, emergency contact, sizes only when Fairfield issues gear, then the final step.
-const GAP: Record<string, string> = { name: 'Legal name', photo: 'Photo', emergency: 'Emergency contact', shirt_size: 'Shirt size', boot_size: 'Boot size', confirm: 'Final step (location answer and confirmation)' };
-const missingText = (p: TeamPerson) => p.missing.map((g) => GAP[g.gap] ?? g.gap);
+// Owner rule: the photo is the only item shown as missing (it blocks the badge); everything else on the worker form is one status.
+const photoMissing = (p: TeamPerson) => p.missing.some((g) => g.gap === 'photo');
 const phoneText = (p: string) => (p.length === 10 ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : p);
 
 /** The agency's own people: add a worker, see what each profile still needs, and copy a personal profile link to send them. */
@@ -79,7 +79,7 @@ export default function AgencyTeam() {
           <p className="text-sm text-muted-foreground">{team.data!.people.length} {team.data!.people.length === 1 ? 'person' : 'people'}{team.data!.in_review ? ` · ${team.data!.in_review} being reviewed by Fairfield Response Group` : ''}</p>
           {!team.data!.people.length ? <Card><CardContent className="p-6 text-sm text-muted-foreground">Nobody on your team yet. Add your first worker above.</CardContent></Card>
             : <ul className="divide-y rounded-md border" data-testid="agency-team">{team.data!.people.map((p) => {
-              const missing = missingText(p);
+              const formDone = p.form_complete ?? !!p.onboarding?.completed_at;
               return (
                 <li key={p.id} className="space-y-2 p-3" data-testid="team-person">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -104,7 +104,8 @@ export default function AgencyTeam() {
                     </form>
                   )}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {missing.length === 0 ? <Badge><CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />Onboarding complete</Badge> : <Badge variant="outline" className="whitespace-normal text-left">Onboarding: missing {missing.join(', ')}</Badge>}
+                    <Badge variant={formDone ? 'default' : 'outline'} className="whitespace-normal text-left" data-testid="team-form-status">{formDone && <CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />}{agencyFormLabel(formDone)}</Badge>
+                    {photoMissing(p) && <Badge variant="outline" className="border-warning/60 text-warning" data-testid="team-missing-photo">{MISSING_PHOTO}</Badge>}
                     {(p.sites ?? []).map((s) => <Badge key={s.name} variant="secondary" className="whitespace-normal text-left" data-testid="team-site">{s.name}: {s.state === 'active' ? 'active on the roster' : 'pending'}</Badge>)}
                     {p.link && <span className="text-xs text-muted-foreground">{p.link.completed_at ? 'Link used, profile finished' : p.link.opened_at ? 'Link opened' : `Link created ${new Date(p.link.created_at).toLocaleDateString()}, not opened yet`}</span>}
                   </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MISSING_PHOTO, agencyFormLabel } from '@/lib/agencyGaps';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +11,6 @@ import { Label } from '@/components/ui/label';
 import { useAgencyProposalDecision, type StaffProposal } from '@/hooks/useAgencyPortal';
 import { proposalLabel, REQ_HOW } from '@/lib/agencyTaskOrder';
 
-const GAP: Record<string, string> = { photo: 'photo', biometric_consent: 'photo consent', terms: 'terms', zip: 'home ZIP', sex: 'sex', shirt_size: 'shirt size', boot_size: 'boot size' };
 
 function Row({ p, showAgency }: { p: StaffProposal; showAgency?: boolean }) {
   const act = useAgencyProposalDecision();
@@ -42,7 +42,7 @@ function Row({ p, showAgency }: { p: StaffProposal; showAgency?: boolean }) {
           );
         })}</ul>
       )}
-      {p.profile_missing.length > 0 && <p className="break-words text-muted-foreground">Profile still missing: {p.profile_missing.map((g) => GAP[g] ?? g).join(', ')}</p>}
+      <p className="flex flex-wrap items-center gap-2 text-muted-foreground">{p.form_complete != null && <span data-testid="proposal-form-status">{agencyFormLabel(p.form_complete)}</span>}{p.profile_missing.includes('photo') && <span className="text-warning" data-testid="proposal-missing-photo">{MISSING_PHOTO}</span>}</p>
       {p.status === 'not_approved' && <p className="break-words text-muted-foreground">Internal reason: {p.decision_reason}{p.shared_note ? ` · Shared with the agency: ${p.shared_note}` : ' · Nothing shared with the agency'}</p>}
       {p.status === 'approved' && p.unassign_requested_at && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border p-2">

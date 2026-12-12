@@ -17879,6 +17879,7 @@ export type Database = {
       }
       agency_team_link: { Args: { p_personnel: string }; Returns: Json }
       agency_team_list: { Args: Record<PropertyKey, never>; Returns: Json }
+      agency_team_status: { Args: { p_vendor: string }; Returns: Json }
       agency_unassign_decide: {
         Args: { p_confirm: boolean; p_id: string }
         Returns: Json
@@ -17922,6 +17923,10 @@ export type Database = {
       }
       agency_worker_form: { Args: { p_personnel: string }; Returns: Json }
       agency_worker_form_asks: { Args: { p_personnel: string }; Returns: Json }
+      agency_worker_form_complete: {
+        Args: { p_personnel: string }
+        Returns: boolean
+      }
       agency_worker_form_missing: {
         Args: { p_personnel: string }
         Returns: string[]

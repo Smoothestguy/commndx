@@ -11,6 +11,8 @@ import { useBadgeTemplates, useDefaultBadgeTemplate } from "@/integrations/supab
 import { usePersonnelWithRelations } from "@/integrations/supabase/hooks/usePersonnel";
 import { generateBulkBadgePDF } from "@/utils/badgePdfExport";
 import { toast } from "sonner";
+import { usePersonKinds } from "@/lib/personKind";
+import { badgeBlock } from "@/lib/agencyGaps";
 
 interface BulkBadgeGeneratorProps {
   open: boolean;
@@ -54,9 +56,12 @@ export const BulkBadgeGenerator = ({
   }, [personnelList, searchQuery]);
 
   const selectedTemplate = templates?.find((t) => t.id === selectedTemplateId);
+  // Agency workers need a photo before a badge can be made (owner rule): they stay listed but cannot be selected.
+  const kinds = usePersonKinds(open).data;
+  const blockOf = (p: { id: string; photo_url?: string | null }) => badgeBlock({ agency: kinds?.[p.id]?.kind === 'agency', photoUrl: p.photo_url });
 
   const handleSelectAll = () => {
-    setSelectedIds(filteredPersonnel.map((p) => p.id));
+    setSelectedIds(filteredPersonnel.filter((p) => !blockOf(p)).map((p) => p.id));
   };
 
   const handleDeselectAll = () => {
@@ -83,10 +88,11 @@ export const BulkBadgeGenerator = ({
     setIsGenerating(true);
     try {
       const selectedPersonnel = personnelList?.filter((p) =>
-        selectedIds.includes(p.id)
+        selectedIds.includes(p.id) && !blockOf(p)
       ) || [];
+      if (!selectedPersonnel.length) { toast.error("Nobody selected can get a badge yet (Missing: photo)."); return; }
       await generateBulkBadgePDF(selectedPersonnel, selectedTemplate);
-      toast.success(`Generated ${selectedIds.length} badge(s) successfully`);
+      toast.success(`Generated ${selectedPersonnel.length} badge(s) successfully`);
       onOpenChange(false);
     } catch (error) {
       console.error("Failed to generate badges:", error);
@@ -160,10 +166,12 @@ export const BulkBadgeGenerator = ({
                 <div
                   key={person.id}
                   className="flex items-center gap-3 p-3 rounded-lg hover:bg-accent cursor-pointer"
-                  onClick={() => handleToggle(person.id)}
+                  onClick={() => { if (!blockOf(person)) handleToggle(person.id); }}
                 >
                   <Checkbox
-                    checked={selectedIds.includes(person.id)}
+                    aria-label={`Select ${person.first_name} ${person.last_name}`}
+                    disabled={!!blockOf(person)}
+                    checked={selectedIds.includes(person.id) && !blockOf(person)}
                     onCheckedChange={() => handleToggle(person.id)}
                   />
                   <SecureAvatar
@@ -186,6 +194,7 @@ export const BulkBadgeGenerator = ({
                       {person.personnel_number}
                     </div>
                   </div>
+                  {blockOf(person) && <span className="rounded-full border border-warning/60 px-2 py-0.5 text-xs font-medium text-warning" data-testid="bulk-badge-blocked">{blockOf(person)}</span>}
                 </div>
               ))}
               {filteredPersonnel.length === 0 && (

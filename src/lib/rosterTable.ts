@@ -37,7 +37,8 @@ export function matchesRosterFilter(r: RosterFacts, f: RosterFilter): boolean {
     case "on_site": return active && r.stayToday;
     case "late": return active && r.late;
     case "not_arrived": return active && r.notArrived;
-    case "onboarding": return r.onRoster && (r.pending || r.onboardingDone === false);
+    // Pending people always carry onboardingDone = false, except agency workers, who only count when their photo is missing.
+    case "onboarding": return r.onRoster && r.onboardingDone === false;
     case "wants_back": return r.wantsBack;
     case "call_list": return active && r.callList;
     case "review": return r.needsReview;

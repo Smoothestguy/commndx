@@ -1,9 +1,21 @@
 import { supabase } from '@/integrations/supabase/client';
+import { MISSING_PHOTO, badgeBlock } from '@/lib/agencyGaps';
+/** Agency workers without a photo cannot get a badge (owner rule). Returns their names; everyone else passes. */
+export async function badgeBlockedNames(personnelIds: string[]) {
+  const ids = [...new Set(personnelIds)]; if (!ids.length) return [] as string[];
+  const kinds = await (supabase as any).rpc('personnel_kinds'); if (kinds.error) throw kinds.error;
+  const agency = new Set(((kinds.data ?? []) as { person_id: string; kind: string }[]).filter(k => k.kind === 'agency').map(k => k.person_id));
+  const check = ids.filter(id => agency.has(id)); if (!check.length) return [] as string[];
+  const { data, error } = await supabase.from('personnel_directory').select('id,first_name,last_name,photo_url').in('id', check); if (error) throw error;
+  return (data ?? []).filter(p => badgeBlock({ agency: true, photoUrl: p.photo_url })).map(p => `${p.first_name} ${p.last_name}`.trim());
+}
+const refuse = (names: string[]) => { if (names.length) throw new Error(`${MISSING_PHOTO}. ${names.join(', ')} ${names.length === 1 ? 'needs' : 'need'} a photo before a badge can be issued or printed. Nothing was printed.`); };
 export async function activeBadge(personnelId: string) {
   const { data, error } = await supabase.from('personnel_badges').select('id').eq('personnel_id', personnelId).eq('active', true).maybeSingle();
   if (error) throw error; return data;
 }
 export async function issueBadge(personnelId: string) {
+  refuse(await badgeBlockedNames([personnelId]));
   const { data, error } = await supabase.functions.invoke('badge-management', { body: { action: 'issue', personnel_id: personnelId } });
   if (error || !data?.id) throw new Error('Badge could not be issued. Try again.'); return data as { id: string };
 }
@@ -12,6 +24,7 @@ export async function revokeBadge(personnelId: string) {
   if (error || !data?.ok) throw new Error('Badge could not be revoked');
 }
 export async function printBadges(personnelIds: string[]) {
+  refuse(await badgeBlockedNames(personnelIds));
   const [{ jsPDF }, { default: QRCode }] = await Promise.all([import('jspdf'), import('qrcode')]);
   const pdf = new jsPDF({ unit: 'in', format: [3.5, 2.25], orientation: 'landscape' });
   for (const [index, pid] of [...new Set(personnelIds)].entries()) {
