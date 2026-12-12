@@ -2,7 +2,7 @@
 // Staff-only (admin/manager/user). No punch link is ever sent from here; and no message carries the street address.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { sendJoinApproval } from '../_shared/joinApproval.ts';
-import { handleNextStep } from '../_shared/nextStepSend.ts';
+import { handleNextStep, handleStepMedia } from '../_shared/nextStepSend.ts';
 import { handleCheckinApprove } from '../_shared/checkinApprove.ts';
 
 const corsHeaders = {
@@ -37,6 +37,10 @@ Deno.serve(async (req) => {
     }
     // Send next step (after "Assign to site") and Text site details share one path: preview first, nothing goes out until
     // staff press Send. Admins and managers always; project staff only for site details on a project they belong to.
+    if (body?.action === 'next_step_media') {
+      const manager = !!roles?.some((r: any) => ["admin", "manager"].includes(r.role));
+      return handleStepMedia(service, { id: user.id, email: user.email ?? "", admin: !!roles?.some((r: any) => r.role === "admin"), manager }, body);
+    }
     if (body?.action === 'next_step') {
       const manager = !!roles?.some((r: any) => ["admin", "manager"].includes(r.role));
       if (!manager && body?.source !== 'site_details') return json({ error: "Forbidden" }, 403);

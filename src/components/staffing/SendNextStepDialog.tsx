@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { toast } from "sonner";
-import { AlertTriangle, Loader2, Mail, MessageSquare, Moon } from "lucide-react";
+import { AlertTriangle, ImagePlus, Loader2, Mail, MessageSquare, Moon, X } from "lucide-react";
+import { blobBase64, compressPhoto } from "@/lib/photoAttach";
 import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -24,8 +25,8 @@ interface Group { key: string; stage: Stage; lang: StepLang; text: string; peopl
 interface Preview { site: string; project_id?: string; zone?: string; tz?: string; shifts?: ShiftOption[]; poc?: { name: string | null; phone: string | null; problem: "missing" | "bad_phone" | null }; quiet: boolean; test_site: boolean; groups: Group[]; missing: { personnel_id: string; name: string; reason: string }[] }
 interface Result { personnel_id: string; status: string; reason?: string; text?: string | null; email?: string | null }
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("send-site-assignment-sms", { body: { action: "next_step", ...body } });
+async function call<T>(body: Record<string, unknown>, action = "next_step"): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("send-site-assignment-sms", { body: { action, ...body } });
   if (error) {
     let message = error.message;
     if (error instanceof FunctionsHttpError) { const raw = await error.context.text(); try { message = JSON.parse(raw).error ?? raw; } catch { message = raw; } }
@@ -77,6 +78,24 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
   const [outcome, setOutcome] = useState<{ sent: number; problems: { id: string; name: string; reason: string }[] } | null>(null);
   useEffect(() => { if (open) setOutcome(null); }, [open, locationId, ids]);
 
+  // One photo for everyone who gets the text. It is stored privately when attached; nothing is sent until Send.
+  const [photo, setPhoto] = useState<{ path: string; url: string } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const clearPhoto = () => setPhoto((p) => { if (p) URL.revokeObjectURL(p.url); return null; });
+  useEffect(() => { if (open) { clearPhoto(); setPhotoError(null); } }, [open, locationId]);
+  const attach = async (file: File | undefined) => {
+    if (!file) return;
+    setPhotoError(null); setPhotoBusy(true);
+    try {
+      const blob = await compressPhoto(file);
+      const { path } = await call<{ path: string }>({ location_id: locationId, data: await blobBase64(blob) }, "next_step_media");
+      clearPhoto(); setPhoto({ path, url: URL.createObjectURL(blob) });
+    } catch (e) { setPhotoError((e as Error).message || "The photo could not be attached."); }
+    finally { setPhotoBusy(false); if (fileRef.current) fileRef.current.value = ""; }
+  };
+
   const data = preview.data;
   const groups = data?.groups ?? [];
   const zone = data?.zone ?? zoneSeen;
@@ -94,7 +113,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
   const blocked = Object.values(problems).some(Boolean);
 
   const send = useMutation({
-    mutationFn: () => call<{ results: Result[] }>({ mode: "send", location_id: locationId, source, opts,
+    mutationFn: () => call<{ results: Result[] }>({ mode: "send", location_id: locationId, source, opts, ...(photo ? { media_path: photo.path } : {}),
       groups: groups.filter((g) => chosen(g).length > 0).map((g) => ({ key: g.key, text: texts[g.key] ?? g.text, personnel_ids: chosen(g).map((p) => p.personnel_id) })) }),
     onSuccess: ({ results }) => {
       const nameOf = (id: string) => groups.flatMap((g) => g.people).find((p) => p.personnel_id === id)?.name ?? "Person";
@@ -182,6 +201,33 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                   {crewOn !== "all" && <p className="text-xs text-muted-foreground">Only the {crewOn} crew is ticked, so they get their own report time. People with no shift set are left out.</p>}
                 </section>
               )}
+              {groups.length > 0 && (
+                <section aria-label="Photo" className="space-y-2 rounded-md border p-3" data-testid="photo-attach">
+                  <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif" className="sr-only" aria-label="Choose a photo" onChange={(e) => void attach(e.target.files?.[0])} />
+                  {photo ? (
+                    <div className="flex items-start gap-3">
+                      <img src={photo.url} alt="Photo attached to this message" className="h-24 w-24 shrink-0 rounded-md border object-cover" data-testid="photo-thumb" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-sm font-medium">Photo attached</p>
+                        <p className="text-xs text-muted-foreground">Sent with the text above it, the same photo for everyone. Emails do not include it.</p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={photoBusy || send.isPending} onClick={() => fileRef.current?.click()}>Change</Button>
+                          <Button type="button" variant="ghost" size="sm" className="min-h-11" disabled={photoBusy || send.isPending} onClick={clearPhoto}><X className="mr-1 h-4 w-4" />Remove photo</Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" variant="outline" className="h-11" disabled={photoBusy || send.isPending} onClick={() => fileRef.current?.click()}>
+                        {photoBusy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <ImagePlus className="mr-1 h-4 w-4" />}Attach photo
+                      </Button>
+                      <span className="text-xs text-muted-foreground">One photo or screenshot, up to 5 MB.</span>
+                    </div>
+                  )}
+                  {photoBusy && photo && <p className="text-xs text-muted-foreground">Attaching…</p>}
+                  {photoError && <p role="alert" className="text-xs text-destructive">{photoError}</p>}
+                </section>
+              )}
               {preview.data?.quiet && <p className="flex items-start gap-2 rounded-md border p-2 text-xs text-muted-foreground"><Moon className="mt-0.5 h-3.5 w-3.5 shrink-0" />Quiet hours at the site (9 PM–7 AM): texts are held. Send again after 7 AM.</p>}
               {preview.data?.test_site && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Test site: nothing can be sent from it.</p>}
               {groups.map((g) => {
@@ -231,7 +277,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
         )}
         <div className="flex gap-2 pt-2">
           <Button variant="outline" className="h-11 flex-1 sm:h-10" disabled={send.isPending} onClick={() => onOpenChange(false)}>{outcome ? "Close" : "Skip"}</Button>
-          <Button className="h-11 flex-1 sm:h-10" disabled={!total || blocked || send.isPending || preview.isFetching || !!preview.data?.test_site} onClick={() => send.mutate()}>
+          <Button className="h-11 flex-1 sm:h-10" disabled={!total || blocked || photoBusy || send.isPending || preview.isFetching || !!preview.data?.test_site} onClick={() => send.mutate()}>
             {send.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Send{total > 1 ? ` (${total})` : ""}
           </Button>
         </div>

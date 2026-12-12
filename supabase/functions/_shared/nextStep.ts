@@ -100,3 +100,19 @@ export function groupKey(stage: Stage, lang: StepLang, text: string): string {
   for (const ch of `${stage}|${lang}|${text}`) h = ((h << 5) + h + ch.codePointAt(0)!) >>> 0;
   return `${stage}-${lang}-${h.toString(36)}`;
 }
+
+// One photo per text (MMS). Staff attach it in the send window; it is stored privately and sent as a short-lived link.
+export const MEDIA_MAX_BYTES = 1_000_000;
+export const MEDIA_LINK_SECONDS = 24 * 3600;
+/** jpg or png by the file's own first bytes (never by the name or the type the browser claims). */
+export function imageKind(b: Uint8Array): 'jpg' | 'png' | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png';
+  return null;
+}
+export const mediaPathFor = (staffId: string, id: string, kind: 'jpg' | 'png') => `outbound/${staffId}/${id}.${kind}`;
+/** Only a photo this staff member uploaded through the send window can be attached. */
+export function mediaPathOk(path: string, staffId: string): boolean {
+  const m = /^outbound\/([0-9a-f-]{36})\/[0-9a-f-]{36}\.(jpg|png)$/.exec(path);
+  return !!m && m[1] === staffId;
+}

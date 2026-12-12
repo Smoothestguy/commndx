@@ -1840,6 +1840,7 @@ export type Database = {
           error: string | null
           id: string
           job_posting_id: string | null
+          media_path: string | null
           status: string
           subject: string | null
           twilio_sid: string | null
@@ -1854,6 +1855,7 @@ export type Database = {
           error?: string | null
           id?: string
           job_posting_id?: string | null
+          media_path?: string | null
           status?: string
           subject?: string | null
           twilio_sid?: string | null
@@ -1867,6 +1869,7 @@ export type Database = {
           error?: string | null
           id?: string
           job_posting_id?: string | null
+          media_path?: string | null
           status?: string
           subject?: string | null
           twilio_sid?: string | null
@@ -17090,6 +17093,7 @@ export type Database = {
           id: string
           kind: string
           location_id: string | null
+          media_path: string | null
           personnel_id: string | null
           provider_id: string | null
           status: string
@@ -17108,6 +17112,7 @@ export type Database = {
           id?: string
           kind: string
           location_id?: string | null
+          media_path?: string | null
           personnel_id?: string | null
           provider_id?: string | null
           status?: string
@@ -17125,6 +17130,7 @@ export type Database = {
           id?: string
           kind?: string
           location_id?: string | null
+          media_path?: string | null
           personnel_id?: string | null
           provider_id?: string | null
           status?: string

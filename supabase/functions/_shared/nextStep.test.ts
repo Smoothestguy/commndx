@@ -1,4 +1,5 @@
 import { assertEquals, assert } from 'https://deno.land/std@0.224.0/assert/mod.ts';
+import { imageKind, mediaPathOk, mediaPathFor, MEDIA_MAX_BYTES, MEDIA_LINK_SECONDS } from './nextStep.ts';
 import { noConfirmationLabel, nextStage, defaultStepText, stepTextProblem, fillLink, redactLink, stepChannels, whenLabel, groupKey, LINK, CONFIRM, DIRECTIONS } from './nextStep.ts';
 
 const base = { hasPhone: true, textBlocked: false, textExempt: false, quiet: false, hasEmail: true, emailBounced: false, emailOff: false, emailWording: true, allOff: false };
@@ -71,4 +72,17 @@ Deno.test('date wording is site-local and translated', () => {
   assertEquals(whenLabel(at, 'America/New_York', 'en'), 'Sat, Dec 12 at 6:00 AM ET');
   assert(/^s[aá]b/i.test(whenLabel(at, 'America/New_York', 'es')));
   assert(groupKey('arrival', 'en', 'a') !== groupKey('arrival', 'es', 'a'));
+});
+
+Deno.test('photo on a text: only jpg/png by content, only the sender\'s own upload, under 1 MB, link lasts about 24 hours', () => {
+  assertEquals(imageKind(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0])), 'jpg');
+  assertEquals(imageKind(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), 'png');
+  assertEquals(imageKind(new TextEncoder().encode('<svg onload=alert(1)>')), null);
+  const me = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222', id = '33333333-3333-4333-8333-333333333333';
+  assert(mediaPathOk(mediaPathFor(me, id, 'jpg'), me));
+  assert(!mediaPathOk(mediaPathFor(other, id, 'jpg'), me));
+  assert(!mediaPathOk(`${id}/SM123_0.jpg`, me)); // a photo a worker texted in is never re-sent
+  assert(!mediaPathOk(`outbound/${me}/../${id}.jpg`, me));
+  assertEquals(MEDIA_MAX_BYTES, 1_000_000);
+  assertEquals(MEDIA_LINK_SECONDS, 86400);
 });

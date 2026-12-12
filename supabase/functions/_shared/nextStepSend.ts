@@ -19,7 +19,7 @@ import { confirmToken, TEST_SITE_PREFIX } from './checkinRun.ts';
 import { confirmationExpiry, shiftOptions } from './assignmentConfirm.ts';
 import { randomToken, sha256Hex } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
-import { defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, LINK, CONFIRM, DIRECTIONS, type Stage, type StepLang } from './nextStep.ts';
+import { defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, LINK, CONFIRM, DIRECTIONS, MEDIA_MAX_BYTES, MEDIA_LINK_SECONDS, imageKind, mediaPathFor, mediaPathOk, type Stage, type StepLang } from './nextStep.ts';
 import { contactLine, personShift, pocProblem, renderSiteText, rosterStatus, shiftLine, siteTextSkipReason, siteTextTemplate, tzShort, ROSTER_STATUS, SITE_TEXT_CATEGORY, SITE_TEXT_NAME, type ShiftOption } from './siteText.ts';
 import { employerHandlesOnboarding, personKind } from './recruitingGate.ts';
 import { noticeBlocked, NOTICE_SKIP } from './noticeGate.ts';
@@ -38,7 +38,7 @@ type Opts = z.infer<typeof Opts>;
 const common = { action: z.literal('next_step'), location_id: uuid, source: z.enum(['assign', 'site_details']).optional(), opts: Opts.optional() };
 const Body = z.discriminatedUnion('mode', [
   z.object({ ...common, mode: z.literal('preview'), personnel_ids: z.array(uuid).min(1).max(100) }).strict(),
-  z.object({ ...common, mode: z.literal('send'), dry_run: z.boolean().optional(), sink: z.boolean().optional(),
+  z.object({ ...common, mode: z.literal('send'), dry_run: z.boolean().optional(), sink: z.boolean().optional(), media_path: z.string().max(120).optional(),
     groups: z.array(z.object({ key: z.string().max(80), text: z.string().max(NEXT_STEP_MAX + 50), personnel_ids: z.array(uuid).min(1).max(100) }).strict()).min(1).max(40) }).strict(),
 ]);
 
@@ -135,7 +135,7 @@ async function plan(db: Db, locationId: string, ids: string[], now: number, opts
 const hint = (phone: string) => `•••-${phone.slice(-4)}`;
 const mailHint = (email: string) => `${email.slice(0, 1)}•••@${email.split('@')[1]}`;
 
-type DeliverCtx = { staffId: string | null; staffEmail: string; authHeader: string; sink: boolean; source: string; opts: Opts; now: number; nowIso: string };
+type DeliverCtx = { mediaPath: string | null; mediaUrl: string | null; staffId: string | null; staffEmail: string; authHeader: string; sink: boolean; source: string; opts: Opts; now: number; nowIso: string };
 type Planned = Exclude<Awaited<ReturnType<typeof plan>>, { error: string }>;
 /** Sends one person their message (text and/or email), with the links, records and logs that go with it. Only ever
  * called for a send staff pressed. */
@@ -152,7 +152,7 @@ async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverC
   const phone = toE164(p.phone), email = isNoEmail(p.email) ? null : String(p.email);
 
   if (sink) {
-    if (x.channels.text) { out.text = 'skipped'; await record({ channel: 'sms', to_hint: hint(phone!), body: redactLink(text), status: 'skipped', error: 'test sink: not sent' }); }
+    if (x.channels.text) { out.text = 'skipped'; await record({ channel: 'sms', to_hint: hint(phone!), body: redactLink(text), status: 'skipped', error: 'test sink: not sent', media_path: ctx.mediaPath }); }
     if (x.channels.email) { out.email = 'skipped'; await record({ channel: 'email', to_hint: mailHint(email!), subject: x.stage === 'onboarding' ? 'onboarding_link' : 'booked', body: '(email wording from Settings → Emails)', status: 'skipped', error: 'test sink: not sent' }); }
   } else {
     // 1) The personal link, through the mechanism that already owns it.
@@ -214,11 +214,11 @@ async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverC
 
     // 2) The text, exactly as staff left it, from the company number.
     if (link && x.channels.text && phone) {
-      const s = await sendText(phone, fillLink(text, link, confirmUrl, directionsUrl));
+      const s = await sendText(phone, fillLink(text, link, confirmUrl, directionsUrl), ctx.mediaUrl);
       out.text = s.ok ? 'sent' : 'failed';
-      await record({ channel: 'sms', to_hint: hint(phone), body: redactLink(text), status: out.text, provider_id: s.sid, error: s.error });
+      await record({ channel: 'sms', to_hint: hint(phone), body: redactLink(text), status: out.text, provider_id: s.sid, error: s.error, media_path: ctx.mediaPath });
       if (p.applicant_id) {
-        const l = await db.from('applicant_messages').insert({ applicant_id: p.applicant_id, channel: 'sms', body: redactLink(text), status: out.text, error: s.error, twilio_sid: s.sid, created_by: ctx.staffId });
+        const l = await db.from('applicant_messages').insert({ applicant_id: p.applicant_id, channel: 'sms', body: redactLink(text), status: out.text, error: s.error, twilio_sid: s.sid, created_by: ctx.staffId, media_path: ctx.mediaPath });
         if (l.error) console.error('[next-step] applicant log failed', l.error.message);
       }
     }
@@ -247,10 +247,36 @@ async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverC
   const log = await db.from('audit_logs').insert({
     user_id: ctx.staffId, user_email: ctx.staffEmail || 'unknown', action_type: 'assignment_next_step_sent', resource_type: 'personnel', resource_id: pid,
     changes_before: {}, changes_after: { stage: x.stage, text: out.text, email: out.email },
-    metadata: { personnel_name: name, location_id: pl.loc.id, location_name: pl.loc.name, location_assignment_id: a.id, language: x.lang, wording_edited: edited, test_sink: sink, source: ctx.source, shift: x.shift?.key ?? null }, success: ok,
+    metadata: { personnel_name: name, location_id: pl.loc.id, location_name: pl.loc.name, location_assignment_id: a.id, language: x.lang, wording_edited: edited, test_sink: sink, source: ctx.source, shift: x.shift?.key ?? null, media_path: ctx.mediaPath }, success: ok,
   });
   if (log.error) console.error('[next-step] audit failed:', log.error.message);
   return early ?? { ...out, status: ok ? (sink ? 'sink' : 'sent') : 'failed', reason: ok ? undefined : [out.text === 'failed' ? 'the text could not be delivered to the phone company' : null, out.email === 'failed' ? 'the email failed' : null].filter(Boolean).join('; ') || 'The message could not be sent' };
+}
+
+const MediaBody = z.object({ action: z.literal('next_step_media'), location_id: uuid, data: z.string().min(100).max(Math.ceil(MEDIA_MAX_BYTES * 4 / 3) + 8) }).strict();
+/** Stores the photo staff attached in the send window. Private; nothing is sent here. */
+export async function handleStepMedia(db: Db, staff: Staff, raw: unknown): Promise<Response> {
+  const parsed = MediaBody.safeParse(raw);
+  if (!parsed.success) return json({ error: 'That photo is too large or not valid.' }, 400);
+  try {
+    if (!staff.manager) {
+      const loc = must(await db.from('project_locations').select('project_id').eq('id', parsed.data.location_id).maybeSingle()) as Row | null;
+      const member = loc ? must(await db.from('project_assignments').select('id').eq('project_id', loc.project_id).eq('user_id', staff.id).limit(1)) as Row[] : [];
+      if (!member.length) return json({ error: 'Forbidden' }, 403);
+    }
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(parsed.data.data), (c) => c.charCodeAt(0)); } catch { return json({ error: 'That photo is not valid.' }, 400); }
+    const kind = imageKind(bytes);
+    if (!kind) return json({ error: 'Only JPG or PNG photos can be attached.' }, 400);
+    if (bytes.byteLength > MEDIA_MAX_BYTES) return json({ error: 'That photo is too large.' }, 400);
+    const path = mediaPathFor(staff.id, crypto.randomUUID(), kind);
+    const up = await db.storage.from('sms-media').upload(path, bytes, { contentType: kind === 'jpg' ? 'image/jpeg' : 'image/png', upsert: false });
+    if (up.error) { console.error('[next-step] photo upload failed:', up.error.message); return json({ error: 'The photo could not be saved. Try again.' }, 500); }
+    return json({ path });
+  } catch (e) {
+    console.error('[next-step] photo failed:', (e as Error).message);
+    return json({ error: 'The photo could not be saved. Try again.' }, 500);
+  }
 }
 
 export async function handleNextStep(db: Db, staff: Staff, authHeader: string, raw: unknown): Promise<Response> {
@@ -289,6 +315,15 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
     if (pl.test && !sink && !dry) return json({ error: 'This is a test site: nothing can be sent from it' }, 409);
     for (const g of body.groups) { const problem = stepTextProblem(g.text, pl.plans.find((q) => q.key === g.key)?.stage ?? 'onboarding'); if (problem) return json({ error: problem }, 400); }
 
+    // One photo for everyone: only one this staff member attached, sent as a link that stops working after about a day.
+    let mediaPath: string | null = null, mediaUrl: string | null = null;
+    if (body.media_path) {
+      if (!mediaPathOk(body.media_path, staff.id)) return json({ error: 'That photo cannot be attached. Attach it again.' }, 400);
+      const signed = await db.storage.from('sms-media').createSignedUrl(body.media_path, MEDIA_LINK_SECONDS);
+      if (signed.error || !signed.data?.signedUrl) return json({ error: 'The photo could not be found. Attach it again. Nothing was sent.' }, 400);
+      mediaPath = body.media_path; mediaUrl = signed.data.signedUrl;
+    }
+
     const results: Row[] = [];
     for (const g of body.groups) for (const pid of new Set(g.personnel_ids)) {
       const x = pl.plans.find((q) => q.person.id === pid);
@@ -296,9 +331,9 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
       // Where the person stands changed since staff read the preview: nothing goes out until they look again.
       if (x.key !== g.key) { results.push({ personnel_id: pid, status: 'changed', reason: 'Their status changed. Open the preview again.' }); continue; }
       if (!x.channels.text && !x.channels.email) { results.push({ personnel_id: pid, status: 'skipped', reason: x.channels.line }); continue; }
-      if (dry) { results.push({ personnel_id: pid, status: 'dry_run', text: x.channels.text ? 'would send' : null, email: x.channels.email ? 'would send' : null, stage: x.stage }); continue; }
+      if (dry) { results.push({ personnel_id: pid, status: 'dry_run', photo: !!(mediaUrl && x.channels.text), text: x.channels.text ? 'would send' : null, email: x.channels.email ? 'would send' : null, stage: x.stage }); continue; }
 
-      results.push(await deliver(db, pl, x, g.text, { staffId: staff.id, staffEmail: staff.email, authHeader, sink, source: body.source ?? 'assign', opts, now, nowIso }));
+      results.push(await deliver(db, pl, x, g.text, { mediaPath, mediaUrl, staffId: staff.id, staffEmail: staff.email, authHeader, sink, source: body.source ?? 'assign', opts, now, nowIso }));
     }
     return json({ results });
   } catch (e) {

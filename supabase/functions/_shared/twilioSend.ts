@@ -6,14 +6,15 @@ export const toE164 = (raw: string | null | undefined): string | null => {
   return null;
 };
 
-export async function sendText(to: string, text: string): Promise<{ ok: boolean; sid: string | null; error: string | null; code?: number }> {
+/** `mediaUrl`: one photo (MMS), a link the phone company can fetch. */
+export async function sendText(to: string, text: string, mediaUrl?: string | null): Promise<{ ok: boolean; sid: string | null; error: string | null; code?: number }> {
   const sid = Deno.env.get('TWILIO_ACCOUNT_SID'), token = Deno.env.get('TWILIO_AUTH_TOKEN'), from = Deno.env.get('TWILIO_PHONE_NUMBER');
   if (!sid || !token || !from) return { ok: false, sid: null, error: 'Texting is not configured' };
   try {
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
       method: 'POST',
       headers: { Authorization: `Basic ${btoa(`${sid}:${token}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ To: to, From: from, Body: text }),
+      body: new URLSearchParams({ To: to, From: from, Body: text, ...(mediaUrl ? { MediaUrl: mediaUrl } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, sid: null, error: data?.message ?? `HTTP ${res.status}`, code: data?.code };
