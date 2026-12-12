@@ -1,42 +1,67 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { Download, MessageCircleQuestion } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useAgencyHoursPortal, useAgencyInvoicesPortal, useAgencyWeekReview, useSubmitAgencyInvoice } from '@/hooks/useAgencyPortal';
-import { reviewActions, weekBlock, type ReviewedLine } from '@/lib/agencyInvoices';
-import { CHECKIN_LABEL, INVOICE_LABEL, mondayOf, money, proposalLabel } from '@/lib/agencyTaskOrder';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import type { AgencyOutlet } from './AgencyShell';
+import { useAgencyHoursPortal, useAgencyHoursQuestion, useAgencyInvoicesPortal } from '@/hooks/useAgencyPortal';
+import { QUESTION_MAX, agencyWeekNote, questionProblem } from '@/lib/agencyInvoices';
+import { CHECKIN_LABEL, INVOICE_LABEL, mondayOf, money, proposalLabel, type WeekLine } from '@/lib/agencyTaskOrder';
 import { weekRangeUS } from '@/lib/emailTemplates';
 import { formatLocalDate } from '@/lib/dateUtils';
-import { LineReviewStatus, NoteAction } from './LineReview';
 import { WeekPicker, WeekStatementView } from './WeekStatementView';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const EVERYONE = 'week';
 
-/** The agency's side of a task order week: FF publishes the week, the agency approves or disputes each person's time, then invoices it. */
+/** "Question about these hours": a message to Fairfield staff about a week, optionally about one person. It changes no time. */
+export function HoursQuestion({ taskOrderId, weekStart, lines }: { taskOrderId: string; weekStart: string; lines: WeekLine[] }) {
+  const ask = useAgencyHoursQuestion(taskOrderId);
+  const [open, setOpen] = useState(false), [who, setWho] = useState(EVERYONE), [text, setText] = useState('');
+  const problem = questionProblem(text);
+  if (!open) return <Button type="button" variant="outline" className="min-h-11" data-testid="hours-question-open" onClick={() => setOpen(true)}><MessageCircleQuestion className="mr-1 h-4 w-4" aria-hidden />Question about these hours</Button>;
+  return (
+    <form className="space-y-3 rounded-md border p-3" data-testid="hours-question-form" onSubmit={(e) => { e.preventDefault(); if (problem) return;
+      ask.mutate({ weekStart, personnel: who === EVERYONE ? null : who, message: text.trim() }, { onSuccess: () => { toast.success('Sent to Fairfield Response Group. They will check the hours and get back to you.'); setText(''); setWho(EVERYONE); setOpen(false); }, onError: (err) => toast.error((err as Error).message) }); }}>
+      <p className="text-sm text-muted-foreground">Your question goes to Fairfield Response Group for the week of {weekRangeUS(weekStart)}. It does not change any hours; they decide any correction.</p>
+      {lines.length > 0 && <div className="space-y-1"><Label htmlFor="hq-who">About</Label>
+        <Select value={who} onValueChange={setWho}><SelectTrigger id="hq-who" className="min-h-11"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value={EVERYONE}>The whole week</SelectItem>{lines.map((l) => <SelectItem key={l.personnel_id} value={l.personnel_id}>{l.name}</SelectItem>)}</SelectContent></Select></div>}
+      <div className="space-y-1"><Label htmlFor="hq-text">Your question</Label>
+        <Textarea id="hq-text" value={text} maxLength={QUESTION_MAX} rows={3} required placeholder="Which day and what looks wrong?" onChange={(e) => setText(e.target.value)} /></div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" className="min-h-11" disabled={!!problem || ask.isPending}>{ask.isPending ? 'Sending…' : 'Send question'}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
+/** The agency's read-only week: daily hours per person as Fairfield recorded and approved them, the statement Fairfield created, and a way to ask about the hours. */
 export function AgencyHoursCard({ taskOrderId }: { taskOrderId: string }) {
+  const { me } = useOutletContext<AgencyOutlet>();
   const thisWeek = mondayOf(today());
   const [params] = useSearchParams();
   const asked = params.get('week');
   const [week, setWeek] = useState(asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? mondayOf(asked) : thisWeek);
   const q = useAgencyHoursPortal(taskOrderId, week);
   const invoices = useAgencyInvoicesPortal(taskOrderId);
-  const submit = useSubmitAgencyInvoice(taskOrderId);
-  const review = useAgencyWeekReview(taskOrderId);
-  const [number, setNumber] = useState('');
   const w = q.data;
-  const block = w ? weekBlock(w) : null;
-  const invoiced = !!w?.invoice && w.invoice.status !== 'declined';
-  const fail = (e: unknown) => toast.error((e as Error).message);
-  const act = (personnel: string | null, action: 'approve' | 'dispute' | 'undo', note?: string) =>
-    review.mutate({ weekStart: week, personnel, action, note }, { onSuccess: () => toast.success(action === 'approve' ? 'Approved' : action === 'dispute' ? 'Dispute sent to Fairfield Response Group' : 'Dispute undone'), onError: fail });
+  const live = w?.invoice && w.invoice.status !== 'declined' ? w.invoice : null;
+  const download = async () => {
+    if (!live?.statement) return;
+    const { downloadAgencyStatement } = await import('@/utils/agencyStatementPdf');
+    downloadAgencyStatement(live.statement, { agency: me.agency_name, number: live.number, status: INVOICE_LABEL[live.status], dueDate: live.due_date ? formatLocalDate(live.due_date, 'MMM d, yyyy') : null });
+  };
   return (
     <Card data-testid="agency-hours">
-      <CardHeader><CardTitle className="text-lg">Weekly time and invoices</CardTitle>
-        <CardDescription>Fairfield Response Group publishes each finished week. Approve or dispute each person's time, then submit one invoice for the week at this task order's rates.</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-lg">Weekly hours and statement</CardTitle>
+        <CardDescription>Fairfield Response Group records and approves all hours, then creates one statement per week at this task order's rates. You can view and download it here. Nothing on this page changes hours.</CardDescription></CardHeader>
       <CardContent className="space-y-4">
         {w && w.people.length > 0 && week === thisWeek && (
           <div className="space-y-1"><h3 className="text-sm font-medium">Today</h3>
@@ -54,43 +79,22 @@ export function AgencyHoursCard({ taskOrderId }: { taskOrderId: string }) {
         )}
         <WeekPicker weekStart={week} onChange={setWeek} max={thisWeek} />
         {q.isLoading ? <p className="text-sm text-muted-foreground">Loading the week…</p> : q.isError || !w ? <p role="alert" className="text-sm text-destructive">Could not load the week. Reload to try again.</p> : <>
-          {w.published && <>
-            {!invoiced && w.review.to_review > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm">
-                <span>{w.review.to_review} {w.review.to_review === 1 ? 'person' : 'people'} to review for {weekRangeUS(w.week_start)}.</span>
-                <Button size="sm" className="min-h-10" disabled={review.isPending} onClick={() => act(null, 'approve')}>Approve all remaining</Button>
-              </div>
-            )}
-            <WeekStatementView week={w} lineExtra={(l) => {
-              const line = l as ReviewedLine, can = reviewActions(line.review.state, invoiced);
-              return (
-                <LineReviewStatus line={line}>
-                  {can.length > 0 && <div className="flex flex-wrap gap-2">
-                    {can.includes('approve') && <Button size="sm" className="min-h-10" disabled={review.isPending} onClick={() => act(line.personnel_id, 'approve')}>Approve</Button>}
-                    {can.includes('undo') && <Button size="sm" variant="outline" className="min-h-10" disabled={review.isPending} onClick={() => act(line.personnel_id, 'undo')}>Undo dispute</Button>}
-                    {can.includes('dispute') && <NoteAction id={`dispute-${line.personnel_id}`} label="Dispute" submit="Send dispute" placeholder="What is wrong with this time?" busy={review.isPending} onSubmit={(note) => act(line.personnel_id, 'dispute', note)} />}
-                  </div>}
-                </LineReviewStatus>
-              );
-            }} />
-          </>}
+          <p className="text-sm text-muted-foreground" data-testid="agency-week-note">{agencyWeekNote(w)}</p>
+          <WeekStatementView week={live?.statement ?? w} hoursOnly={!live && !w.published} />
           {w.invoice && (
-            <p className="rounded-md border p-3 text-sm" data-testid="agency-week-invoice">Invoice {[w.invoice.number, w.invoice.agency_number ? `(your no. ${w.invoice.agency_number})` : null].filter(Boolean).join(' ')} for {money(w.invoice.total)}: {INVOICE_LABEL[w.invoice.status]}
-              {w.invoice.status === 'approved' && w.invoice.paid ? ' and paid.' : '.'}{w.invoice.due_date && !w.invoice.paid ? ` Due ${formatLocalDate(w.invoice.due_date, 'MMM d, yyyy')}.` : ''}{w.invoice.shared_note ? ` Note from Fairfield Response Group: ${w.invoice.shared_note}` : ''}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm" data-testid="agency-week-invoice">
+              <p className="min-w-0 break-words">Statement {w.invoice.number ?? ''} for {money(w.invoice.total)}: {INVOICE_LABEL[w.invoice.status]}
+                {w.invoice.status === 'approved' && w.invoice.paid ? ' and paid.' : '.'}{w.invoice.due_date && !w.invoice.paid && w.invoice.status !== 'declined' ? ` Due ${formatLocalDate(w.invoice.due_date, 'MMM d, yyyy')}.` : ''}{w.invoice.shared_note ? ` Note from Fairfield Response Group: ${w.invoice.shared_note}` : ''}</p>
+              {live?.statement && <Button type="button" variant="outline" className="min-h-11" data-testid="statement-download" onClick={() => void download()}><Download className="mr-1 h-4 w-4" aria-hidden />Download statement</Button>}
+            </div>
           )}
-          {block ? (!invoiced && <p className="text-sm text-muted-foreground" data-testid="agency-invoice-block">{block}</p>) : (
-            <form className="flex flex-wrap items-end gap-2 rounded-md border p-3" data-testid="agency-invoice-form" onSubmit={(e) => { e.preventDefault();
-              submit.mutate({ weekStart: w.week_start, number, total: w.total }, { onSuccess: () => { toast.success('Invoice submitted. Fairfield Response Group will review it.'); setNumber(''); }, onError: fail }); }}>
-              <div className="min-w-0 flex-1 basis-48 space-y-1"><Label htmlFor="inv-number">Your own invoice number (optional)</Label><Input id="inv-number" value={number} maxLength={60} onChange={(e) => setNumber(e.target.value)} /></div>
-              <Button type="submit" className="min-h-10" disabled={submit.isPending}>{submit.isPending ? 'Submitting…' : `Submit invoice for ${money(w.total)}`}</Button>
-            </form>
-          )}
+          <HoursQuestion taskOrderId={taskOrderId} weekStart={w.week_start} lines={w.lines.filter((l) => l.hours > 0 || l.pending_hours > 0)} />
         </>}
         {!!invoices.data?.length && (
-          <div className="space-y-1"><h3 className="text-sm font-medium">Invoices for this task order</h3>
+          <div className="space-y-1"><h3 className="text-sm font-medium">Statements for this task order</h3>
             <ul className="divide-y rounded-md border" data-testid="agency-invoices">{invoices.data.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-                <button type="button" className="min-h-10 text-left text-primary underline-offset-4 hover:underline" onClick={() => setWeek(i.week_start!)}>{weekRangeUS(i.week_start!)}{i.number ? ` · ${i.number}` : ''}</button>
+                <button type="button" className="min-h-10 text-left text-primary underline-offset-4 hover:underline" onClick={() => setWeek(i.week_start!)}>View statement · {weekRangeUS(i.week_start!)}{i.number ? ` · ${i.number}` : ''}</button>
                 <span>{money(i.total)} · {INVOICE_LABEL[i.status]}{i.status === 'approved' && i.paid ? ', paid' : ''}</span>
               </li>
             ))}</ul></div>

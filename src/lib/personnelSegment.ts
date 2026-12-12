@@ -1,7 +1,7 @@
 import type { WorksFor } from './personnelEmployer';
 
 export const SEGMENT_ORDER: WorksFor[] = ['frg', 'agency', 'customer'];
-export const SEGMENT_LABEL: Record<WorksFor, string> = { frg: 'FRG Workforce', agency: 'Agency', customer: 'Customer personnel' };
+export const SEGMENT_LABEL: Record<WorksFor, string> = { frg: 'FRG Workforce', agency: 'Subcontractor', customer: 'Customer personnel' };
 
 /** Customer employer wins over agency; nothing set = FRG workforce. */
 export function personnelSegment(p: { vendor_id?: string | null; employer_customer_id?: string | null }): WorksFor {

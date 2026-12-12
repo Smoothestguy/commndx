@@ -23,7 +23,7 @@ export interface ExportColumn {
 export const EXPORT_COLUMNS: ExportColumn[] = [
   { key: "date", label: "Date", defaultVisible: true },
   { key: "personnel", label: "Personnel", defaultVisible: true },
-  { key: "payType", label: "Pay type (FF payroll / Agency)", defaultVisible: true },
+  { key: "payType", label: "Pay type (FF payroll / Subcontractor)", defaultVisible: true },
   { key: "project", label: "Project", defaultVisible: true },
   { key: "customer", label: "Customer", defaultVisible: true },
   { key: "hours", label: "Hours", defaultVisible: true },
@@ -130,7 +130,7 @@ export function ExportColumnsDialog({
             <div className="space-y-1.5">
               <Label className="text-sm">Pay type</Label>
               <PayTypeFilter value={payType} onChange={setPayType} options={payTypes} className="h-9 w-full" />
-              <p className="text-xs text-muted-foreground">Agency hours are never FF payroll: they carry no pay amounts and totals are split FF vs each agency.</p>
+              <p className="text-xs text-muted-foreground">Subcontractor hours are never FF payroll: they carry no pay amounts and totals are split FF vs each subcontractor.</p>
             </div>
           )}
           {/* Quick actions */}

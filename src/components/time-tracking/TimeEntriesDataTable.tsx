@@ -176,7 +176,7 @@ export function TimeEntriesDataTable({
     },
     {
       key: "agency",
-      header: "Agency",
+      header: "Subcontractor",
       sortable: true,
       filterable: true,
       getValue: (item) => (item.personnel_id ? agencyOf(kinds?.[item.personnel_id]) ?? "" : ""),

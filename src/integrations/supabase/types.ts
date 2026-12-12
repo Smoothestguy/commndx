@@ -17740,6 +17740,15 @@ export type Database = {
         Args: { p_task_order: string; p_week_start: string }
         Returns: Json
       }
+      agency_hours_question: {
+        Args: {
+          p_message: string
+          p_personnel: string
+          p_task_order: string
+          p_week_start: string
+        }
+        Returns: Json
+      }
       agency_invoice_decide: {
         Args: { p_approve: boolean; p_id: string; p_note: string }
         Returns: Json
@@ -17878,6 +17887,10 @@ export type Database = {
         Returns: undefined
       }
       agency_role_for: { Args: { _user: string }; Returns: string }
+      agency_statement_generate: {
+        Args: { p_task_order: string; p_week_start: string }
+        Returns: Json
+      }
       agency_task_order_issue: { Args: { p_id: string }; Returns: Json }
       agency_task_order_save: {
         Args: {

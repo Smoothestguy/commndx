@@ -264,7 +264,7 @@ const Personnel = () => {
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="all">All <Badge variant="secondary" className="ml-1.5">{counts.all}</Badge></TabsTrigger>
             <TabsTrigger value="frg">Our contract labor <Badge variant="secondary" className="ml-1.5">{counts.frg}</Badge></TabsTrigger>
-            <TabsTrigger value="agency">Agency personnel <Badge variant="secondary" className="ml-1.5">{counts.agency}</Badge></TabsTrigger>
+            <TabsTrigger value="agency">Subcontractor workers <Badge variant="secondary" className="ml-1.5">{counts.agency}</Badge></TabsTrigger>
             <TabsTrigger value="customer">Customer personnel <Badge variant="secondary" className="ml-1.5">{counts.customer}</Badge></TabsTrigger>
             <TabsTrigger value="office">Office staff <Badge variant="secondary" className="ml-1.5">{counts.office}</Badge></TabsTrigger>
             <TabsTrigger value="bench">Bench <Badge variant="secondary" className="ml-1.5">{counts.bench}</Badge></TabsTrigger>
@@ -386,7 +386,7 @@ const Personnel = () => {
             searchValue={isMobile ? undefined : search}
             onSearchChange={isMobile ? undefined : setSearch}
             searchable={!isMobile}
-            quickFilters={isMobile ? undefined : (["all", "frg", "agency", "customer", "office", "bench", ...(canManage ? ["on_projects"] : [])] as Seg[]).map(value => ({value,label:({all:"All",frg:"Our contract labor",agency:"Agency personnel",customer:"Customer personnel",office:"Office staff",bench:"Bench",on_projects:"On Projects"})[value],count:counts[value]}))}
+            quickFilters={isMobile ? undefined : (["all", "frg", "agency", "customer", "office", "bench", ...(canManage ? ["on_projects"] : [])] as Seg[]).map(value => ({value,label:({all:"All",frg:"Our contract labor",agency:"Subcontractor workers",customer:"Customer personnel",office:"Office staff",bench:"Bench",on_projects:"On Projects"})[value],count:counts[value]}))}
             quickFilter={seg}
             onQuickFilterChange={changeSegment}
             filterContent={personnelFilterControls}

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Download } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -46,7 +47,12 @@ export function TrackerWeeks({ weeks, onOpen, openLabel }: { weeks: TrackerWeek[
 }
 
 /** Summary cards, filters and the invoice list with payment history. Shared by the agency portal and the FF side; `actions` adds FF's buttons. */
-export function InvoiceTracker({ invoices, weeks, side, actions }: { invoices: TrackerInvoice[]; weeks: TrackerWeek[]; side: 'agency' | 'staff'; actions?: (inv: TrackerInvoice) => ReactNode }) {
+export function InvoiceTracker({ invoices, weeks, side, actions, agencyName }: { invoices: TrackerInvoice[]; weeks: TrackerWeek[]; side: 'agency' | 'staff'; actions?: (inv: TrackerInvoice) => ReactNode; agencyName: string }) {
+  const download = async (i: TrackerInvoice) => {
+    const { downloadAgencyStatement } = await import('@/utils/agencyStatementPdf');
+    downloadAgencyStatement(i.statement, { agency: agencyName, number: i.number, status: [INVOICE_LABEL[i.status], payStatus(i) ? PAY_LABEL[payStatus(i)!] : null].filter(Boolean).join(', '), site: i.location_name, project: i.project_name,
+      invoiceDate: formatLocalDate(i.invoice_date, 'MMM d, yyyy'), dueDate: formatLocalDate(i.due_date, 'MMM d, yyyy'), netDays: i.net_days, paid: i.status === 'approved' ? Number(i.paid_amount) : null, balance: i.status === 'approved' ? Number(i.balance) : null });
+  };
   const [params, setParams] = useSearchParams();
   const f = Object.fromEntries(FILTERS.map((k) => [k, params.get(k) ?? ''])) as Record<typeof FILTERS[number], string>;
   const set = (k: string, v: string) => setParams((prev) => { const n = new URLSearchParams(prev); if (v === ALL) n.delete(k); else n.set(k, v); return n; });
@@ -67,35 +73,36 @@ export function InvoiceTracker({ invoices, weeks, side, actions }: { invoices: T
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         <Stat label="Total approved" value={money(s.totalApproved)} />
         <Stat label="Paid" value={money(s.paid)} />
-        <Stat label="Unpaid" value={String(s.unpaidCount)} hint={s.unpaidCount === 1 ? 'invoice' : 'invoices'} />
-        <Stat label="Pending approval" value={money(s.pendingApproval)} hint={`${s.pendingCount} ${s.pendingCount === 1 ? 'invoice' : 'invoices'}`} />
+        <Stat label="Unpaid" value={String(s.unpaidCount)} hint={s.unpaidCount === 1 ? 'statement' : 'statements'} />
+        <Stat label="Pending approval" value={money(s.pendingApproval)} hint={`${s.pendingCount} ${s.pendingCount === 1 ? 'statement' : 'statements'}`} />
         <Stat label="Outstanding balance" value={money(s.outstanding)} hint={s.overdueCount ? `${s.overdueCount} overdue` : undefined} />
-        <Stat label="Pending actions" value={String(pendingActions(invoices, weeks, side))} hint={side === 'agency' ? 'weeks waiting on you' : 'disputes and approvals'} />
+        {side === 'staff' ? <Stat label="Pending actions" value={String(pendingActions(invoices, weeks, side))} hint="statements to create or approve" />
+          : <Stat label="Overdue" value={String(s.overdueCount)} hint={s.overdueCount === 1 ? 'statement' : 'statements'} />}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {pick('trk-project', 'Project', 'project', projects)}
         {pick('trk-week', 'Week', 'week', weekOptions.map((w) => [w, weekRangeUS(w)]))}
-        {pick('trk-approval', 'Approval status', 'approval', [['submitted', 'Pending approval'], ['approved', 'Approved'], ['declined', 'Declined']])}
+        {pick('trk-approval', 'Approval status', 'approval', [['submitted', 'Pending approval'], ['approved', 'Approved'], ['declined', 'Cancelled']])}
         {pick('trk-payment', 'Payment status', 'payment', [['unpaid', 'Unpaid'], ['partial', 'Partly paid'], ['paid', 'Paid']])}
       </div>
-      {!invoices.length ? <p className="text-sm text-muted-foreground">No invoices submitted yet.</p>
-        : !rows.length ? <p className="text-sm text-muted-foreground">No invoices match these filters.{filtered && <Button variant="link" className="h-auto px-1 py-0" onClick={() => setParams((prev) => { const n = new URLSearchParams(prev); FILTERS.forEach((k) => n.delete(k)); return n; })}>Clear filters</Button>}</p>
+      {!invoices.length ? <p className="text-sm text-muted-foreground">{side === 'agency' ? 'Fairfield Response Group has not created a statement yet.' : 'No statements created yet.'}</p>
+        : !rows.length ? <p className="text-sm text-muted-foreground">No statements match these filters.{filtered && <Button variant="link" className="h-auto px-1 py-0" onClick={() => setParams((prev) => { const n = new URLSearchParams(prev); FILTERS.forEach((k) => n.delete(k)); return n; })}>Clear filters</Button>}</p>
         : <ul className="divide-y rounded-md border" data-testid="tracker-invoices">{rows.map((i) => {
           const pay = payStatus(i), isOpen = open === i.id;
           return (
             <li key={i.id} className={`space-y-2 p-3 text-sm ${focus === i.id ? 'bg-primary/5' : ''}`} data-testid="tracker-invoice">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="break-words font-medium">{i.number ?? 'Invoice'} · {weekRangeUS(i.week_start)} · {money(Number(i.total))}</p>
-                  <p className="break-words text-muted-foreground">{[i.project_name, i.location_name, i.task_order_number, i.agency_number ? `agency no. ${i.agency_number}` : null, `invoice date ${formatLocalDate(i.invoice_date, 'MMM d, yyyy')}`, `Net ${i.net_days}`, `due ${formatLocalDate(i.due_date, 'MMM d, yyyy')}`].filter(Boolean).join(' · ')}</p>
+                  <p className="break-words font-medium">{i.number ?? 'Statement'} · {weekRangeUS(i.week_start)} · {money(Number(i.total))}</p>
+                  <p className="break-words text-muted-foreground">{[i.project_name, i.location_name, i.task_order_number, i.agency_number ? `agency no. ${i.agency_number}` : null, `statement date ${formatLocalDate(i.invoice_date, 'MMM d, yyyy')}`, `Net ${i.net_days}`, `due ${formatLocalDate(i.due_date, 'MMM d, yyyy')}`].filter(Boolean).join(' · ')}</p>
                   {i.status === 'approved' && <p className="break-words text-muted-foreground">Approved{i.approved_by ? ` by ${i.approved_by}` : ''}{i.decided_at ? ` on ${new Date(i.decided_at).toLocaleDateString()}` : ''} · paid {money(Number(i.paid_amount))} · balance {money(Number(i.balance))}</p>}
-                  {i.status === 'declined' && i.shared_note && <p className="break-words text-muted-foreground">{side === 'agency' ? 'Note from Fairfield Response Group' : 'Note sent to the agency'}: {i.shared_note}</p>}
+                  {i.status === 'declined' && i.shared_note && <p className="break-words text-muted-foreground">{side === 'agency' ? 'Note from Fairfield Response Group' : 'Note shown to the agency'}: {i.shared_note}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant={i.status === 'submitted' ? 'default' : i.status === 'declined' ? 'destructive' : 'secondary'} className="whitespace-normal text-left">{INVOICE_LABEL[i.status]}</Badge>
                   {pay && <Badge variant={pay === 'paid' ? 'default' : 'outline'}>{PAY_LABEL[pay]}</Badge>}
                   {i.overdue && <Badge variant="destructive" data-testid="tracker-overdue">Overdue</Badge>}
-                  <Button type="button" variant="ghost" size="sm" className="min-h-10" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i.id)}>{isOpen ? 'Hide details' : 'Details'}</Button>
+                  <Button type="button" variant="ghost" size="sm" className="min-h-10" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i.id)}>{isOpen ? 'Hide statement' : 'View statement'}</Button>
                 </div>
               </div>
               {actions?.(i)}
@@ -105,7 +112,9 @@ export function InvoiceTracker({ invoices, weeks, side, actions }: { invoices: T
                     : <ul className="divide-y rounded-md border" data-testid="tracker-payments">{i.payments.map((p, n) => (
                       <li key={n} className="flex flex-wrap justify-between gap-2 p-2"><span>{formatLocalDate(p.date, 'MMM d, yyyy')}{p.method ? ` · ${p.method}` : ''}{p.reference ? ` · ref ${p.reference}` : ''}</span><span className="font-medium">{money(Number(p.amount))}</span></li>
                     ))}</ul>}</div>
-                <div><h4 className="mb-1 font-medium">Approved report</h4><WeekStatementView week={i.statement} /></div>
+                <div><div className="mb-1 flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Statement</h4>
+                  <Button type="button" variant="outline" size="sm" className="min-h-10" data-testid="statement-download" onClick={() => void download(i)}><Download className="mr-1 h-4 w-4" aria-hidden />Download statement</Button></div>
+                  <WeekStatementView week={i.statement} /></div>
               </div>}
             </li>
           );

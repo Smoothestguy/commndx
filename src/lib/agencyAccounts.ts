@@ -9,8 +9,8 @@ export const REQUEST_STATUS = { pending: 'Waiting for Fairfield Response Group',
 export const REQUESTABLE_ROLES: AgencyRole[] = ['agency_recruiter', 'agency_coordinator'];
 export const ROLE_HELP: Record<AgencyRole, string> = {
   agency_recruiter: 'Team only: adds workers, sends profile links, sees onboarding and roster status.',
-  agency_coordinator: 'Team, proposals to sites, hours and weekly time review.',
-  agency_admin: 'Everything, plus signing task orders, invoices, accounts and agency settings.',
+  agency_coordinator: 'Team, proposals to sites, and a read-only view of hours and statements.',
+  agency_admin: 'Everything, plus signing task orders, accounts and agency settings.',
 };
 export type AgencyArea = 'task_orders' | 'team' | 'hours' | 'invoices' | 'settings' | 'accounts';
 const RANK: Record<AgencyRole, number> = { agency_recruiter: 1, agency_coordinator: 2, agency_admin: 3 };

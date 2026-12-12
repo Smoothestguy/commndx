@@ -217,8 +217,8 @@ export function useAgencyProposalDecision() {
 }
 
 // ---- Hours, weekly statements and invoices ---------------------------------------------------------------------
-export type PortalInvoice = { id: string; number?: string | null; due_date?: string | null; week_start?: string; status: InvoiceStatus; total: number; agency_number: string | null; submitted_at: string; decided_at: string | null; shared_note: string | null; paid: boolean | null };
-export type PortalWeek = ReviewedWeek & { week_over: boolean; can_invoice: boolean; invoice: PortalInvoice | null;
+export type PortalInvoice = { id: string; number?: string | null; due_date?: string | null; week_start?: string; status: InvoiceStatus; total: number; agency_number: string | null; submitted_at: string; decided_at: string | null; shared_note: string | null; paid: boolean | null; statement?: WeekStatement };
+export type PortalWeek = ReviewedWeek & { week_over: boolean; invoice: PortalInvoice | null;
   people: { personnel_id: string; name: string; position: string; roster: RosterState; checkin: string | null; arrived_today: boolean; hours_today: number }[] };
 export function useAgencyHoursPortal(taskOrderId: string, weekStart: string) {
   return useQuery({ queryKey: ['agency-hours-portal', taskOrderId, weekStart], queryFn: () => rpc<PortalWeek>('agency_hours_portal', { p_task_order: taskOrderId, p_week_start: weekStart }) });
@@ -226,17 +226,17 @@ export function useAgencyHoursPortal(taskOrderId: string, weekStart: string) {
 export function useAgencyInvoicesPortal(taskOrderId: string) {
   return useQuery({ queryKey: ['agency-invoices-portal', taskOrderId], queryFn: () => rpc<PortalInvoice[]>('agency_invoices_portal', { p_task_order: taskOrderId }) });
 }
-export function useSubmitAgencyInvoice(taskOrderId: string) {
-  const qc = useQueryClient();
-  return useMutation({ mutationFn: (v: { weekStart: string; number: string; total: number }) => rpc('agency_invoice_submit', { p_task_order: taskOrderId, p_week_start: v.weekStart, p_number: v.number, p_total: v.total }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-hours-portal', taskOrderId] }); qc.invalidateQueries({ queryKey: ['agency-invoices-portal', taskOrderId] }); qc.invalidateQueries({ queryKey: ['agency-tracker-portal'] }); } });
+/** "Question about these hours": a message to Fairfield staff. It never changes time. */
+export function useAgencyHoursQuestion(taskOrderId: string) {
+  return useMutation({ mutationFn: (v: { weekStart: string; personnel: string | null; message: string }) =>
+    rpc<{ sent: boolean }>('agency_hours_question', { p_task_order: taskOrderId, p_week_start: v.weekStart, p_personnel: v.personnel, p_message: v.message }) });
 }
 export type StaffInvoice = { id: string; task_order_id: string; task_order_number: string; location_name: string; week_start: string; agency_number: string | null; status: InvoiceStatus; total: number;
   statement: WeekStatement; submitted_at: string; decided_at: string | null; shared_note: string | null; vendor_bill_id: string | null; vendor_bill_number: string | null; current_total: number | null };
 export function useAgencyInvoicesStaff(vendorId?: string) {
   return useQuery({ queryKey: ['agency-invoices-staff', vendorId], enabled: !!vendorId, queryFn: () => rpc<StaffInvoice[]>('agency_invoices_staff', { p_vendor: vendorId }) });
 }
-export type StaffWeek = ReviewedWeek & { invoice: { id: string; number: string | null; status: InvoiceStatus } | null };
+export type StaffWeek = ReviewedWeek & { week_over?: boolean; invoice: { id: string; number: string | null; status: InvoiceStatus } | null };
 export function useAgencyWeekStaff(taskOrderId: string | undefined, weekStart: string) {
   return useQuery({ queryKey: ['agency-week-staff', taskOrderId, weekStart], enabled: !!taskOrderId, queryFn: () => rpc<StaffWeek>('agency_week_staff', { p_task_order: taskOrderId, p_week_start: weekStart }) });
 }
@@ -246,13 +246,7 @@ export function useDecideAgencyInvoice(vendorId: string) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-invoices-staff', vendorId] }); qc.invalidateQueries({ queryKey: ['agency-tracker-staff', vendorId] }); qc.invalidateQueries({ queryKey: ['agency-week-staff'] }); qc.invalidateQueries({ queryKey: ['vendor-bills'] }); } });
 }
 
-// ---- Weekly time review (FF publishes, the agency approves or disputes) and the invoice tracker ------------------
-export function useAgencyWeekReview(taskOrderId: string) {
-  const qc = useQueryClient();
-  return useMutation({ mutationFn: (v: { weekStart: string; personnel: string | null; action: 'approve' | 'dispute' | 'undo'; note?: string }) =>
-    rpc<{ changed: number }>('agency_week_review', { p_task_order: taskOrderId, p_week_start: v.weekStart, p_personnel: v.personnel, p_action: v.action, p_note: v.note ?? null }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['agency-hours-portal', taskOrderId] }); qc.invalidateQueries({ queryKey: ['agency-tracker-portal'] }); } });
-}
+// ---- Weekly time (FF publishes and creates the statement; the agency only reads) and the invoice tracker ---------
 export type Tracker = { invoices: TrackerInvoice[]; weeks: TrackerWeek[]; can_invoice?: boolean };
 export function useAgencyTrackerPortal() {
   return useQuery({ queryKey: ['agency-tracker-portal'], queryFn: () => rpc<Tracker>('agency_invoice_tracker_portal', {}) });
@@ -266,10 +260,12 @@ export function usePublishAgencyWeek(vendorId: string) {
   return useMutation({ mutationFn: (v: { taskOrderId: string; weekStart: string; publish: boolean }) =>
     rpc<{ published: boolean; pending_hours?: number }>('agency_week_publish', { p_task_order: v.taskOrderId, p_week_start: v.weekStart, p_publish: v.publish }), onSuccess: () => staffKeys(qc, vendorId) });
 }
-export function useResolveAgencyDispute(vendorId: string) {
+/** FF creates the week's statement from FF-approved hours at the agency task order rates. An admin approves it afterwards. */
+export function useGenerateAgencyStatement(vendorId: string) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (v: { taskOrderId: string; weekStart: string; personnel: string; note: string }) =>
-    rpc('agency_week_resolve', { p_task_order: v.taskOrderId, p_week_start: v.weekStart, p_personnel: v.personnel, p_note: v.note }), onSuccess: () => staffKeys(qc, vendorId) });
+  return useMutation({ mutationFn: (v: { taskOrderId: string; weekStart: string }) =>
+    rpc<{ id: string; number: string; total: number }>('agency_statement_generate', { p_task_order: v.taskOrderId, p_week_start: v.weekStart }),
+    onSuccess: () => { staffKeys(qc, vendorId); qc.invalidateQueries({ queryKey: ['agency-invoices-staff', vendorId] }); } });
 }
 export function useRecordAgencyPayment(vendorId: string) {
   const qc = useQueryClient();

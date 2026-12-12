@@ -74,7 +74,7 @@ export function ProjectRosterCard({ projectId }: { projectId: string }) {
   type GridRow = RosterRow & { id: string };
   const columns: EnhancedColumn<GridRow>[] = [
     { key: 'name', header: 'Name', width: 240, getValue: nm, render: r => <Link to={`/personnel/${r.personnel_id}`} className="hover:underline hover:text-primary">{nm(r)}</Link> },
-    { key: 'employer', header: 'Agency / employer', getValue: r => employerName(r.personnel_id) || agencyName(r.personnel_id) || 'FRG', render: r => <><AgencyChip name={agencyName(r.personnel_id)} /><NonBillableChip value={nonBillableByPerson[r.personnel_id]} employer={employerName(r.personnel_id)} /></> },
+    { key: 'employer', header: 'Subcontractor / employer', getValue: r => employerName(r.personnel_id) || agencyName(r.personnel_id) || 'FRG', render: r => <><AgencyChip name={agencyName(r.personnel_id)} /><NonBillableChip value={nonBillableByPerson[r.personnel_id]} employer={employerName(r.personnel_id)} /></> },
     { key: 'status', header: 'Status', render: r => <PersonnelStatusButton personnelId={r.personnel_id} projectId={projectId} projectName={project?.name} hideProjectName /> },
     { key: 'sizes', header: 'Sizes', width: 120, getValue: r => sizesLabel(sizes[r.personnel_id]) },
     { key: 'effective_at', header: 'Since' }, { key: 'days', header: 'Days' }, { key: 'hours', header: 'Hours' },

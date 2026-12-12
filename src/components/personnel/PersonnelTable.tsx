@@ -118,7 +118,7 @@ export function PersonnelTable({
   const isMobile = useIsMobile();
   const { data: vendors } = useVendorOptions();
   const kinds = usePersonKinds().data;
-  const agencyPrefix = (id: string) => (kinds?.[id]?.kind === "agency" ? "Agency: " : "");
+  const agencyPrefix = (id: string) => (kinds?.[id]?.kind === "agency" ? "Subcontractor: " : "");
   const { data: qbConfig } = useQuickBooksConfig();
   const deletePersonnel = useDeletePersonnel();
   const toggleDoNotHire = useToggleDoNotHire();

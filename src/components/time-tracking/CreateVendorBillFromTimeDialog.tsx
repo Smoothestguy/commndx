@@ -462,7 +462,7 @@ export function CreateVendorBillFromTimeDialog({
             <div role="alert" data-testid="agency-pay-block" className="flex items-start gap-2 rounded-lg border border-agency/40 bg-agency/10 p-3 text-agency">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div className="space-y-1 text-sm">
-                <p className="font-medium">Agency workers are left out of this bill</p>
+                <p className="font-medium">Subcontractor workers are left out of this bill</p>
                 {agencyBlocked.map((b) => <p key={b.name + b.agency} className="text-xs">{agencyPayBlock(b.name, b.agency, "a bill made here")}</p>)}
               </div>
             </div>

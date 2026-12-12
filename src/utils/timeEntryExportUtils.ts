@@ -103,7 +103,7 @@ function calculateTotals(
     const hours = Number(entry.hours) || 0;
     const regularHours = Number(entry.regular_hours) || hours;
     const overtimeHours = Number(entry.overtime_hours) || 0;
-    // Agency hours are paid on the agency's weekly invoice at the task order rates, never as FF pay.
+    // Agency hours are paid on the subcontractor's weekly statement at the task order rates, never as FF pay.
     const rate = isFfPayroll(payOf(entry, payTypeOf)) ? getHourlyRate(entry) || 0 : 0;
 
     totalHours += hours;
@@ -571,7 +571,7 @@ export function exportTimeEntriesToPDF(
   doc.setFont("helvetica", "bold");
   for (const g of payTypeTotals(entries, overtimeMultiplier, data.payTypeOf)) {
     if (y > 180) { doc.addPage(); y = 20; }
-    doc.text(`TOTAL ${g.payType}: ${g.totals.totalHours.toFixed(2)} hours (Regular ${g.totals.totalRegularHours.toFixed(2)}, OT ${g.totals.totalOvertimeHours.toFixed(2)})${isFfPayroll(g.payType) ? ` | ${formatCurrency(g.totals.totalPay)}` : " | on the agency's weekly invoice"}`, 16, y);
+    doc.text(`TOTAL ${g.payType}: ${g.totals.totalHours.toFixed(2)} hours (Regular ${g.totals.totalRegularHours.toFixed(2)}, OT ${g.totals.totalOvertimeHours.toFixed(2)})${isFfPayroll(g.payType) ? ` | ${formatCurrency(g.totals.totalPay)}` : " | on the subcontractor's weekly statement"}`, 16, y);
     y += 8;
   }
   doc.setFont("helvetica", "normal");

@@ -133,14 +133,5 @@ export function addDays(day: string, n: number): string {
   return dt.toISOString().slice(0, 10);
 }
 export const weekDays = (weekStart: string) => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-/** Why the agency cannot invoice this week yet, or null. One invoice per week per task order. */
-export function invoiceBlock(w: { week_over: boolean; pending_hours: number; total: number; can_invoice: boolean; invoice: { status: InvoiceStatus } | null }): string | null {
-  if (w.invoice && w.invoice.status !== 'declined') return w.invoice.status === 'approved' ? 'This week was invoiced and approved.' : 'This week was invoiced. Fairfield Response Group is reviewing it.';
-  if (!w.week_over) return 'The week is not over yet.';
-  if (w.pending_hours > 0) return `Fairfield Response Group is still approving ${w.pending_hours} hours for this week.`;
-  if (w.total <= 0) return 'There are no approved hours to invoice for this week.';
-  if (!w.can_invoice) return 'Only your agency admin can submit the invoice.';
-  return null;
-}
-export const INVOICE_LABEL: Record<InvoiceStatus, string> = { submitted: 'Submitted, waiting for approval', approved: 'Approved', declined: 'Declined' };
+export const INVOICE_LABEL: Record<InvoiceStatus, string> = { submitted: 'Waiting for Fairfield approval', approved: 'Approved', declined: 'Cancelled' };
 export const CHECKIN_LABEL: Record<string, string> = { booked: 'Not checked in yet', checked_in: 'Checked in', cant_make_it: "Can't make it", unassigned_no_checkin: 'Unassigned, no check-in', kept: 'Kept by staff', not_required: 'Check-in not required', cancelled: 'Check-in cancelled' };

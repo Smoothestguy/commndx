@@ -1,35 +1,33 @@
-// Agency weekly time review and the invoice tracker: the pure rules shared by the agency portal and the FF side.
-// Workflow: FF publishes a week -> the agency approves or disputes each person -> invoice -> FF approval -> payments.
+// Agency weekly hours, statements and the invoice tracker: the pure rules shared by the agency portal and the FF side.
+// Owner rule (Dec 12 2026): FRG adds and approves ALL hours. The agency only reads its weekly hours and statement and may
+// send a question; FRG creates the statement from FRG-approved hours -> FRG admin approval -> payments.
 import type { InvoiceStatus, WeekLine, WeekStatement } from './agencyTaskOrder';
 
-export type ReviewState = 'none' | 'to_review' | 'changed' | 'approved' | 'disputed' | 'resolved';
-export type LineReview = { state: ReviewState; note: string | null; resolution_note: string | null; decided_at: string | null; resolved_at: string | null; reviewed_hours: number | null };
 export type ReviewCounts = { to_review: number; approved: number; disputed: number; resolved: number };
-export type ReviewedLine = WeekLine & { review: LineReview };
-export type ReviewedWeek = Omit<WeekStatement, 'lines'> & { lines: ReviewedLine[]; published: boolean; published_at: string | null; review: ReviewCounts; ready: boolean };
-export const REVIEW_LABEL: Record<ReviewState, string> = {
-  none: '', to_review: 'To review', changed: 'Hours changed, review again', approved: 'Approved', disputed: 'Disputed', resolved: 'Dispute answered',
+export type ReviewedLine = WeekLine;
+export type ReviewedWeek = Omit<WeekStatement, 'lines'> & { lines: WeekLine[]; published: boolean; published_at: string | null; ready: boolean };
+/** What an agency portal login may do with hours and statements: read and ask. Nothing else, for every role. */
+export const AGENCY_HOURS_ACTIONS = ['view', 'download', 'question'] as const;
+export const QUESTION_MIN = 5, QUESTION_MAX = 500;
+export const questionProblem = (text: string): string | null => {
+  const t = text.trim().replace(/\s+/g, ' ');
+  return t.length < QUESTION_MIN ? 'Write your question first.' : t.length > QUESTION_MAX ? `Keep it under ${QUESTION_MAX} characters.` : null;
 };
-/** What the agency can still do on a line. Nothing once the week is invoiced. */
-export function reviewActions(state: ReviewState, invoiced: boolean): ('approve' | 'dispute' | 'undo')[] {
-  if (invoiced || state === 'none') return [];
-  if (state === 'disputed') return ['undo', 'approve'];
-  if (state === 'approved') return ['dispute'];
-  if (state === 'resolved') return ['approve', 'dispute', 'undo'];
-  return ['approve', 'dispute'];
-}
-
-type BlockWeek = { published: boolean; pending_hours: number; total: number; can_invoice: boolean; review: ReviewCounts; invoice: { status: InvoiceStatus } | null };
-/** Why the agency cannot invoice this week yet, or null. Approved time and answered disputes never block; an open dispute and unreviewed time do. */
-export function weekBlock(w: BlockWeek): string | null {
-  if (w.invoice && w.invoice.status !== 'declined') return w.invoice.status === 'approved' ? 'This week was invoiced and approved.' : 'This week was invoiced. Fairfield Response Group is reviewing it.';
-  if (!w.published) return 'Fairfield Response Group has not published this week yet.';
-  if (w.review.disputed > 0) return `${w.review.disputed === 1 ? 'A dispute is' : `${w.review.disputed} disputes are`} open. Undo ${w.review.disputed === 1 ? 'it' : 'them'}, or wait for Fairfield Response Group to answer.`;
-  if (w.review.to_review > 0) return `Approve or dispute each person's time first (${w.review.to_review} left).`;
-  if (w.pending_hours > 0) return `Fairfield Response Group is still approving ${w.pending_hours} hours for this week.`;
-  if (w.total <= 0) return 'There are no approved hours to invoice for this week.';
-  if (!w.can_invoice) return 'Only your agency admin can submit the invoice.';
+type GenWeek = { week_over: boolean; pending_hours: number; total: number; invoice: { status: InvoiceStatus } | null };
+/** Why FRG cannot create this week's statement yet, or null. One statement per week per task order, from approved hours only. */
+export function statementBlock(w: GenWeek): string | null {
+  if (w.invoice && w.invoice.status !== 'declined') return w.invoice.status === 'approved' ? 'This week has an approved statement.' : 'This week has a statement waiting for admin approval.';
+  if (!w.week_over) return 'The week is not over yet.';
+  if (Number(w.pending_hours) > 0) return `Approve or void the ${w.pending_hours} hours still waiting for this week first.`;
+  if (Number(w.total) <= 0) return 'There are no approved hours for this week.';
   return null;
+}
+/** What the agency reads above a week. It never offers an action on the time itself. */
+export function agencyWeekNote(w: { published: boolean; pending_hours: number; hours: number; invoice: { status: InvoiceStatus } | null }): string {
+  if (w.invoice && w.invoice.status !== 'declined') return w.invoice.status === 'approved' ? 'Fairfield Response Group approved the statement for this week.' : 'Fairfield Response Group created the statement for this week and is approving it.';
+  if (w.published) return 'Fairfield Response Group finished this week. The statement comes next.';
+  if (Number(w.hours) <= 0 && Number(w.pending_hours) <= 0) return 'No hours recorded for this week yet.';
+  return 'Hours so far, as recorded and approved by Fairfield Response Group. Amounts appear when the week is finished.';
 }
 
 export type TrackerPayment = { date: string; amount: number; method: string | null; reference: string | null };
@@ -52,18 +50,17 @@ export const payStatus = (i: Pick<TrackerInvoice, 'status' | 'paid_amount' | 'ba
   i.status !== 'approved' ? null : Number(i.balance) <= 0 ? 'paid' : Number(i.paid_amount) > 0 ? 'partial' : 'unpaid';
 
 const liveInvoice = (w: TrackerWeek) => !!w.invoice && w.invoice.status !== 'declined';
-/** What a published week is waiting on. */
-export function weekStatus(w: TrackerWeek): { label: string; waitingOn: 'agency' | 'ff' | null } {
-  if (liveInvoice(w)) return { label: w.invoice!.status === 'approved' ? 'Invoiced and approved' : 'Invoiced, waiting for approval', waitingOn: w.invoice!.status === 'approved' ? null : 'ff' };
-  if (w.review.disputed > 0) return { label: `${w.review.disputed} disputed`, waitingOn: 'ff' };
-  if (w.review.to_review > 0) return { label: `${w.review.to_review} to review`, waitingOn: 'agency' };
-  if (w.ready) return { label: w.invoice?.status === 'declined' ? 'Invoice declined, submit again' : 'Ready to invoice', waitingOn: 'agency' };
+/** Where a published week stands. Only FRG ever has something to do. */
+export function weekStatus(w: TrackerWeek): { label: string; waitingOn: 'ff' | null } {
+  if (liveInvoice(w)) return { label: w.invoice!.status === 'approved' ? 'Statement approved' : 'Statement waiting for approval', waitingOn: w.invoice!.status === 'approved' ? null : 'ff' };
+  if (Number(w.pending_hours) > 0) return { label: `${Number(w.pending_hours)} hours still being approved`, waitingOn: 'ff' };
+  if (w.ready) return { label: w.invoice?.status === 'declined' ? 'Statement cancelled, to be created again' : 'Statement not created yet', waitingOn: 'ff' };
   return { label: 'No hours', waitingOn: null };
 }
-/** Things waiting on the viewer: the agency's reviews and invoices to submit, or FF's disputes to answer and invoices to approve. */
+/** Things waiting on the viewer. The agency never has any: FRG creates and approves the statements. */
 export function pendingActions(invoices: TrackerInvoice[], weeks: TrackerWeek[], side: 'agency' | 'staff'): number {
-  if (side === 'agency') return weeks.filter((w) => weekStatus(w).waitingOn === 'agency').length;
-  return weeks.filter((w) => !liveInvoice(w) && w.review.disputed > 0).length + invoices.filter((i) => i.status === 'submitted').length;
+  if (side === 'agency') return 0;
+  return weeks.filter((w) => !liveInvoice(w) && weekStatus(w).waitingOn === 'ff').length + invoices.filter((i) => i.status === 'submitted').length;
 }
 export type TrackerSummary = { overdueCount: number; totalApproved: number; paid: number; unpaidCount: number; pendingApproval: number; pendingCount: number; outstanding: number };
 export function trackerSummary(invoices: TrackerInvoice[]): TrackerSummary {

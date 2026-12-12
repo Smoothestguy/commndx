@@ -52,7 +52,7 @@ import { TODAY_MARK_LABEL, skipReason, splitForToday, todayActions, type BulkTod
 import type { Resolution } from '@/lib/dayStatus';
 
 type GroupKey = 'none' | 'shift' | 'status' | 'role' | 'agency';
-const GROUPS: [GroupKey, string][] = [['none', 'None'], ['shift', 'Shift'], ['status', 'Status'], ['role', 'Role'], ['agency', 'Agency']];
+const GROUPS: [GroupKey, string][] = [['none', 'None'], ['shift', 'Shift'], ['status', 'Status'], ['role', 'Role'], ['agency', 'Subcontractor']];
 const NARROW = '(max-width: 1439px)';
 const watchNarrow = (cb: () => void) => { const m = window.matchMedia(NARROW); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); };
 const PILL = 'inline-flex h-5 max-w-full items-center rounded-full border px-2 text-[11px] font-medium leading-none whitespace-nowrap';
@@ -289,7 +289,7 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
     { key: 'phone', header: 'Phone', width: 78, wide: true, align: 'right', getValue: r => phoneLast4(r.phone), render: r => !canWrite ? <span className="text-muted-foreground">—</span> : r.phone
       ? <button type="button" className="tabular-nums text-primary hover:underline" title="Message from the company line" aria-label={`Message ${r.name} from the company line`} onClick={e => { e.stopPropagation(); message(r); }}>{phoneLast4(r.phone)}</button>
       : <span className="text-warning" title="No phone on file">none</span> },
-    { key: 'employer', header: 'Agency', width: 160, wide: true, defaultHidden: narrow, getValue: r => r.employer, render: r => <>{r.employer}{r.nonBillable && <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-warning align-middle" title="Non-billable" aria-label="Non-billable" />}</> },
+    { key: 'employer', header: 'Subcontractor', width: 160, wide: true, defaultHidden: narrow, getValue: r => r.employer, render: r => <>{r.employer}{r.nonBillable && <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-warning align-middle" title="Non-billable" aria-label="Non-billable" />}</> },
     { key: 'days', header: 'Days', width: 68, wide: true, align: 'right', defaultHidden: narrow, getValue: r => r.days, render: r => <span title="Days with time on this site">{r.days || '—'}</span> },
     { key: 'shirt', header: 'Shirt', width: 70, wide: true, defaultHidden: true, getValue: r => r.shirt },
     { key: 'boot', header: 'Boot', width: 70, wide: true, defaultHidden: true, getValue: r => r.boot },

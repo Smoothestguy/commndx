@@ -193,7 +193,7 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
 
       {segment === "assigned" && <div className="space-y-6" data-testid="people-assigned-panel">
         {agencyNames.length > 0 && <Select value={agencyFilter} onValueChange={setAgencyFilter}><SelectTrigger className="min-h-11 w-full sm:w-64" aria-label="Filter assigned people by agency"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">All agencies and FRG</SelectItem>{agencyNames.map((n) => <SelectItem key={n} value={n}>Agency: {n}</SelectItem>)}<SelectItem value="none">Not agency personnel</SelectItem></SelectContent></Select>}
+          <SelectContent><SelectItem value="all">All subcontractors and FRG</SelectItem>{agencyNames.map((n) => <SelectItem key={n} value={n}>Subcontractor: {n}</SelectItem>)}<SelectItem value="none">Not subcontractor workers</SelectItem></SelectContent></Select>}
         <section aria-label="Assigned by site" className="space-y-3">
           {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !assigned.blocks.length ? <p className="text-sm text-muted-foreground">{agencyFilter === "all" ? "Nobody is on a site roster yet." : "Nobody matches this agency filter."}</p> : assigned.blocks.map((b) => (
             <div key={b.locationId} className="rounded-md border bg-card" data-testid="assigned-block">

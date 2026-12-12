@@ -1422,6 +1422,13 @@
       "when": 1797052172005,
       "tag": "0202_applicants_sort_and_filter",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1797053058369,
+      "tag": "0203_frg_owns_all_hours",
+      "breakpoints": true
     }
   ]
 }

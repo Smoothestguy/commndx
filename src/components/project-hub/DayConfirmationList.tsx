@@ -88,7 +88,7 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
       </>}
     </div>}
     {agencyNames.length > 0 && <div role="group" aria-label="Filter day list by agency" className="flex flex-wrap gap-2">
-      {[['all', 'Everyone'], ...agencyNames.map(n => [n, `Agency: ${n}`]), ['none', 'Not agency']].map(([value, label]) => (
+      {[['all', 'Everyone'], ...agencyNames.map(n => [n, `Subcontractor: ${n}`]), ['none', 'Not subcontractor']].map(([value, label]) => (
         <Button key={value} type="button" size="sm" variant={agencyPick === value ? 'default' : 'outline'} aria-pressed={agencyPick === value} className="min-h-11 max-w-full whitespace-normal break-words text-left sm:min-h-9" onClick={() => setAgencyFilter(value)}>{label}</Button>))}
     </div>}
     {showCrew && <div role="group" aria-label="Filter day list by shift" className="flex flex-wrap gap-2" data-testid="day-shift-filter">

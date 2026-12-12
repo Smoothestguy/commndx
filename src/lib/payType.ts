@@ -1,14 +1,14 @@
 // Pay separation (owner rule): an agency worker's hours are never Fairfield payroll. They roll only into their
 // agency's weekly statement/invoice at the agency task order rates. Pure helpers, so exports, filters and tests agree.
 export const FF_PAYROLL = "FF payroll";
-/** "FF payroll" for our own people, "Agency: DOM SOLUTIONS" for an agency worker. */
-export const payTypeLabel = (agency?: string | null) => (agency ? `Agency: ${agency}` : FF_PAYROLL);
+/** "FF payroll" for our own people, "Subcontractor: DOM SOLUTIONS" for a subcontractor's worker (an agency is a subcontractor with the portal on). */
+export const payTypeLabel = (agency?: string | null) => (agency ? `Subcontractor: ${agency}` : FF_PAYROLL);
 export const isFfPayroll = (label: string) => label === FF_PAYROLL;
-/** FF payroll first, then agencies by name. */
+/** FF payroll first, then subcontractors by name. */
 export const payTypeSort = (a: string, b: string) => Number(!isFfPayroll(a)) - Number(!isFfPayroll(b)) || a.localeCompare(b);
 export const payTypesAmong = (labels: string[]) => [...new Set(labels)].sort(payTypeSort);
 export const matchesPayType = (label: string, filter: string) => filter === "all" || label === filter;
-/** Hours split FF payroll vs each agency. */
+/** Hours split FF payroll vs each subcontractor. */
 export function splitByPayType<T>(rows: T[], labelOf: (r: T) => string, hoursOf: (r: T) => number) {
   const m = new Map<string, { payType: string; hours: number; rows: T[] }>();
   for (const r of rows) {

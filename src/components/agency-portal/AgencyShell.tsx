@@ -7,7 +7,7 @@ import { AGENCY_ROLE, canOpen, type AgencyArea } from '@/lib/agencyAccounts';
 
 export type AgencyOutlet = { me: AgencyMe };
 const NAV: [string, string, AgencyArea][] = [['/vendor/agency', 'Task orders', 'task_orders'], ['/vendor/agency/team', 'Team', 'team'], ['/vendor/agency/hours', 'Hours & timesheets', 'hours'],
-  ['/vendor/agency/invoices', 'Invoices', 'invoices'], ['/vendor/agency/settings', 'Settings', 'settings']];
+  ['/vendor/agency/invoices', 'Statements', 'invoices'], ['/vendor/agency/settings', 'Settings', 'settings']];
 
 /** Guard and frame for the agency portal: only an active agency portal account gets past it. The agency's own name and logo lead. */
 export function AgencyShell() {

@@ -75,7 +75,7 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Agency team{team.data ? ` (${teamPeople.length})` : ''}</CardTitle>
-            <CardDescription>Everyone linked to {vendorName}. Each of them shows "Agency: {vendorName}" on their profile, on site rosters and in the People and Workforce lists.</CardDescription>
+            <CardDescription>Everyone linked to {vendorName}. Each of them shows "Subcontractor: {vendorName}" on their profile, on site rosters and in the People and Workforce lists.</CardDescription>
           </CardHeader>
           <CardContent>
             {team.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : team.isError ? <p role="alert" className="text-sm text-destructive">Could not load the team.</p>
@@ -172,7 +172,7 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
           </CardContent>
         </Card>
         <AgencyProposalsCard rows={proposals.data} loading={proposals.isLoading} failed={proposals.isError} />
-        {orders.data && <AgencyInvoicesCard key={orders.data.map((o) => o.id).join()} vendorId={vendorId} orders={orders.data} canApprove={isAdmin} />}
+        {orders.data && <AgencyInvoicesCard key={orders.data.map((o) => o.id).join()} vendorId={vendorId} vendorName={vendorName} orders={orders.data} canApprove={isAdmin} />}
         {!!reviews.data?.length && (
           <Card>
             <CardHeader><CardTitle className="text-lg">Team additions to review</CardTitle>

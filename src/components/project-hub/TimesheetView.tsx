@@ -103,7 +103,7 @@ export function TimesheetView({ projectId, projectName, locations, week, setWeek
         </DropdownMenuContent></DropdownMenu>
 
       </div>
-      {agencies.error && <p role="alert" className="text-xs text-destructive">Unable to load agencies. Try refreshing.</p>}
+      {agencies.error && <p role="alert" className="text-xs text-destructive">Unable to load subcontractors. Try refreshing.</p>}
       {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No hours this week.</p>
       ) : (
@@ -112,7 +112,7 @@ export function TimesheetView({ projectId, projectName, locations, week, setWeek
             <table className="w-full text-xs tabular-nums">
               <thead className="text-muted-foreground"><tr>
                 <th className="sticky left-0 z-10 bg-card text-left py-1 pr-2">Person</th>
-                <th className="px-1 text-left">Agency</th>
+                <th className="px-1 text-left">Subcontractor</th>
                 {days.map((d) => <th key={d} className="text-right px-1 whitespace-nowrap"><span className="sm:hidden">{dayLabel(d).slice(0, 2)} {Number(d.slice(8))}</span><span className="hidden sm:inline">{dayLabel(d)}</span></th>)}
                 <th className="text-right pl-2">Total</th>
               </tr></thead>
