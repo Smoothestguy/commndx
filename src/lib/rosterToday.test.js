@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { TODAY_MARK_LABEL, skipReason, splitForToday, todayActions } from "./rosterToday";
+import { readFileSync } from "node:fs";
+import { SIGNATURE_TEXT_CONFIRM, SIGNATURE_TEXT_LABEL, TODAY_MARK_LABEL, skipReason, splitForToday, todayActions } from "./rosterToday";
 
 const booked = { onRoster: true, hasStay: false, mark: null };
 const onSite = { onRoster: true, hasStay: true, mark: null };
@@ -39,5 +40,26 @@ describe("roster day actions", () => {
     const noShow = splitForToday(rows, "no_show");
     expect(noShow.ok.map((r) => r.id)).toEqual([1]);
     expect(noShow.skipped.map((r) => skipReason(r, "no_show"))).toEqual(["already on site today", "not on this roster", "already no-show"]);
+  });
+});
+
+describe("signature texts when marking on site", () => {
+  test("off by default for every site, owner label, confirmation and a log of who turned it on", () => {
+    expect(SIGNATURE_TEXT_LABEL).toBe("Texts each person when marked on site");
+    expect(SIGNATURE_TEXT_CONFIRM).toContain("logged");
+    const sql = readFileSync("drizzle/migrations/0200_signature_text_on_mark_off_by_default.sql", "utf8");
+    expect(sql).toContain("signature_text_on_mark boolean NOT NULL DEFAULT false");
+    expect(sql).toContain("'signature_text_on_mark_on'");
+    expect(sql).toContain("_is_staff_manager()");
+    const list = readFileSync("src/components/project-hub/LocationDayAttendance.tsx", "utf8");
+    expect(list).not.toContain("Send signature links automatically");
+    expect(list).not.toMatch(/getItem\(`crew:autoSig/); // the old per-browser default-on setting is gone
+    expect(list).toContain("window.confirm(SIGNATURE_TEXT_CONFIRM)");
+  });
+  test("the roster never texts on a mark, and Copy signature link stays", () => {
+    const roster = readFileSync("src/components/project-hub/SiteRoster.tsx", "utf8");
+    expect(roster).not.toContain("autoSignature");
+    expect(roster).toContain("copySignatureLink");
+    expect(readFileSync("src/hooks/useDayActions.ts", "utf8")).toContain("if (!undone && o.autoSignature)");
   });
 });

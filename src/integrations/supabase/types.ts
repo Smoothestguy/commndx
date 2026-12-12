@@ -11931,6 +11931,9 @@ export type Database = {
           project_id: string
           project_number: string | null
           scope: string | null
+          signature_text_on_mark: boolean
+          signature_text_on_mark_at: string | null
+          signature_text_on_mark_by: string | null
           sort_order: number
           standby_auto_offer: boolean
           state: string | null
@@ -11983,6 +11986,9 @@ export type Database = {
           project_id: string
           project_number?: string | null
           scope?: string | null
+          signature_text_on_mark?: boolean
+          signature_text_on_mark_at?: string | null
+          signature_text_on_mark_by?: string | null
           sort_order?: number
           standby_auto_offer?: boolean
           state?: string | null
@@ -12034,6 +12040,9 @@ export type Database = {
           project_id?: string
           project_number?: string | null
           scope?: string | null
+          signature_text_on_mark?: boolean
+          signature_text_on_mark_at?: string | null
+          signature_text_on_mark_by?: string | null
           sort_order?: number
           standby_auto_offer?: boolean
           state?: string | null

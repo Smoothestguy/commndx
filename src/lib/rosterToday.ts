@@ -38,3 +38,7 @@ export function skipReason(p: TodayFacts, action: BulkToday): string {
   if (p.hasStay) return "already on site today";
   return action === "on_site" ? "" : `already ${TODAY_MARK_LABEL[action as Resolution].toLowerCase()}`;
 }
+
+/** The per-site switch in the day list (owner wording). Off for every site by default; turning it on asks first and is logged with who did it. The roster never texts on a mark. */
+export const SIGNATURE_TEXT_LABEL = "Texts each person when marked on site";
+export const SIGNATURE_TEXT_CONFIRM = "Turn this on for this site? Every person you mark on site from the day list will be texted a signature link right away. Your name is logged with this change.";

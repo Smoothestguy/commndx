@@ -1401,6 +1401,13 @@
       "when": 1797051205348,
       "tag": "0199_agency_location_checkin_required",
       "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1797051626643,
+      "tag": "0200_signature_text_on_mark_off_by_default",
+      "breakpoints": true
     }
   ]
 }

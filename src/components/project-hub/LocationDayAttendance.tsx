@@ -35,6 +35,8 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { TimeCell } from './TimeCell';
 import { useDayActions } from '@/hooks/useDayActions';
 import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { SIGNATURE_TEXT_CONFIRM, SIGNATURE_TEXT_LABEL } from '@/lib/rosterToday';
 import { Link } from 'react-router-dom';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { MessageSquare, MoreHorizontal } from 'lucide-react';
@@ -303,9 +305,23 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
     await setStatus.mutateAsync({ personnelIds: [r.id], status: 'demobilized', project_id: projectId, note: `Unassigned from project from crew grid · last day ${day}` });
     await endAssignment.mutateAsync({ id: a.id, location_id: locationId, endAt: new Date(midnight(nextDay(day), tz)).toISOString() });
   };
-  // Signature texts for stays staff added: sent automatically unless turned off in Day details (default on, as before).
-  const [autoSig, setAutoSig] = useState(() => { try { return localStorage.getItem(`crew:autoSig:${locationId}`) !== 'off'; } catch { return true; } });
-  const saveAutoSig = (on: boolean) => { setAutoSig(on); try { localStorage.setItem(`crew:autoSig:${locationId}`, on ? 'on' : 'off'); } catch { /* storage unavailable */ } };
+  // Owner rule (Dec 12 2026): marking someone on site never texts by itself. The per-site switch is stored with the site
+  // (off for every site by default), turning it on asks first, and the database logs who changed it. The old
+  // per-browser setting is ignored and removed.
+  const qc = useQueryClient();
+  const autoSig = !!(projLocations?.find(l => l.id === locationId) as { signature_text_on_mark?: boolean } | undefined)?.signature_text_on_mark;
+  const [savingAutoSig, setSavingAutoSig] = useState(false);
+  useEffect(() => { try { localStorage.removeItem(`crew:autoSig:${locationId}`); } catch { /* storage unavailable */ } }, [locationId]);
+  const saveAutoSig = async (on: boolean) => {
+    if (on && !window.confirm(SIGNATURE_TEXT_CONFIRM)) return;
+    setSavingAutoSig(true);
+    try {
+      const { error } = await (supabase as any).from('project_locations').update({ signature_text_on_mark: on }).eq('id', locationId);
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ['project-locations'] });
+      toast.success(on ? 'On: each person is texted a signature link when marked on site here.' : 'Off: marking on site sends no text.');
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not save that setting'); } finally { setSavingAutoSig(false); }
+  };
   // The day actions themselves live in useDayActions, shared with the roster table above so both write the same records.
   const sendSignatureLinks = actions.sendSignatureLinks;
   const markOnSite = (ids: string[]) => actions.markOnSite(ids.map(id => ({ id, name: rows.find(x => x.id === id)?.name || 'person', shift: shiftChoiceOf(id) === 'night' ? 'night' as const : 'day' as const })), { autoSignature: autoSig });
@@ -425,7 +441,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
           <DropdownMenuItem className="min-h-11" onSelect={() => setAddCrew(true)}>Add to this day (with times)</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>}</div>
       </div>
-      <details className="group text-xs text-muted-foreground"><summary className="cursor-pointer w-fit min-h-11 flex items-center gap-1"><ChevronRight className="h-3.5 w-3.5 group-open:rotate-90"/>Day details</summary><div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2"><span>{summaryText}</span>{(mobe.data?.length ?? 0) > 0 && <span>+{mobe.data?.length} MOBE</span>}{canWrite && <label className="flex min-h-10 items-center gap-2 text-foreground"><Checkbox checked={autoSig} onCheckedChange={v => saveAutoSig(v === true)} aria-label="Send signature links automatically" />Send signature links automatically<span className="text-muted-foreground">(when you mark someone on site)</span></label>}</div></details>
+      <details className="group text-xs text-muted-foreground"><summary className="cursor-pointer w-fit min-h-11 flex items-center gap-1"><ChevronRight className="h-3.5 w-3.5 group-open:rotate-90"/>Day details</summary><div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2"><span>{summaryText}</span>{(mobe.data?.length ?? 0) > 0 && <span>+{mobe.data?.length} MOBE</span>}{canWrite && <label className="flex min-h-10 items-center gap-2 text-foreground"><Checkbox checked={autoSig} disabled={savingAutoSig} onCheckedChange={v => void saveAutoSig(v === true)} aria-label={SIGNATURE_TEXT_LABEL} data-testid="signature-text-on-mark" />{SIGNATURE_TEXT_LABEL}<span className="text-muted-foreground">{autoSig ? '(on for this site)' : '(off: links go out only when you press Send)'}</span></label>}</div></details>
       <DayConfirmationList rows={dayRows} summary={summary} canWrite={canWrite} canMark={day <= today} busy={busy || actions.busy}
         rowMenuExtra={r => { const a = crew.assignments.find(x => x.personnel_id === r.id); return <QuietTextMenuItem locationId={locationId} assignmentId={a?.id} on={a?.quiet_text_override} name={r.name} />; }}
         onMarkOnSite={ids => void markOnSite(ids)} onResolve={(ids, reason) => void setDayMark(ids, reason)} onClearMark={rid => void clearDayMark(rid)}
