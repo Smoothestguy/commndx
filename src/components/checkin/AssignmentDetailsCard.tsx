@@ -14,8 +14,7 @@ import { cn } from "@/lib/utils";
 import { PPE_ITEMS, missingDetails, type DetailsProfile } from "../../../supabase/functions/_shared/assignmentConfirm";
 
 // The one short form on the worker's assignment page: "A few details", one Save. It asks only for what the profile
-// is still missing (the shared profile items, pants sizes, emergency contact). Ride and lodging are asked once, in
-// the check-in card, never here. Nothing missing = no card.
+// is still missing (the shared profile items, pants sizes, emergency contact). Ride and lodging are no longer asked anywhere on this page.
 type Lang = "en" | "es";
 export type DetailsInfo = DetailsProfile & { own_ppe?: string[] | null };
 export const DETAILS_TEXT = {

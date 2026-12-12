@@ -39,9 +39,9 @@ const TEXT = {
   en: {
     title: "Your assignment", lockedTitle: "Assignment", seoDescription: "Confirm your Fairfield Response Group assignment.", hi: (n: string) => `Hi ${n}, you're assigned to`, report: "Report", role: "Role", shift: "Shift", day: "Day", night: "Night", pickShift: "Which shift will you work?",
     confirm: "Confirm I received this", confirmed: "Confirmed — thank you", errShift: "Pick your shift first.",
-    ride: "I need a ride", cant: "I can't make it", cantTitle: "Can't make it?", cantHelp: "Tell us so we can fill your spot. A reason helps but is optional.", reason: "Reason (optional)",
+    cant: "I can't make it", cantTitle: "Can't make it?", cantHelp: "Tell us so we can fill your spot. A reason helps but is optional.", reason: "Reason (optional)",
     cantSend: "Tell the office I can't make it", cancel: "Never mind", declined: "Thanks for telling us. The office has been notified that you can't make it.", declinedCall: "Changed your mind? Call",
-    ciTitle: "Check in for your first day", ciBy: "Check in by", ciComing: "I'm coming", ciDone: "You're checked in. See you on site.", ciRide: "I need a ride", ciLodging: "I need lodging",
+    ciTitle: "Check in for your first day", ciBy: "Check in by", ciComing: "I'm coming", ciDone: "You're checked in. See you on site.",
     ciWarn: "If you don't check in by the deadline, you will be unassigned from the project.", ciOnboarding: "Finish your onboarding first. Use the onboarding link we sent you, then come back and check in.",
     omw: "On my way", omwAsk: "How long until you arrive?", omwMin: "min", omwSent: (m: number) => `Thanks. We told the site you're about ${m} minutes away.`,
     unTitle: "You were unassigned from the project", unBody: "We did not get your check-in before the deadline, so your spot was opened up.", unAsk: "Request to be put back", unAsked: "Request sent. A manager will review it and contact you.",
@@ -50,9 +50,9 @@ const TEXT = {
   es: {
     title: "Tu asignación", lockedTitle: "Asignación", seoDescription: "Confirma tu asignación con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, estás asignado a`, report: "Preséntate", role: "Puesto", shift: "Turno", day: "Día", night: "Noche", pickShift: "¿Qué turno vas a trabajar?",
     confirm: "Confirmo que lo recibí", confirmed: "Confirmado — gracias", errShift: "Elige tu turno primero.",
-    ride: "Necesito transporte", cant: "No puedo ir", cantTitle: "¿No puedes ir?", cantHelp: "Avísanos para cubrir tu lugar. El motivo ayuda, pero es opcional.", reason: "Motivo (opcional)",
+    cant: "No puedo ir", cantTitle: "¿No puedes ir?", cantHelp: "Avísanos para cubrir tu lugar. El motivo ayuda, pero es opcional.", reason: "Motivo (opcional)",
     cantSend: "Avisar a la oficina que no puedo ir", cancel: "Mejor no", declined: "Gracias por avisar. La oficina ya sabe que no puedes ir.", declinedCall: "¿Cambiaste de opinión? Llama al",
-    ciTitle: "Confirma tu primer día", ciBy: "Confirma antes de", ciComing: "Voy a ir", ciDone: "Asistencia confirmada. Nos vemos en el sitio.", ciRide: "Necesito transporte", ciLodging: "Necesito hospedaje",
+    ciTitle: "Confirma tu primer día", ciBy: "Confirma antes de", ciComing: "Voy a ir", ciDone: "Asistencia confirmada. Nos vemos en el sitio.",
     ciWarn: "Si no confirmas antes de la hora límite, quedarás sin asignar del proyecto.", ciOnboarding: "Primero termina tu registro. Usa el enlace de registro que te enviamos y luego vuelve a confirmar.",
     omw: "Voy en camino", omwAsk: "¿Cuánto falta para que llegues?", omwMin: "min", omwSent: (m: number) => `Gracias. Avisamos al sitio que llegas en unos ${m} minutos.`,
     unTitle: "Quedaste sin asignar del proyecto", unBody: "No recibimos tu confirmación antes de la hora límite, así que tu lugar quedó disponible.", unAsk: "Pedir que me regresen", unAsked: "Solicitud enviada. Un gerente la revisará y te contactará.",
@@ -91,18 +91,15 @@ export default function AssignmentConfirm() {
   const q = useQuery({ queryKey: ["assignment-confirm", token], enabled: token.length >= 20, retry: false, queryFn: () => call({ action: "get", token }) as Promise<Info | Locked> });
   const [shift, setShift] = useState<"day" | "night" | "">("");
   const [shiftError, setShiftError] = useState(false);
-  const [ride, setRide] = useState(false);
   const waiting = isWait(q.data) ? q.data : null;
   const locked = isLocked(q.data) ? q.data : null;
   const info = q.data && !isLocked(q.data) && !isWait(q.data) ? q.data : undefined;
   useEffect(() => {
     if (!info) return;
     setShift(info.shift_choice ?? "");
-    setRide(info.needs_ride === true);
   }, [info]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["assignment-confirm", token] });
-  // Ride is asked once: in the check-in card when the site uses first-day check-in, otherwise here with the confirmation.
-  const receive = useMutation({ mutationFn: () => call({ action: "receive", token, shift: shift || undefined, ...(info?.checkin ? {} : { needs_ride: ride }) }), onSuccess: refresh });
+  const receive = useMutation({ mutationFn: () => call({ action: "receive", token, shift: shift || undefined }), onSuccess: refresh });
   const askBack = useMutation({ mutationFn: () => call({ action: "request_back", token }), onSuccess: refresh });
 
   const toggle = <ApplyLanguageToggle lang={lang} onChange={setLang} />;
@@ -205,10 +202,6 @@ export default function AssignmentConfirm() {
                 options={info.shifts.map((s) => ({ value: s.key, label: shiftLabel(s) }))} />
               {shiftError && <p role="alert" className="mt-2 text-sm font-medium text-destructive">{t.errShift}</p>}
             </div>
-          )}
-          {!ci && (
-            <button type="button" aria-pressed={ride} onClick={() => setRide(!ride)} data-testid="confirm-ride"
-              className={cn("min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", ride ? "border-primary bg-primary text-black" : "border-input")}>{t.ride}</button>
           )}
           <Button size="lg" className="h-14 w-full text-lg font-semibold text-black" disabled={receive.isPending} data-testid="confirm-received"
             onClick={() => { if (info.shifts.length > 1 && !shift) { setShiftError(true); return; } receive.mutate(); }}>

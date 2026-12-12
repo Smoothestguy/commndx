@@ -17,7 +17,7 @@ type Lang = "en" | "es";
 
 export const CHECKIN_TEXT = {
   en: {
-    ciTitle: "Check in for your first day", ciBy: "Check in by", ciComing: "I'm coming", ciDone: "You're checked in. See you on site.", ciRide: "I need a ride", ciLodging: "I need lodging", ciBack: "You're back on this site. Tap below to confirm you're coming.",
+    ciTitle: "Check in for your first day", ciBy: "Check in by", ciComing: "I'm coming", ciDone: "You're checked in. See you on site.", ciBack: "You're back on this site. Tap below to confirm you're coming.",
     ciWarn: "If you don't check in by the deadline, you will be unassigned from the project.", ciOnboarding: "Finish your onboarding first. Use the onboarding link we sent you, then come back and check in.",
     omw: "On my way", omwAsk: "What time will you arrive?", omwTime: "Arrival time", omwSend: "Tell the site", omwQuick: "Or pick how long:", omwMin: "min", omwBad: "Enter a time within the next 10 hours.",
     omwSent: (time: string) => `Thanks. We told the site you'll arrive about ${time}.`, omwChange: "Change time",
@@ -26,7 +26,7 @@ export const CHECKIN_TEXT = {
     problem: "Something went wrong. Please try again.",
   },
   es: {
-    ciTitle: "Confirma tu primer día", ciBy: "Confirma antes de", ciComing: "Voy a ir", ciDone: "Asistencia confirmada. Nos vemos en el sitio.", ciRide: "Necesito transporte", ciLodging: "Necesito hospedaje", ciBack: "Regresaste a este sitio. Toca abajo para confirmar que vas a ir.",
+    ciTitle: "Confirma tu primer día", ciBy: "Confirma antes de", ciComing: "Voy a ir", ciDone: "Asistencia confirmada. Nos vemos en el sitio.", ciBack: "Regresaste a este sitio. Toca abajo para confirmar que vas a ir.",
     ciWarn: "Si no confirmas antes de la hora límite, quedarás sin asignar del proyecto.", ciOnboarding: "Primero termina tu registro. Usa el enlace de registro que te enviamos y luego vuelve a confirmar.",
     omw: "Voy en camino", omwAsk: "¿A qué hora vas a llegar?", omwTime: "Hora de llegada", omwSend: "Avisar al sitio", omwQuick: "O elige cuánto falta:", omwMin: "min", omwBad: "Escribe una hora dentro de las próximas 10 horas.",
     omwSent: (time: string) => `Gracias. Avisamos al sitio que llegas como a las ${time}.`, omwChange: "Cambiar hora",
@@ -42,12 +42,11 @@ export function CheckinCards({ token, lang, zone, checkin: ci, canOnMyWay, etaAt
   token: string; lang: Lang; zone?: string | null; checkin: WorkerCheckin | null; canOnMyWay: boolean; etaAt: string | null; onChange: () => void;
 }) {
   const t = CHECKIN_TEXT[lang], z = zone || deviceZone();
-  const [needs, setNeeds] = useState({ ride: false, lodging: false });
   const [clock, setClock] = useState("");
   const [bad, setBad] = useState(false);
   const [editing, setEditing] = useState(false);
   const [sentAt, setSentAt] = useState<string | null>(null);
-  const checkIn = useMutation({ mutationFn: () => callAssignmentLink({ action: "checkin", token, needs_ride: needs.ride, needs_lodging: needs.lodging }), onSuccess: onChange });
+  const checkIn = useMutation({ mutationFn: () => callAssignmentLink({ action: "checkin", token }), onSuccess: onChange });
   const onMyWay = useMutation({
     mutationFn: (eta: number) => callAssignmentLink({ action: "on_my_way", token, eta_minutes: eta }),
     onSuccess: (d: any) => { setSentAt(d?.eta_at ?? null); setEditing(false); setClock(""); onChange(); },
@@ -64,12 +63,6 @@ export function CheckinCards({ token, lang, zone, checkin: ci, canOnMyWay, etaAt
             : <p className="flex items-center gap-1.5 text-sm"><Clock aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="text-muted-foreground">{t.ciBy}</span> <span className="font-semibold" data-testid="checkin-deadline">{siteStamp(ci.deadline_at, zone, lang) ?? ci.deadline}</span></p>}
         </div>
         {ci.needs_onboarding ? <p role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm font-medium">{t.ciOnboarding}</p> : <>
-          <div className="flex flex-wrap gap-2">
-            {([["ride", t.ciRide], ["lodging", t.ciLodging]] as const).map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={needs[k]} onClick={() => setNeeds({ ...needs, [k]: !needs[k] })}
-                className={cn("min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", needs[k] ? "border-primary bg-primary text-black" : "border-input")}>{label}</button>
-            ))}
-          </div>
           <Button size="lg" className="h-14 w-full text-lg font-semibold text-black" disabled={checkIn.isPending} onClick={() => checkIn.mutate()} data-testid="checkin-coming">
             {checkIn.isPending && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}{t.ciComing}
           </Button>

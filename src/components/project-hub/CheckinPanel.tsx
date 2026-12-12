@@ -18,7 +18,7 @@ import { clockLabel } from '../../../supabase/functions/_shared/arrival';
 // Can't make it or Unassigned (no check-in), with "Confirmed by phone" and "Approve" (puts the person back on the roster;
 // 2 hours, or any time once they asked to be put back). The approval text is a staff choice in the confirm box.
 type Row = {
-  id: string; personnel_id: string; status: string; start_at: string; deadline_at: string; late_add: boolean; needs_ride: boolean | null; needs_lodging: boolean | null;
+  id: string; personnel_id: string; status: string; start_at: string; deadline_at: string; late_add: boolean;
   on_my_way_at: string | null; eta_minutes: number | null; call_list_at: string | null; unassigned_at: string | null; reinstate_requested_at: string | null; checked_in_via: string | null;
   personnel: { first_name: string | null; last_name: string | null } | null;
 };
@@ -45,7 +45,7 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
     queryKey: ['checkin-rows', locationId], enabled: !!settings.data?.checkin_enabled, refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await (supabase as any).from('assignment_checkins')
-        .select('id,personnel_id,status,start_at,deadline_at,late_add,needs_ride,needs_lodging,on_my_way_at,eta_minutes,call_list_at,unassigned_at,reinstate_requested_at,checked_in_via,personnel:personnel_id(first_name,last_name)')
+        .select('id,personnel_id,status,start_at,deadline_at,late_add,on_my_way_at,eta_minutes,call_list_at,unassigned_at,reinstate_requested_at,checked_in_via,personnel:personnel_id(first_name,last_name)')
         .eq('location_id', locationId).neq('status', 'cancelled').gte('start_at', new Date(Date.now() - 3 * 86400_000).toISOString()).order('start_at').limit(500);
       if (error) throw error;
       return (data ?? []) as Row[];
@@ -135,7 +135,7 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
                 <Badge variant="outline" className={tone[r.status] ?? ''}>{CHECKIN_LABEL[r.status] ?? r.status}{r.checked_in_via === 'phone' ? ' · by phone' : ''}</Badge>
                 {r.late_add && <Badge variant="outline">Last-minute add</Badge>}
                 {r.status === 'booked' && r.call_list_at && <Badge variant="outline" className="text-warning border-warning/40"><Phone className="h-3 w-3 mr-1" />Call list</Badge>}
-                {r.needs_ride && <Badge variant="outline">Needs ride</Badge>}{r.needs_lodging && <Badge variant="outline">Needs lodging</Badge>}
+                
                 {r.on_my_way_at && <Badge variant="outline" className="text-success border-success/40">On my way{r.eta_minutes != null ? ` · ETA ${clockLabel(Date.parse(r.on_my_way_at) + r.eta_minutes * 60_000, zone)}` : ''}</Badge>}
                 {r.reinstate_requested_at && r.status === 'unassigned_no_checkin' && <Badge variant="outline" className="text-warning border-warning/40">Wants back in</Badge>}
               </div>

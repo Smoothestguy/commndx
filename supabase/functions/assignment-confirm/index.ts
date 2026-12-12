@@ -144,9 +144,9 @@ Deno.serve(async (req) => {
       // Someone staff approved back onto the roster ("kept") presses the same "I'm coming".
       if (!['booked', 'checked_in', 'kept'].includes(checkin.status)) return json({ error: 'not_available' }, 409);
       const u = await db.from('assignment_checkins').update({ status: 'checked_in', checked_in_at: checkin.status === 'checked_in' ? undefined : now, checked_in_via: 'link',
-        needs_ride: v.needs_ride ?? checkin.needs_ride ?? null, needs_lodging: v.needs_lodging ?? checkin.needs_lodging ?? null, updated_at: now }).eq('id', checkin.id).in('status', ['booked', 'checked_in', 'kept']);
+        updated_at: now }) /* ride and lodging are no longer asked: past answers stay, nothing new is stored */.eq('id', checkin.id).in('status', ['booked', 'checked_in', 'kept']);
       if (u.error) throw u.error;
-      const r = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, needs_ride: v.needs_ride ?? c.needs_ride ?? null, updated_at: now }).eq('id', c.id);
+      const r = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, updated_at: now }).eq('id', c.id);
       if (r.error) throw r.error;
       return json({ ok: true, status: 'checked_in' });
     }
@@ -167,7 +167,7 @@ Deno.serve(async (req) => {
     if (v.action === 'receive') {
       const shift = shifts.length > 1 ? v.shift : 'day';
       if (!shift) return json({ error: 'shift_required' }, 400);
-      const u = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, shift_choice: shift, ...(v.needs_ride !== undefined ? { needs_ride: v.needs_ride } : {}), updated_at: now }).eq('id', c.id);
+      const u = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, shift_choice: shift, updated_at: now }).eq('id', c.id);
       if (u.error) throw u.error;
       const a = await db.from('location_assignments').update({ shift_choice: shift }).eq('id', asg.data.id);
       if (a.error) throw a.error;
@@ -178,7 +178,7 @@ Deno.serve(async (req) => {
       // Only what was answered is written: the card asks just for what is missing, so nothing on file is blanked.
       const gear = gearPatch(v as Record<string, unknown>);
       if (Object.keys(gear).length) { const p = await db.from('personnel').update({ ...gear, gear_updated_at: now }).eq('id', c.personnel_id); if (p.error) throw p.error; }
-      const u = await db.from('assignment_confirmations').update({ ...(v.needs_ride !== undefined ? { needs_ride: v.needs_ride } : {}), info_saved_at: now, updated_at: now }).eq('id', c.id);
+      const u = await db.from('assignment_confirmations').update({ info_saved_at: now, updated_at: now }).eq('id', c.id);
       if (u.error) throw u.error;
       const name = (v.emergency_name ?? '').trim(), digits = (v.emergency_phone ?? '').replace(/\D/g, '');
       const phone = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
