@@ -18,7 +18,10 @@ import { AgencyProposalsCard } from './AgencyProposalsCard';
 import { AgencyInvoicesCard } from './AgencyInvoicesCard';
 import { usePersonnelByVendor } from '@/integrations/supabase/hooks/usePersonnel';
 import { proposalCounts } from '@/lib/agencyTaskOrder';
-import { ACCOUNT_STATUS, AGENCY_ROLE, accountActions } from '@/lib/agencyAccounts';
+import { ACCOUNT_STATUS, AGENCY_ROLE, INVITE_STATE, accountActions, inviteState } from '@/lib/agencyAccounts';
+import { InviteAgencyAdminDialog } from './InviteAgencyAdminDialog';
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
 
 const loginUrl = () => `${window.location.origin}/vendor/agency/login`;
 
@@ -32,6 +35,12 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
   const invite = useInviteAgencyUser(vendorId);
   const [form, setForm] = useState({ full_name: '', email: '', phone: '', role: 'agency_admin' });
   const [removing, setRemoving] = useState<AgencyUserRow | null>(null);
+  const [inviting, setInviting] = useState<AgencyUserRow | 'new' | null>(null);
+  // Who finished the agency's own onboarding form (never FF employee onboarding).
+  const onboarded = useQuery({ queryKey: ['agency-worker-onboarding', vendorId], enabled: isAgency && canManage, queryFn: async () => {
+    const { data, error } = await supabase.from('agency_worker_onboarding').select('personnel_id, completed_at').eq('vendor_id', vendorId);
+    if (error) throw error; return new Set((data ?? []).filter((r) => r.completed_at).map((r) => r.personnel_id));
+  } });
   const reviews = useAgencyTeamRequests(isAgency && canManage ? vendorId : undefined), handle = useHandleAgencyTeamRequest(vendorId);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const proposals = useAgencyProposalsStaff({ vendorId }, isAgency && canManage);
@@ -72,7 +81,7 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
               : <ul className="divide-y rounded-md border" data-testid="agency-team-staff">{teamPeople.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 text-sm">
                   <Link to={`/personnel/${p.id}`} className="min-w-0 break-words font-medium hover:underline">{p.first_name} {p.last_name}</Link>
-                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground">{p.phone && <span>{p.phone}</span>}{p.status !== 'active' && <Badge variant="outline" className="font-normal">{p.status === 'do_not_hire' ? 'Do not hire' : 'Inactive'}</Badge>}</span>
+                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground">{onboarded.data && <Badge variant={onboarded.data.has(p.id) ? 'secondary' : 'outline'} className="font-normal">{onboarded.data.has(p.id) ? 'Agency form done' : 'Agency form not finished'}</Badge>}{p.phone && <span>{p.phone}</span>}{p.status !== 'active' && <Badge variant="outline" className="font-normal">{p.status === 'do_not_hire' ? 'Do not hire' : 'Inactive'}</Badge>}</span>
                 </li>))}</ul>}
           </CardContent>
         </Card>
@@ -115,9 +124,15 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
                     <div className="min-w-0">
                       <div className="font-medium break-words">{u.full_name} <Badge variant="outline" className="ml-1">{AGENCY_ROLE[u.role]}</Badge></div>
                       <p className="text-sm text-muted-foreground break-all">{u.email}</p>
-                      <p className="text-xs text-muted-foreground">{ACCOUNT_STATUS[u.status]}{u.last_sign_in_at ? ` · last sign-in ${new Date(u.last_sign_in_at).toLocaleDateString()}` : ''}</p>
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" data-testid="agency-user-status">
+                        {inviteState(u) ? <Badge variant={inviteState(u) === 'expired' ? 'destructive' : inviteState(u) === 'signed_in' ? 'secondary' : 'outline'}>{INVITE_STATE[inviteState(u)!]}</Badge> : <span>{ACCOUNT_STATUS[u.status]}</span>}
+                        {u.last_sign_in_at ? <span>last sign-in {new Date(u.last_sign_in_at).toLocaleDateString()}</span>
+                          : u.invite_sent_at ? <span>invitation sent {new Date(u.invite_sent_at).toLocaleDateString()}{u.invite_email_ok === false ? ' · email failed' : ''}{u.invite_text_ok === false ? ' · text failed' : ''}</span>
+                          : u.status === 'invited' ? <span>no invitation sent yet</span> : null}
+                      </p>
                     </div>
                     {isAdmin && <div className="flex flex-wrap gap-2">
+                      {u.status === 'invited' && u.role === 'agency_admin' && <Button variant="outline" size="sm" className="min-h-10" onClick={() => setInviting(u)}>{u.invite_sent_at ? 'Resend' : 'Send invitation'}</Button>}
                       {accountActions(u, 'ff_admin').includes('suspend') && <Button variant="outline" size="sm" className="min-h-10" disabled={setAccount.isPending} onClick={() => setAccount.mutate({ id: u.id, to: 'suspended' }, { onSuccess: () => toast.success(`${u.full_name} is suspended`), onError: (e) => toast.error((e as Error).message) })}>Suspend</Button>}
                       {accountActions(u, 'ff_admin').includes('reactivate') && <Button size="sm" className="min-h-10" disabled={setAccount.isPending} onClick={() => setAccount.mutate({ id: u.id, to: 'active' }, { onSuccess: () => toast.success(`${u.full_name} can sign in again`), onError: (e) => toast.error((e as Error).message) })}>Reactivate</Button>}
                       {accountActions(u, 'ff_admin').includes('cancel') && <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setRemoving(u)}>Cancel account</Button>}
@@ -134,9 +149,11 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
                   <Select value={form.role} onValueChange={(role) => setForm({ ...form, role })}><SelectTrigger id="agency-user-role"><SelectValue /></SelectTrigger>
                     <SelectContent><SelectItem value="agency_admin">Agency admin</SelectItem><SelectItem value="agency_coordinator">Coordinator</SelectItem><SelectItem value="agency_recruiter">Recruiter</SelectItem></SelectContent></Select></div>
                 <Button type="submit" className="min-h-10" disabled={invite.isPending}><UserPlus className="mr-2 h-4 w-4" aria-hidden />Add access</Button>
-                <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-5">Agency admins sign task orders, invoice and manage the agency's accounts and settings. Coordinators handle the team, proposals and weekly time. Recruiters handle the team only. The agency admin can also ask for accounts from the portal; those wait for your approval below. No invitation email is sent: give them the sign-in link.</p>
+                <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-5">Agency admins sign task orders, invoice and manage the agency's accounts and settings. Coordinators handle the team, proposals and weekly time. Recruiters handle the team only. The agency admin can also ask for accounts from the portal; those wait for your approval below. Adding access here sends nothing: give them the sign-in link, or use Invite agency admin to preview and send an email and a text.</p>
               </form>
             ) : <p className="text-sm text-muted-foreground">Only admins can add or remove portal users.</p>}
+            {isAdmin && <Button type="button" className="mr-2 min-h-10" onClick={() => setInviting('new')}><UserPlus className="mr-2 h-4 w-4" aria-hidden />Invite agency admin</Button>}
+            {inviting && <InviteAgencyAdminDialog vendorId={vendorId} vendorName={vendorName} resend={inviting === 'new' ? null : inviting} onClose={() => setInviting(null)} />}
             <Button type="button" variant="outline" className="min-h-10" onClick={copyLink}><Copy className="mr-2 h-4 w-4" aria-hidden />Copy sign-in link</Button>
           </CardContent>
         </Card>

@@ -26,6 +26,11 @@ const Body = z.discriminatedUnion('action', [
     remove_certifications: z.array(z.string().uuid()).max(30).optional(),
   }).strict() }).strict(),
   z.object({ action: z.literal('id_upload'), ...Who, type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']), bytes: z.string().min(8).max(11000000) }).strict(),
+  // Agency workers only: the agency-branded form (legal name, email, home ZIP; then the final confirm step).
+  z.object({ action: z.literal('agency_save'), ...Who, basics: z.object({ first_name: z.string().trim().min(1).max(60).optional(), last_name: z.string().trim().min(1).max(60).optional(),
+    email: z.string().trim().max(255).optional(), zip: z.string().trim().max(10).optional() }).strict() }).strict(),
+  z.object({ action: z.literal('agency_submit'), ...Who, employer_ack: z.boolean(), site_terms: z.boolean(), text_consent: z.boolean(), language: z.enum(['en', 'es']) }).strict(),
+  z.object({ action: z.literal('cert_upload'), ...Who, cert_id: z.string().uuid(), type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']), bytes: z.string().min(8).max(11000000) }).strict(),
   z.object({ action: z.literal('request_preview'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('request_send'), entity_type: z.enum(['applicant', 'personnel']), entity_id: z.string().uuid() }).strict(),
 ]);
@@ -67,6 +72,15 @@ async function gapsOf(db: any, e: Entity) {
 async function extrasOf(db: any, e: Entity) {
   if (e.type !== 'personnel') return null;
   const { data, error } = await db.rpc('agency_worker_extras', { p_personnel: e.id });
+  if (error) throw error;
+  return data ?? null;
+}
+
+// The agency-branded form's own fields; null unless the person works for a vendor marked as a staffing agency.
+// deno-lint-ignore no-explicit-any
+async function formOf(db: any, e: Entity) {
+  if (e.type !== 'personnel') return null;
+  const { data, error } = await db.rpc('agency_worker_form', { p_personnel: e.id });
   if (error) throw error;
   return data ?? null;
 }
@@ -167,7 +181,35 @@ Deno.serve(async (req) => {
       const first = who.type === 'personnel'
         ? (await db.from('personnel').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name
         : (await db.from('applicants').select('first_name').eq('id', who.id).maybeSingle()).data?.first_name;
-      return json({ ok: true, first_name: first ?? '', gaps: await gapsOf(db, who), extras: await extrasOf(db, who), brand: who.type === 'personnel' ? await agencyBrandFor(db, who.id) : null });
+      return json({ ok: true, first_name: first ?? '', gaps: await gapsOf(db, who), extras: await extrasOf(db, who), form: await formOf(db, who), brand: who.type === 'personnel' ? await agencyBrandFor(db, who.id) : null });
+    }
+
+    if (v.action === 'agency_save' || v.action === 'agency_submit' || v.action === 'cert_upload') {
+      if (!(await formOf(db, who))) return json({ error: 'Not available for this profile' }, 409);
+      if (v.action === 'agency_save') {
+        const { data, error } = await db.rpc('agency_worker_form_save', { p_personnel: who.id, p: v.basics });
+        if (error) throw error;
+        return json({ ok: true, errors: data?.errors ?? [], form: data?.form ?? null });
+      }
+      if (v.action === 'agency_submit') {
+        const { data, error } = await db.rpc('agency_worker_form_submit', { p_personnel: who.id, p: { employer_ack: v.employer_ack, site_terms: v.site_terms, text_consent: v.text_consent, language: v.language } });
+        if (error) throw error;
+        if (data?.ok && who.requestId) await db.from('profile_update_requests').update({ completed_at: new Date().toISOString() }).eq('id', who.requestId).is('completed_at', null);
+        return json({ ok: !!data?.ok, missing: data?.missing ?? [], form: data?.form ?? null });
+      }
+      // Optional copy of a certification the worker already listed.
+      const own = await db.from('personnel_certifications').select('id').eq('id', v.cert_id).eq('personnel_id', who.id).maybeSingle();
+      if (own.error) throw own.error;
+      if (!own.data) return json({ error: 'Certification not found' }, 404);
+      const cb = Uint8Array.from(atob(v.bytes), (c) => c.charCodeAt(0));
+      if (cb.length > 8 * 1024 * 1024) return json({ error: 'File too large' }, 400);
+      const cext = v.type === 'application/pdf' ? 'pdf' : v.type === 'image/png' ? 'png' : v.type === 'image/webp' ? 'webp' : 'jpg';
+      const cpath = `agency/${who.id}/certification-${crypto.randomUUID()}.${cext}`;
+      const cup = await db.storage.from('personnel-documents').upload(cpath, cb, { contentType: v.type, upsert: false });
+      if (cup.error) throw cup.error;
+      const set = await db.from('personnel_certifications').update({ document_url: cpath }).eq('id', v.cert_id).eq('personnel_id', who.id);
+      if (set.error) throw set.error;
+      return json({ ok: true, extras: await extrasOf(db, who) });
     }
 
     if (v.action === 'extras_save' || v.action === 'id_upload') {

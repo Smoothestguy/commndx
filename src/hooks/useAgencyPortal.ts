@@ -5,10 +5,11 @@ import type { ReviewedWeek, TrackerInvoice, TrackerWeek } from '@/lib/agencyInvo
 import type { AgencyPosition, AgencyTerms, CompanyDoc, InvoiceStatus, ProposalStatus, Requirement, RosterState, Shift, WeekStatement, WorkerReq } from '@/lib/agencyTaskOrder';
 
 // ---- FF office side (admins and managers) ---------------------------------------------------------------------
-export type AgencyUserRow = { id: string; full_name: string; email: string; role: AgencyRole; status: AccountStatus; invited_at: string; last_sign_in_at: string | null };
+export type AgencyUserRow = { id: string; full_name: string; email: string; role: AgencyRole; status: AccountStatus; invited_at: string; last_sign_in_at: string | null;
+  phone: string | null; invite_sent_at: string | null; invite_expires_at: string | null; invite_email_ok: boolean | null; invite_text_ok: boolean | null };
 export function useAgencyUsers(vendorId?: string) {
   return useQuery({ queryKey: ['agency-users', vendorId], enabled: !!vendorId, queryFn: async () => {
-    const { data, error } = await supabase.from('agency_portal_users').select('id, full_name, email, role, status, invited_at, last_sign_in_at').eq('vendor_id', vendorId!).order('invited_at');
+    const { data, error } = await supabase.from('agency_portal_users').select('id, full_name, email, role, status, invited_at, last_sign_in_at, phone, invite_sent_at, invite_expires_at, invite_email_ok, invite_text_ok').eq('vendor_id', vendorId!).order('invited_at');
     if (error) throw error; return (data ?? []) as AgencyUserRow[];
   } });
 }
@@ -26,6 +27,15 @@ export function useInviteAgencyUser(vendorId: string) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (v: { email: string; full_name: string; role: string; phone?: string }) => access<{ ok: true }>({ action: 'invite', vendor_id: vendorId, ...v }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agency-users', vendorId] }) });
+}
+/** Agency admin invitation: what the email and the text will say. Nothing is sent by the preview. */
+export type InvitePreview = { email: { subject: string; text: string }; text: string; expires_days: number; test: boolean };
+export const previewAgencyInvite = (v: { vendor_id: string; full_name: string; language: 'en' | 'es' }) => access<InvitePreview>({ action: 'invite_preview', ...v });
+export function useSendAgencyInvite(vendorId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { id?: string; email?: string; full_name?: string; phone?: string; language: 'en' | 'es' }) =>
+    access<{ ok: true; email_ok: boolean | null; text_ok: boolean | null; test: boolean }>({ action: 'invite_send', vendor_id: vendorId, ...v }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['agency-users', vendorId] }) });
 }
 export function useRevokeAgencyUser(vendorId: string) {
   const qc = useQueryClient();
@@ -131,7 +141,7 @@ export const resendAgencyPhoneCode = (email: string) => access<CodeCheck>({ acti
 
 // ---- Agency team ---------------------------------------------------------------------------------------------
 export type TeamExtras = { emergency: { name: string; relationship: string | null; phone: string } | null; languages: string[]; certifications: { id: string; name: string; expiry_date: string | null }[]; id_on_file: boolean };
-export type TeamPerson = { sites?: { name: string; state: 'active' | 'pending' }[]; id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
+export type TeamPerson = { onboarding?: { completed_at: string | null } | null; sites?: { name: string; state: 'active' | 'pending' }[]; id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
   link: { created_at: string; opened_at: string | null; completed_at: string | null; expires_at: string } | null };
 export function useAgencyTeam() {
   return useQuery({ queryKey: ['agency-team'], queryFn: async () => {

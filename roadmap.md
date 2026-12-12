@@ -10,7 +10,9 @@
 - [x] Net X days and due dates, server-side access limit by role, sub-account requests with FF approval, suspend/reactivate/cancel, agency settings and private logo, agency-branded worker onboarding page, roster status in Team.
 - Left behind: one 68-byte made-up test logo file in the private agency-logos bucket (cannot be deleted from here).
 - Open, waits on the owner: whether agency workers must also give home address / date of birth (the 8-step FF onboarding form was not reused); master agreement (two owner messages disagree; the later "no master agreement" is in force); whether mob/demob should be added to statements automatically; whether hours should count as project cost before the invoice is approved.
-- Not built: agency uploading its own COI/W-9, PDF copy of a signed task order, switching off the old hours-only link, "text the profile link for me".
+- [x] Agency admin invite with preview, status and Resend; agency-branded worker form (five steps, employer statement, site terms, project-only text consent); Team page "Copy profile link" and "Text it to them" from the agency's own phone.
+- Not built: agency uploading its own COI/W-9, PDF copy of a signed task order, switching off the old hours-only link.
+- Open, waits on the owner: review of the drafted agency site terms wording; whether the photo consent (names Fairfield as the holder) may stay as is on the agency form; whether email should stay required for agency workers.
 
 # Phase 4 — apply friction, positions, sources, metrics, carry-overs
 - [x] 1 Form friction: auto-normalised phone/email/ZIP/names, error toast + scroll, editable empty locked fields, optional work-auth/start/transport, one-tap consent, phone-first confirmed live.

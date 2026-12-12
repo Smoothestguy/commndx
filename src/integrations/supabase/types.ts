@@ -472,6 +472,11 @@ export type Database = {
           email_verified_until: string | null
           full_name: string
           id: string
+          invite_email_ok: boolean | null
+          invite_expires_at: string | null
+          invite_language: string | null
+          invite_sent_at: string | null
+          invite_text_ok: boolean | null
           invited_at: string
           invited_by: string | null
           last_sign_in_at: string | null
@@ -492,6 +497,11 @@ export type Database = {
           email_verified_until?: string | null
           full_name: string
           id?: string
+          invite_email_ok?: boolean | null
+          invite_expires_at?: string | null
+          invite_language?: string | null
+          invite_sent_at?: string | null
+          invite_text_ok?: boolean | null
           invited_at?: string
           invited_by?: string | null
           last_sign_in_at?: string | null
@@ -511,6 +521,11 @@ export type Database = {
           email_verified_until?: string | null
           full_name?: string
           id?: string
+          invite_email_ok?: boolean | null
+          invite_expires_at?: string | null
+          invite_language?: string | null
+          invite_sent_at?: string | null
+          invite_text_ok?: boolean | null
           invited_at?: string
           invited_by?: string | null
           last_sign_in_at?: string | null
@@ -1200,6 +1215,71 @@ export type Database = {
           },
           {
             foreignKeyName: "agency_worker_contacts_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agency_worker_onboarding: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          employer_ack_at: string | null
+          language: string | null
+          personnel_id: string
+          site_terms_accepted_at: string | null
+          site_terms_version: string | null
+          text_consent_at: string | null
+          text_scope: string | null
+          updated_at: string
+          vendor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          employer_ack_at?: string | null
+          language?: string | null
+          personnel_id: string
+          site_terms_accepted_at?: string | null
+          site_terms_version?: string | null
+          text_consent_at?: string | null
+          text_scope?: string | null
+          updated_at?: string
+          vendor_id: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          employer_ack_at?: string | null
+          language?: string | null
+          personnel_id?: string
+          site_terms_accepted_at?: string | null
+          site_terms_version?: string | null
+          text_consent_at?: string | null
+          text_scope?: string | null
+          updated_at?: string
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agency_worker_onboarding_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: true
+            referencedRelation: "personnel"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_worker_onboarding_personnel_id_fkey"
+            columns: ["personnel_id"]
+            isOneToOne: true
+            referencedRelation: "personnel_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agency_worker_onboarding_vendor_id_fkey"
             columns: ["vendor_id"]
             isOneToOne: false
             referencedRelation: "vendors"
@@ -17796,6 +17876,15 @@ export type Database = {
       }
       agency_worker_extras: { Args: { p_personnel: string }; Returns: Json }
       agency_worker_extras_save: {
+        Args: { p: Json; p_personnel: string }
+        Returns: Json
+      }
+      agency_worker_form: { Args: { p_personnel: string }; Returns: Json }
+      agency_worker_form_save: {
+        Args: { p: Json; p_personnel: string }
+        Returns: Json
+      }
+      agency_worker_form_submit: {
         Args: { p: Json; p_personnel: string }
         Returns: Json
       }

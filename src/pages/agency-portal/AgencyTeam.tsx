@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { CheckCircle2, Copy, UserPlus } from 'lucide-react';
+import { CheckCircle2, Copy, MessageSquare, UserPlus } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useAddAgencyWorker, useAgencyProfileLink, useAgencyTeam, useAgencyWorkerContact, type TeamPerson } from '@/hooks/useAgencyPortal';
+import { useAddAgencyWorker, useAgencyMe, useAgencyProfileLink, useAgencyTeam, useAgencyWorkerContact, type TeamPerson } from '@/hooks/useAgencyPortal';
+import { profileLinkMessage, smsHref } from '@/lib/agencyPortal';
 
 const GAP: Record<string, string> = { photo: 'Photo', biometric_consent: 'Photo consent', terms: 'Terms', zip: 'Home ZIP', sms_consent: 'Text consent', sex: 'Sex', shirt_size: 'Shirt size', boot_size: 'Boot size' };
 const missingText = (p: TeamPerson) => [
-  ...p.missing.filter((g) => g.gap !== 'sms_consent').map((g) => GAP[g.gap] ?? g.gap),
+  ...p.missing.filter((g) => g.gap !== 'sms_consent' && g.gap !== 'terms').map((g) => GAP[g.gap] ?? g.gap),
+  ...(p.onboarding?.completed_at ? [] : ['Site terms and final confirmation']),
   ...(p.extras ? [!p.extras.emergency && 'Emergency contact', !p.extras.languages.length && 'Languages', !p.extras.id_on_file && 'Government ID'].filter(Boolean) as string[] : []),
 ];
 const phoneText = (p: string) => (p.length === 10 ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : p);
@@ -23,6 +26,19 @@ export default function AgencyTeam() {
   const [form, setForm] = useState({ first: '', last: '', phone: '' });
   const [note, setNote] = useState<string | null>(null);
   const [shown, setShown] = useState<{ id: string; url: string } | null>(null);
+  const { user } = useAuth();
+  const me = useAgencyMe(user?.id);
+  const agencyName = me.data?.agency_name ?? 'Your agency';
+  // The agency sends the link from its own phone: the phone's share sheet when there is one, otherwise its texting app. Fairfield never texts it.
+  const textIt = (p: TeamPerson) => link.mutate(p.id, {
+    onSuccess: async (r) => {
+      const url = `${window.location.origin}${r.path}`, text = profileLinkMessage(agencyName, url);
+      setShown({ id: p.id, url });
+      if (typeof navigator.share === 'function') { try { await navigator.share({ text }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; } }
+      window.location.href = smsHref(p.phone, text);
+    },
+    onError: (err) => toast.error((err as Error).message),
+  });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault(); setNote(null);
@@ -49,7 +65,7 @@ export default function AgencyTeam() {
       <h1 className="text-2xl font-semibold">Team</h1>
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><UserPlus className="h-5 w-5" aria-hidden />Add a worker</CardTitle>
-          <CardDescription>Add each person once, with their own mobile number. Then send them their onboarding link. It opens our onboarding with your agency's name and logo, in English or Spanish.</CardDescription></CardHeader>
+          <CardDescription>Add each person once, with their own mobile number. Then send them their profile link. It opens your agency's own worker form, with your name and logo, in English or Spanish.</CardDescription></CardHeader>
         <CardContent>
           <form className="grid gap-3 sm:grid-cols-[1fr_1fr_12rem_auto] sm:items-end" onSubmit={submit}>
             <div className="space-y-1"><Label htmlFor="team-first">First name</Label><Input id="team-first" value={form.first} maxLength={60} required autoComplete="off" onChange={(e) => setForm({ ...form, first: e.target.value })} /></div>
@@ -76,7 +92,8 @@ export default function AgencyTeam() {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setEditing({ id: p.id, phone: p.phone ?? '', email: p.email ?? '' })}>{p.phone || p.email ? 'Edit contact' : 'Add contact'}</Button>
-                      <Button variant="outline" size="sm" className="min-h-10" disabled={link.isPending || !p.can_link} onClick={() => copy(p)}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy onboarding link</Button>
+                      <Button variant="outline" size="sm" className="min-h-10" disabled={link.isPending || !p.can_link} onClick={() => copy(p)}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy profile link</Button>
+                      <Button variant="outline" size="sm" className="min-h-10" disabled={link.isPending || !p.can_link} onClick={() => textIt(p)}><MessageSquare className="mr-1 h-4 w-4" aria-hidden />Text it to them</Button>
                     </div>
                   </div>
                   {editing?.id === p.id && (
@@ -107,7 +124,7 @@ export default function AgencyTeam() {
             })}</ul>}
         </>}
       </section>
-      <p className="text-sm text-muted-foreground">The link is personal: the worker confirms a code sent to their own mobile before anything is shown. There they add a photo with consent, sizes, an emergency contact, languages, certifications and a government ID. No tax form or bank details are asked: your agency is their employer. You see contact details only when your agency or the worker entered them.</p>
+      <p className="text-sm text-muted-foreground">The link is personal: the worker confirms a code sent to their own mobile before anything is shown. There they confirm their legal name and email, add a photo with consent, home ZIP, sizes, an emergency contact, languages, and optionally certifications and a photo ID, then accept the site terms. No tax form, bank details or pay are asked: your agency is their employer. "Text it to them" sends the link from your own phone; Fairfield Response Group does not text it. You see contact details only when your agency or the worker entered them.</p>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accountActions, canOpen, logoProblem } from "./agencyAccounts";
+import { accountActions, canOpen, inviteState, logoProblem } from "./agencyAccounts";
 
 describe("agency accounts", () => {
   test("recruiters open the team only; coordinators add hours and invoices; settings and accounts are for the agency admin", () => {
@@ -19,5 +19,13 @@ describe("agency accounts", () => {
     expect(logoProblem({ type: "image/png", size: 500_000 })).toBeNull();
     expect(logoProblem({ type: "image/svg+xml", size: 10 })).toContain("PNG");
     expect(logoProblem({ type: "image/jpeg", size: 2 * 1024 * 1024 + 1 })).toContain("2 MB");
+  });
+  test("invite status: Invited until it runs out, then Expired; Signed in once they have signed in", () => {
+    const now = Date.parse("2026-12-12T00:00:00Z");
+    expect(inviteState({ status: "invited", invite_expires_at: "2026-12-20T00:00:00Z" }, now)).toBe("invited");
+    expect(inviteState({ status: "invited", invite_expires_at: "2026-12-01T00:00:00Z" }, now)).toBe("expired");
+    expect(inviteState({ status: "invited", invite_expires_at: null }, now)).toBe("invited");
+    expect(inviteState({ status: "active", last_sign_in_at: "2026-12-02T00:00:00Z", invite_expires_at: "2026-12-01T00:00:00Z" }, now)).toBe("signed_in");
+    expect(inviteState({ status: "suspended" }, now)).toBeNull();
   });
 });

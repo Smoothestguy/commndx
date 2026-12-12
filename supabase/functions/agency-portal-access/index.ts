@@ -5,7 +5,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
-import { publicSiteUrl, sendTemplateEmail } from '../_shared/emailSend.ts';
+import { loadTemplate, publicSiteUrl, sendTemplateEmail, textNumber } from '../_shared/emailSend.ts';
+import { renderEmail } from '../_shared/emailTemplates.ts';
+import { INVITE_DAYS, INVITE_TEXT, inviteExpired } from '../_shared/agencyInvite.ts';
 import { clearCounters, clientIp, contactSubject, lockWait, sendWait, waitMinutes, wrongTry } from '../_shared/attemptLimits.ts';
 import { CODE_TTL_MS, MAX_ATTEMPTS, codeMessage, hashCode, normalizeContact } from '../_shared/contactVerification.ts';
 import { sendText } from '../_shared/twilioSend.ts';
@@ -17,6 +19,10 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('verify_phone'), email: z.string().min(3).max(255), verification_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }),
   z.object({ action: z.literal('resend_phone'), email: z.string().min(3).max(255) }),
   z.object({ action: z.literal('invite'), vendor_id: z.string().uuid(), email: z.string().min(3).max(255), full_name: z.string().trim().min(2).max(120), role: z.enum(['agency_admin', 'agency_coordinator', 'agency_recruiter']), phone: z.string().max(30).optional() }),
+  // Agency admin invitation: staff see the email and the text first, then press Send. Nothing goes out on its own.
+  z.object({ action: z.literal('invite_preview'), vendor_id: z.string().uuid(), full_name: z.string().trim().min(2).max(120), language: z.enum(['en', 'es']) }),
+  z.object({ action: z.literal('invite_send'), vendor_id: z.string().uuid(), id: z.string().uuid().optional(), email: z.string().min(3).max(255).optional(), full_name: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().max(30).optional(), language: z.enum(['en', 'es']) }),
   z.object({ action: z.literal('revoke'), id: z.string().uuid() }),
   z.object({ action: z.literal('accounts') }),
   z.object({ action: z.literal('request_account'), full_name: z.string().trim().min(2).max(120), email: z.string().min(3).max(255), role: z.enum(['agency_coordinator', 'agency_recruiter']) }),
@@ -29,12 +35,15 @@ const PURPOSE = 'agency_portal';
 
 async function portalUser(db: Db, email: string) {
   const { data, error } = await db.from('agency_portal_users')
-    .select('id, vendor_id, user_id, full_name, role, status, phone, email_verified_until, vendors!inner(name, is_staffing_agency, status, deleted_at)')
+    .select('id, vendor_id, user_id, full_name, role, status, phone, email_verified_until, invite_expires_at, vendors!inner(name, is_staffing_agency, status, deleted_at)')
     .eq('email', email).in('status', ['invited', 'active']).maybeSingle();
   if (error) throw error;
   // deno-lint-ignore no-explicit-any
   const v = (data as any)?.vendors;
   if (!data || !v?.is_staffing_agency || v.status !== 'active' || v.deleted_at) return null;
+  // An invitation that ran out before the first sign-in no longer works; staff press Resend.
+  // deno-lint-ignore no-explicit-any
+  if (inviteExpired(data as any)) return null;
   // deno-lint-ignore no-explicit-any
   return { ...(data as any), agency: String(v.name ?? '') };
 }
@@ -330,6 +339,52 @@ Deno.serve(async (req) => {
         invited = sent.ok; if (!sent.ok) console.error('[agency-portal-access] invite email failed', sent.error);
       }
       return json({ ok: true, status: 'approved', invited, test: agencyName.startsWith('ZZ TEST') });
+    }
+
+    if (v.action === 'invite_preview' || v.action === 'invite_send') {
+      const vendor = await db.from('vendors').select('id, name, is_staffing_agency, status, deleted_at').eq('id', v.vendor_id).maybeSingle();
+      if (vendor.error) throw vendor.error;
+      if (!vendor.data || vendor.data.deleted_at || vendor.data.status !== 'active') return json({ error: 'This vendor is not active' }, 409);
+      if (!vendor.data.is_staffing_agency) return json({ error: 'Mark this vendor as a staffing agency first' }, 409);
+      const agencyName = String(vendor.data.name ?? ''), link = `${publicSiteUrl()}/vendor/agency/login`, test = agencyName.startsWith('ZZ TEST');
+      const vars = (name: string) => ({ first_name: name.trim().split(/\s+/)[0], agency: agencyName, role: ROLE_NAME.agency_admin, link });
+      if (v.action === 'invite_preview') {
+        const mail = renderEmail('agency_portal_invite', v.language, await loadTemplate(db, 'agency_portal_invite'), vars(v.full_name));
+        return json({ email: { subject: mail.subject, text: mail.text }, text: INVITE_TEXT[v.language](agencyName, link, textNumber()), expires_days: INVITE_DAYS, test });
+      }
+      // Resend to an account that never signed in, or create the agency admin now.
+      // deno-lint-ignore no-explicit-any
+      let u: any = null;
+      if (v.id) {
+        const row = await db.from('agency_portal_users').select('id, email, full_name, phone, role, status').eq('id', v.id).eq('vendor_id', v.vendor_id).maybeSingle();
+        if (row.error) throw row.error;
+        if (!row.data) return json({ error: 'Not found' }, 404);
+        if (row.data.status !== 'invited') return json({ error: row.data.status === 'active' ? 'This person already signed in' : 'This account is not waiting for an invitation' }, 409);
+        u = row.data;
+      } else {
+        const email = normalizeContact('email', v.email ?? ''), phone = normalizeContact('phone', v.phone ?? '');
+        if (!email || !v.full_name) return json({ error: 'Enter a name and a valid email address' }, 400);
+        if (!phone) return json({ error: 'Enter a 10-digit mobile number: agency admins sign in with a second code by text' }, 400);
+        const taken = await emailTaken(email);
+        if (taken) return json({ error: taken }, 409);
+        const prof = await db.from('profiles').select('id').ilike('email', email).limit(1);
+        const ins = await db.from('agency_portal_users').insert({ vendor_id: v.vendor_id, email, full_name: v.full_name, role: 'agency_admin', phone, invited_by: caller.uid, user_id: prof.data?.[0]?.id ?? null }).select('id, email, full_name, phone, role, status').single();
+        if (ins.error) throw ins.error;
+        u = ins.data;
+        await audit(db, caller.uid, myEmail, 'agency_portal_user_invited', u.id, { vendor_id: v.vendor_id, role: 'agency_admin', invited_email: email });
+      }
+      const now = new Date();
+      let emailOk: boolean | null = null, textOk: boolean | null = null;
+      if (!test) { // made-up agencies are never emailed or texted
+        const sent = await sendTemplateEmail(db, 'agency_portal_invite', v.language, u.email, vars(u.full_name), {}, { idempotencyKey: `agency-admin-invite-${u.id}-${now.getTime()}` });
+        emailOk = sent.ok; if (!sent.ok) console.error('[agency-portal-access] invite email failed', sent.error);
+        const to = normalizeContact('phone', String(u.phone ?? ''));
+        if (to) { const t = await sendText(`+1${to}`, INVITE_TEXT[v.language](agencyName, link, textNumber())); textOk = t.ok; if (!t.ok) console.error('[agency-portal-access] invite text failed', t.error); }
+      }
+      const upd = await db.from('agency_portal_users').update({ invite_sent_at: now.toISOString(), invite_expires_at: new Date(now.getTime() + INVITE_DAYS * 86400000).toISOString(), invite_language: v.language, invite_email_ok: emailOk, invite_text_ok: textOk }).eq('id', u.id);
+      if (upd.error) throw upd.error;
+      await audit(db, caller.uid, myEmail, 'agency_admin_invite_sent', u.id, { vendor_id: v.vendor_id, language: v.language, email_ok: emailOk, text_ok: textOk, resend: !!v.id, test });
+      return json({ ok: true, id: u.id, email_ok: emailOk, text_ok: textOk, test });
     }
 
     if (v.action === 'invite') {

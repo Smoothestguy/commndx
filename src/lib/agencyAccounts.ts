@@ -26,3 +26,11 @@ export const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 export const logoProblem = (f: { type: string; size: number }): string | null =>
   !LOGO_TYPES.includes(f.type) ? 'Use a PNG, JPEG or WebP image.' : f.size > LOGO_MAX_BYTES ? 'The logo must be 2 MB or smaller.' : null;
+/** What the portal users list shows for an invitation: Invited, Signed in, or Expired (nobody signed in before it ran out). */
+export type InviteState = 'invited' | 'signed_in' | 'expired';
+export const INVITE_STATE: Record<InviteState, string> = { invited: 'Invited', signed_in: 'Signed in', expired: 'Expired' };
+export function inviteState(u: { status: AccountStatus; last_sign_in_at?: string | null; invite_expires_at?: string | null }, now = Date.now()): InviteState | null {
+  if (u.status === 'suspended' || u.status === 'revoked') return null;
+  if (u.status === 'active' || u.last_sign_in_at) return 'signed_in';
+  return u.invite_expires_at && new Date(u.invite_expires_at).getTime() < now ? 'expired' : 'invited';
+}

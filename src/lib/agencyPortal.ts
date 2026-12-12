@@ -43,3 +43,10 @@ export async function buildAgencyPortalWorkbook(rows: AgencyWeekRow[], start: st
   [28,14,30,12].forEach((w,i)=>detail.getColumn(i+1).width=w);detail.getColumn(4).numFmt='0.00';
   return wb;
 }
+/** What the agency sends its worker from its own phone, in both languages (the agency does not know which the worker reads). */
+export const profileLinkMessage = (agency: string, url: string) => `${agency}: complete your worker profile here / complete su perfil de trabajador aquí: ${url}`;
+/** Opens the phone's texting app with the message ready; the number is the one the agency typed, when it has one. */
+export const smsHref = (phone: string | null | undefined, text: string) => {
+  const d = (phone ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return `sms:${d.length === 10 ? `+1${d}` : ''}?&body=${encodeURIComponent(text)}`;
+};

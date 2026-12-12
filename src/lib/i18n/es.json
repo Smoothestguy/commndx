@@ -1339,7 +1339,11 @@
   "Could not save. Try again.": "No se pudo guardar. Inténtalo de nuevo.",
   "No se pudo guardar. Inténtalo de nuevo.": "No se pudo guardar. Inténtalo de nuevo.",
   "Registrado": "Registrado",
-  "Otro": "Otro"
+  "Otro": "Otro",
+  "Add a copy (optional)": "Agregar una copia (opcional)",
+  "Replace the copy": "Reemplazar la copia",
+  "Agregar una copia (opcional)": "Agregar una copia (opcional)",
+  "Reemplazar la copia": "Reemplazar la copia"
  },
  "patterns": {
   "(XXX) XXX-{0}": "(XXX) XXX-{0}",
