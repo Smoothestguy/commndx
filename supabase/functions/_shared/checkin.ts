@@ -23,6 +23,20 @@ export function checkinTimeline(startAt: number, addedAt: number, h: CheckinHour
   return { required: true, lateAdd: false, opensAt: Math.max(startAt - h.open * H, addedAt), remindAt: later(startAt - h.remind * H), finalAt: later(startAt - h.final * H), deadlineAt: deadline };
 }
 
+/**
+ * A check-in whose shift start moved (staff set Day or Night, or the site's shift times changed): the new times, or
+ * null when nothing moved. Messages already sent stay sent, so nobody is texted twice; someone still booked gets the
+ * same last-minute allowance as a late add, so an earlier start never unassigns them on the spot.
+ */
+export function retimeCheckin(row: { status: string; start_at: string }, startAt: number, now: number, h: CheckinHours = CHECKIN_DEFAULTS): Record<string, unknown> | null {
+  if (Date.parse(row.start_at) === startAt || startAt <= now) return null;
+  if (!['booked', 'checked_in', 'kept', 'not_required'].includes(row.status)) return null;
+  const iso = (n: number | null) => (n == null ? null : new Date(n).toISOString());
+  if (row.status !== 'booked') return { start_at: iso(startAt) };
+  const t = checkinTimeline(startAt, now, h);
+  return { start_at: iso(startAt), status: t.required ? 'booked' : 'not_required', opens_at: iso(t.opensAt), remind_at: iso(t.remindAt), final_at: iso(t.finalAt), deadline_at: iso(t.deadlineAt), late_add: t.lateAdd };
+}
+
 export type CheckinState = {
   status: string; opensAt: number; remindAt: number | null; finalAt: number | null; deadlineAt: number;
   openSent: boolean; reminderSent: boolean; finalSent: boolean; delivered: boolean; callListed: boolean;

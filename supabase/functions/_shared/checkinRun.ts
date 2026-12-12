@@ -4,7 +4,7 @@
 // `dry` changes nothing. `sink` (test sites only) records every step and message but never contacts anyone.
 import { shiftAt, workerShift } from './rosterRules.ts';
 import { locationZone, dayLabel, zoneLabel } from './locationTime.ts';
-import { checkinTimeline, nextCheckinStep, inQuietHours, type CheckinHours, type Step } from './checkin.ts';
+import { checkinTimeline, nextCheckinStep, inQuietHours, retimeCheckin, type CheckinHours, type Step } from './checkin.ts';
 import { renderShortText, type TextKey, type TextLang } from './shortTexts.ts';
 import { sendText, toE164, siteUrl } from './twilioSend.ts';
 import { sendTemplateEmail, personLanguage } from './emailSend.ts';
@@ -76,6 +76,13 @@ export async function runCheckins(db: Db, o: RunOptions) {
       const who = shortName(p);
       let row = rows.find((r) => r.location_assignment_id === a.id && r.start_date === startDate);
       let moved = false;
+      // Staff changed this person's shift (or the site's shift times moved): the open check-in follows the new start on this run.
+      const retimed = row ? retimeCheckin(row as { status: string; start_at: string }, startAt, o.now, hours) : null;
+      if (row && retimed) {
+        if (write && row.id) must(await db.from('assignment_checkins').update({ ...retimed, updated_at: nowIso }).eq('id', row.id));
+        Object.assign(row, retimed);
+        actions.push({ location: l.name, person: who, step: 'shift changed: check-in re-timed', channels: [] });
+      }
 
       if (!row) {
         if (worked.has(p.id)) continue; // already worked here: not a first day

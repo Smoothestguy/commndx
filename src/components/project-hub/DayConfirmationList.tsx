@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { CREW_LABEL, CREW_RANK, CREW_SHORT, crewCounts, crewOf, type CrewFilter } from '@/lib/shiftCrew';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -22,6 +23,8 @@ export function useDayResolutions(locationId: string, day: string) {
 
 export type DayRow = {
   id: string; name: string; role: string | null; shift: string; status: DayStatus;
+  /** The crew on their roster entry (day / night); empty while no shift is set. Sections and the shift filter use it. */
+  crew?: 'day' | 'night' | null;
   /** "Auto — clocked in 0658 · geofence", "Manual — Jaime 0710", or what the link says ("Link opened", "Text sent 12/10"). */
   how: string; last: string; lastWarn?: boolean;
   link: LinkStatus | null; hasStay: boolean; onRoster: boolean; resolutionId?: string; declineReason?: string | null; needsRide?: boolean | null; signatureMissing?: boolean; demobilized?: boolean;
@@ -49,7 +52,13 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
   const [agencyFilter, setAgencyFilter] = useState('all');
   const agencyNames = useMemo(() => agenciesAmong(rows.map(r => r.id), kinds), [rows, kinds]);
   const agencyPick = agencyFilter === 'all' || agencyFilter === 'none' || agencyNames.includes(agencyFilter) ? agencyFilter : 'all';
-  const groups = useMemo(() => DAY_GROUPS.map(g => ({ ...g, rows: rows.filter(r => g.statuses.includes(r.status) && matchesAgency(r.id, agencyPick, kinds)).sort((a, b) => a.name.localeCompare(b.name)) })).filter(g => g.rows.length), [rows, agencyPick, kinds]);
+  const [crewFilter, setCrewFilter] = useState<CrewFilter>('all');
+  const rosterRows = rows.filter(r => r.onRoster);
+  const crewN = crewCounts(rosterRows, r => r.crew);
+  const showCrew = crewN.day + crewN.night > 0;
+  const crewPick: CrewFilter = showCrew ? crewFilter : 'all';
+  const groups = useMemo(() => DAY_GROUPS.map(g => ({ ...g, rows: rows.filter(r => g.statuses.includes(r.status) && matchesAgency(r.id, agencyPick, kinds) && (crewPick === 'all' || (r.onRoster && crewOf(r.crew) === crewPick)))
+    .sort((a, b) => CREW_RANK[crewOf(a.crew)] - CREW_RANK[crewOf(b.crew)] || a.name.localeCompare(b.name)) })).filter(g => g.rows.length), [rows, agencyPick, kinds, crewPick]);
   const selectable = (r: DayRow) => r.onRoster && r.status !== 'on_site';
   const selected = sel.filter(id => rows.some(r => r.id === id && selectable(r)));
   const notConfirmed = rows.filter(r => r.status === 'not_confirmed' && r.onRoster).map(r => r.id);
@@ -81,15 +90,20 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
       {[['all', 'Everyone'], ...agencyNames.map(n => [n, `Agency: ${n}`]), ['none', 'Not agency']].map(([value, label]) => (
         <Button key={value} type="button" size="sm" variant={agencyPick === value ? 'default' : 'outline'} aria-pressed={agencyPick === value} className="min-h-11 max-w-full whitespace-normal break-words text-left sm:min-h-9" onClick={() => setAgencyFilter(value)}>{label}</Button>))}
     </div>}
-    {rows.length === 0 ? <p className="text-sm text-muted-foreground">No one is assigned to this location on this day.</p> : groups.length === 0 ? <p className="text-sm text-muted-foreground">Nobody matches this agency filter.</p> : groups.map(g => (
+    {showCrew && <div role="group" aria-label="Filter day list by shift" className="flex flex-wrap gap-2" data-testid="day-shift-filter">
+      {([['all', `All shifts ${rosterRows.length}`], ['day', `${CREW_SHORT.day} ${crewN.day}`], ['night', `${CREW_SHORT.night} ${crewN.night}`], ...(crewN.unset ? [['unset', `${CREW_SHORT.unset} ${crewN.unset}`]] : [])] as [CrewFilter, string][]).map(([value, label]) => (
+        <Button key={value} type="button" size="sm" variant={crewPick === value ? 'default' : 'outline'} aria-pressed={crewPick === value} className="min-h-11 sm:min-h-9" onClick={() => setCrewFilter(value)}>{label}</Button>))}
+    </div>}
+    {rows.length === 0 ? <p className="text-sm text-muted-foreground">No one is assigned to this location on this day.</p> : groups.length === 0 ? <p className="text-sm text-muted-foreground">Nobody matches these filters.</p> : groups.map(g => (
       <div key={g.key} className="rounded-md border" data-group={g.key}>
         <div className="flex items-center gap-2 border-b bg-muted/40 px-3 py-1.5">
           {canWrite && g.rows.some(selectable) && <Checkbox aria-label={`Select all ${g.label}`} checked={g.rows.filter(selectable).every(r => selected.includes(r.id))}
             onCheckedChange={v => setSel(s => v ? [...new Set([...s, ...g.rows.filter(selectable).map(r => r.id)])] : s.filter(id => !g.rows.some(r => r.id === id)))} />}
           <h3 className="text-sm font-semibold">{g.label} · {g.rows.length}</h3>
         </div>
-        <ul className="divide-y">{g.rows.map(r => (
-          <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2" data-person={r.id} data-status={r.status}>
+        <ul className="divide-y">{g.rows.map((r, i) => { const k = crewOf(r.crew); const split = showCrew && new Set(g.rows.map(x => crewOf(x.crew))).size > 1 && (i === 0 || crewOf(g.rows[i - 1].crew) !== k); return (<Fragment key={r.id}>
+          {split && <li className="bg-muted/20 px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground" data-crew-section={k}>{CREW_LABEL[k]} · {g.rows.filter(x => crewOf(x.crew) === k).length}</li>}
+          <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2" data-person={r.id} data-status={r.status}>
             {canWrite && selectable(r) && <Checkbox aria-label={`Select ${r.name}`} checked={selected.includes(r.id)} onCheckedChange={v => setSel(s => v ? [...s, r.id] : s.filter(x => x !== r.id))} />}
             <div className="min-w-0 flex-1 basis-48">
               <p className="truncate text-sm font-medium">{r.name || 'Unnamed'}{r.role && <span className="font-normal text-muted-foreground"> · {r.role}</span>}{r.shift && <span className="font-normal text-muted-foreground"> · {r.shift}</span>}</p>
@@ -110,7 +124,7 @@ export function DayConfirmationList({ rows, summary, canWrite, canMark, busy, on
               <DropdownMenuItem asChild className="min-h-10"><Link to={`/personnel/${r.id}`}>Open profile</Link></DropdownMenuItem>
             </DropdownMenuContent></DropdownMenu>
           </li>
-        ))}</ul>
+        </Fragment>); })}</ul>
       </div>
     ))}
   </section>;

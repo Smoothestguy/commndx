@@ -104,7 +104,9 @@ Deno.serve(async (req) => {
         report_at: c.report_at, zone,
         shifts,
         status: confirmStatus({ ...c, opened_at: c.opened_at ?? 'now' }),
-        shift_choice: c.shift_choice,
+        // The shift on the roster entry (staff set it, or the worker picked it earlier) is shown, not asked again.
+        shift_choice: asg.data.shift_choice ?? c.shift_choice,
+        shift_set: !!asg.data.shift_choice,
         needs_ride: c.needs_ride,
         info_saved: !!c.info_saved_at,
         checkin: checkinOut,
@@ -165,7 +167,8 @@ Deno.serve(async (req) => {
     }
 
     if (v.action === 'receive') {
-      const shift = shifts.length > 1 ? v.shift : 'day';
+      // A shift already on the roster entry stands: the worker can pick only while it is not set.
+      const shift = asg.data.shift_choice ?? (shifts.length > 1 ? v.shift : 'day');
       if (!shift) return json({ error: 'shift_required' }, 400);
       const u = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, shift_choice: shift, updated_at: now }).eq('id', c.id);
       if (u.error) throw u.error;

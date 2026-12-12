@@ -19226,6 +19226,10 @@ export type Database = {
         Returns: Json
       }
       score_application: { Args: { p_application_id: string }; Returns: Json }
+      set_assignment_shift: {
+        Args: { p_assignments: string[]; p_location: string; p_shift: string }
+        Returns: number
+      }
       set_email_opt_out: {
         Args: { p_email: string; p_out: boolean }
         Returns: number

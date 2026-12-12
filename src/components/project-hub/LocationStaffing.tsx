@@ -1,4 +1,5 @@
 import { LocationRoster } from "./LocationRoster";
+import { ShiftCrew } from "./ShiftCrew";
 import { SizeSummary } from '@/components/personnel/SizeSummary';
 import { LocationRosterBoard } from "./LocationRosterBoard";
 import { LocationDayAttendance, type CrewGear } from "./LocationDayAttendance";
@@ -237,6 +238,7 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
   return (
     <div className={crewMode ? "space-y-2" : "pt-2 border-t space-y-2"}>
       {board && projectId && <LocationRosterBoard projectId={projectId} locationId={locationId} locationName={locationName ?? 'this site'} summary={summary} assignments={assignments} canWrite={canWrite} onAssign={(role) => { setReplacementRole(role); setAsgOpen(true); }} />}
+      {crewMode && <ShiftCrew locationId={locationId} canWrite={canWrite} />}
       {board && <h2 className="font-semibold pt-2">Day list</h2>}
       {crewMode ? <><SizeSummary className="mb-2" people={[...assignedIds].map(id => gear[id])} /><LocationDayAttendance projectId={projectId || ''} locationId={locationId} timezone={timezone} canWrite={canWrite} crew={{ agencies, phones, gear, assignments, onText: setTextIds, header: tools, onAssign: () => setAsgOpen(true), onRequirements: () => setReqOpen(true) }} /></> : <><div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium whitespace-nowrap">Staffed {assigned}/{needed}{(summary?.pending ?? 0) > 0 && <span className="ml-1 text-xs font-normal text-warning">· {summary?.pending} pending onboarding</span>}{assignments.some(a=>a.demobilized)&&<span className="ml-1 text-xs font-normal text-muted-foreground">· {assignments.filter(a=>a.demobilized).length} unassigned from project, not counted</span>}</span>
@@ -248,6 +250,7 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
           </div>
         )}
       </div>
+      <ShiftCrew locationId={locationId} canWrite={canWrite} />
       <LocationRoster locationId={locationId} projectId={projectId} timezone={timezone} mobeDate={mobeDate} canWrite={canWrite} assignments={assignments} reqRoles={reqRoles}
         byRole={summary?.byRole ?? {}} agencies={agencies} phones={phones} texted={texted} onText={setTextIds} onLog={setLogFor} onExpense={setExpenseFor} onUnassign={removePerson} /></>}
       {canWrite && <RequirementsDialog locationId={locationId} open={reqOpen} onOpenChange={setReqOpen} />}

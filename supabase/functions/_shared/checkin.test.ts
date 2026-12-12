@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert';
-import { approvalText, approveProblem, canApprove, quietEndsAt, canKeepAnyway, checkinTimeline, inQuietHours, mayGetSignInTexts, nextCheckinStep, type CheckinState } from './checkin.ts';
+import { approvalText, approveProblem, canApprove, quietEndsAt, canKeepAnyway, checkinTimeline, retimeCheckin, inQuietHours, mayGetSignInTexts, nextCheckinStep, type CheckinState } from './checkin.ts';
 import { SHORT_TEXTS, TEXT_KEYS, gsm7Length, renderShortText, shortTextProblems } from './shortTexts.ts';
 
 const H = 3600_000, start = Date.parse('2026-12-12T11:00:00Z'); // 0600 Eastern
@@ -109,4 +109,27 @@ Deno.test('a text held in quiet hours goes out at 7 AM at the site', () => {
   assertEquals(new Date(quietEndsAt(Date.parse('2026-12-12T03:30:00Z'), z)).toISOString(), '2026-12-12T12:00:00.000Z'); // 10:30 PM -> 7 AM ET
   assertEquals(new Date(quietEndsAt(Date.parse('2026-12-12T10:10:00Z'), z)).toISOString(), '2026-12-12T12:00:00.000Z'); // 5:10 AM -> 7 AM ET
   assertEquals(inQuietHours(quietEndsAt(Date.parse('2026-12-12T03:30:00Z'), 'America/Chicago'), 'America/Chicago'), false);
+});
+
+Deno.test('a staff shift change re-times the open check-in on the next run, without unassigning on the spot', () => {
+  const hr = 3600_000, now = Date.parse('2026-12-12T15:00:00Z');
+  const dayStart = Date.parse('2026-12-14T12:00:00Z'), nightStart = Date.parse('2026-12-15T00:00:00Z');
+  const at = (n: number) => new Date(n).toISOString();
+  // Nothing moved: nothing to do.
+  assertEquals(retimeCheckin({ status: 'booked', start_at: at(dayStart) }, dayStart, now), null);
+  // Day -> Night: the start and the deadline both move later.
+  const later = retimeCheckin({ status: 'booked', start_at: at(dayStart) }, nightStart, now)!;
+  assertEquals(later.start_at, at(nightStart));
+  assertEquals(later.status, 'booked');
+  assertEquals(later.deadline_at, at(checkinTimeline(nightStart, now).deadlineAt));
+  // Night -> Day inside the old deadline: they get the last-minute allowance, never a deadline already in the past.
+  const soon = now + 6 * hr;
+  const earlier = retimeCheckin({ status: 'booked', start_at: at(soon + 12 * hr) }, soon, now)!;
+  assertEquals(earlier.status, 'booked');
+  assertEquals(Date.parse(earlier.deadline_at as string) > now, true);
+  // Already checked in or approved: only the start moves; a finished or cancelled check-in is left alone.
+  assertEquals(retimeCheckin({ status: 'checked_in', start_at: at(dayStart) }, nightStart, now), { start_at: at(nightStart) });
+  assertEquals(retimeCheckin({ status: 'kept', start_at: at(dayStart) }, nightStart, now), { start_at: at(nightStart) });
+  assertEquals(retimeCheckin({ status: 'unassigned_no_checkin', start_at: at(dayStart) }, nightStart, now), null);
+  assertEquals(retimeCheckin({ status: 'booked', start_at: at(dayStart) }, now - hr, now), null);
 });

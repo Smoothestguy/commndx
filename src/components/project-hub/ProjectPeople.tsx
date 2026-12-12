@@ -1,3 +1,4 @@
+import { ShiftCrew } from "./ShiftCrew";
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -212,6 +213,7 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
                 <span className="font-normal text-muted-foreground">{b.active.length} active{b.pending.length ? ` · ${b.pending.length} pending onboarding` : ""}</span>
               </h3>
               <div className="px-3 pt-2"><SizeSummary people={[...b.active, ...b.pending]} /></div>
+              <div className="px-3 pt-2"><ShiftCrew locationId={b.locationId} canWrite={canManage} /></div>
               <ul className="divide-y">{b.active.map((a) => <PersonRow key={a.id} a={a} agency={agencyLabel(kinds?.[a.personnel_id])} />)}</ul>
               {b.pending.length > 0 && <>
                 <p className="border-t bg-muted/40 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Pending onboarding</p>

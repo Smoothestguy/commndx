@@ -27,7 +27,7 @@ type Shift = { key: "day" | "night"; start: string; end: string };
 type Info = {
   ok: true; first_name: string; location: { name: string; address: string }; role: string | null; report: string | null; report_at?: string | null; zone?: string; shifts: Shift[];
   checkin?: Checkin | null;
-  status: "sent" | "opened" | "confirmed" | "declined"; shift_choice: "day" | "night" | null; needs_ride: boolean | null; info_saved: boolean;
+  status: "sent" | "opened" | "confirmed" | "declined"; shift_choice: "day" | "night" | null; /** Staff (or an earlier pick) already set the shift: shown, not asked. */ shift_set?: boolean; needs_ride: boolean | null; info_saved: boolean;
   profile: { shirt_size: string | null; pants_waist: string | null; pants_length: string | null; boot_size: string | null; own_ppe: string[]; emergency_name: string; emergency_phone: string };
 };
 
@@ -166,6 +166,7 @@ export default function AssignmentConfirm() {
   const confirmed = info.status === "confirmed";
   const shiftLabel = (s: Shift) => `${s.key === "day" ? t.day : t.night} ${mil(s.start)}–${mil(s.end)}`;
   const chosen = info.shifts.find((s) => s.key === (info.shift_choice ?? "day"));
+  const askShift = info.shifts.length > 1 && !info.shift_set;
 
   return shell(
     <>
@@ -182,7 +183,7 @@ export default function AssignmentConfirm() {
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
             {info.report && <><dt className="text-muted-foreground">{t.report}</dt><dd className="font-medium" data-testid="confirm-report">{reportText(info, lang) ?? info.report}</dd></>}
             {info.role && <><dt className="text-muted-foreground">{t.role}</dt><dd className="font-medium">{info.role}</dd></>}
-            {(info.shifts.length === 1 || confirmed) && chosen && <><dt className="text-muted-foreground">{t.shift}</dt><dd className="font-medium" data-testid="confirm-shift">{shiftLabel(chosen)}</dd></>}
+            {(!askShift || confirmed) && chosen && <><dt className="text-muted-foreground">{t.shift}</dt><dd className="font-medium" data-testid="confirm-shift">{shiftLabel(chosen)}</dd></>}
           </dl>
         </CardContent>
       </Card>
@@ -194,9 +195,9 @@ export default function AssignmentConfirm() {
           <p className="font-medium">{t.declined}</p>
           <p className="text-sm text-muted-foreground">{t.declinedCall} {phoneLink}</p>
         </CardContent></Card>
-      ) : (ci?.status === "booked" || ci?.status === "kept") && info.shifts.length < 2 ? null : !confirmed ? (
+      ) : (ci?.status === "booked" || ci?.status === "kept") && !askShift ? null : !confirmed ? (
         <Card><CardContent className="space-y-4 p-5">
-          {info.shifts.length > 1 && (
+          {askShift && (
             <div className={cn(shiftError && "rounded-lg border-2 border-destructive p-3")}>
               <ChipGroup label={t.pickShift} value={shift} onChange={(v) => { setShift(v as "day" | "night" | ""); setShiftError(false); }}
                 options={info.shifts.map((s) => ({ value: s.key, label: shiftLabel(s) }))} />
@@ -204,7 +205,7 @@ export default function AssignmentConfirm() {
             </div>
           )}
           <Button size="lg" className="h-14 w-full text-lg font-semibold text-black" disabled={receive.isPending} data-testid="confirm-received"
-            onClick={() => { if (info.shifts.length > 1 && !shift) { setShiftError(true); return; } receive.mutate(); }}>
+            onClick={() => { if (askShift && !shift) { setShiftError(true); return; } receive.mutate(); }}>
             {receive.isPending && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}{t.confirm}
           </Button>
           {receive.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}

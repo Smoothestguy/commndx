@@ -1324,6 +1324,13 @@
       "when": 1797036069903,
       "tag": "0188_people_lists_office_staff_only",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1797042367899,
+      "tag": "0189_set_assignment_shift",
+      "breakpoints": true
     }
   ]
 }

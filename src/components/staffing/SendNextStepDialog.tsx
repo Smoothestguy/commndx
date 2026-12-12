@@ -56,7 +56,9 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
   const [shift, setShift] = useState<"own" | "day" | "night">("own");
   const [report, setReport] = useState(""); // site-local date-time typed by staff; empty = each person's own
   const [lines, setLines] = useState<Lines>(ALL_LINES);
-  useEffect(() => { if (open) { setShift("own"); setReport(""); setLines(ALL_LINES); } }, [open, locationId]);
+  // "Only Day" / "Only Night": each crew gets its own message and report time. People with no shift set are left out of both.
+  const [crew, setCrew] = useState<"all" | "day" | "night">("all");
+  useEffect(() => { if (open) { setShift("own"); setReport(""); setLines(ALL_LINES); setCrew("all"); } }, [open, locationId]);
   const [zoneSeen, setZoneSeen] = useState("America/Chicago");
   const reportIso = report ? locationTimeIso(report.split("T")[0], report.split("T")[1] || "", zoneSeen) : null;
   const opts = useMemo(() => ({ ...(shift !== "own" ? { shift } : {}), ...(reportIso ? { report_at: reportIso } : {}), ...lines }), [shift, reportIso, lines]);
@@ -82,7 +84,11 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
   const hasArrival = arrivalPeople.length > 0;
   const noShift = arrivalPeople.filter((p) => !p.shift).length;
   const defaults = [...new Set(arrivalPeople.map((p) => p.report_at).filter((d): d is string => !!d))].sort().slice(0, 3);
-  const chosen = (g: Group) => g.people.filter((p) => (p.text || p.email) && !off.has(p.personnel_id));
+  const crewOn = shift === "own" ? crew : "all";
+  const inCrew = (p: Person) => crewOn === "all" || p.shift === crewOn;
+  const reachable = groups.flatMap((g) => g.people).filter((p) => p.text || p.email);
+  const crewCount = { day: reachable.filter((p) => p.shift === "day").length, night: reachable.filter((p) => p.shift === "night").length };
+  const chosen = (g: Group) => g.people.filter((p) => (p.text || p.email) && !off.has(p.personnel_id) && inCrew(p));
   const total = groups.reduce((n, g) => n + chosen(g).length, 0);
   const problems = Object.fromEntries(groups.map((g) => [g.key, chosen(g).some((p) => p.text) ? stepTextProblem(texts[g.key] ?? g.text, g.stage) : null]));
   const blocked = Object.values(problems).some(Boolean);
@@ -167,6 +173,15 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                   )}
                 </section>
               )}
+              {shift === "own" && reachable.length > 1 && (data?.shifts?.length ?? 0) > 1 && crewCount.day + crewCount.night > 0 && (
+                <section aria-label="Send to" className="space-y-1" data-testid="crew-filter">
+                  <div role="group" aria-label="Which crew gets this message" className="flex flex-wrap gap-2">
+                    {([["all", `Everyone (${reachable.length})`], ["day", `Only Day (${crewCount.day})`], ["night", `Only Night (${crewCount.night})`]] as const).map(([value, label]) => (
+                      <Button key={value} type="button" size="sm" variant={crewOn === value ? "default" : "outline"} aria-pressed={crewOn === value} className="min-h-11" disabled={value !== "all" && crewCount[value] === 0} onClick={() => setCrew(value)}>{label}</Button>))}
+                  </div>
+                  {crewOn !== "all" && <p className="text-xs text-muted-foreground">Only the {crewOn} crew is ticked, so they get their own report time. People with no shift set are left out.</p>}
+                </section>
+              )}
               {preview.data?.quiet && <p className="flex items-start gap-2 rounded-md border p-2 text-xs text-muted-foreground"><Moon className="mt-0.5 h-3.5 w-3.5 shrink-0" />Quiet hours at the site (9 PM–7 AM): texts are held. Send again after 7 AM.</p>}
               {preview.data?.test_site && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Test site: nothing can be sent from it.</p>}
               {groups.map((g) => {
@@ -181,7 +196,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                     {anyEmail && <p className="text-xs text-muted-foreground">The email uses the wording saved in Settings → Emails ({g.stage === "onboarding" ? "Onboarding link" : "Booked on a site"}).</p>}
                     <ul className="space-y-1">
                       {g.people.map((p) => {
-                        const can = p.text || p.email;
+                        const can = (p.text || p.email) && inCrew(p);
                         return (
                           <li key={p.personnel_id}>
                             <label className="flex min-h-11 items-start gap-2 text-sm">

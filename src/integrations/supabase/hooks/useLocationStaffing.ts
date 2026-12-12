@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { onboardingStage, type OnboardingStage } from "@/lib/applicationTabs";
+import { shiftOptions } from "../../../../supabase/functions/_shared/assignmentConfirm";
 
 export interface LocationRequirement {
   id: string;
@@ -15,7 +16,7 @@ export interface LocationRequirement {
 }
 
 export interface LocationAssignment {
-  /** Day/night picked by the worker through the assignment confirmation link. */
+  /** Day or night crew: set by staff on the roster, or picked by the worker on their assignment page while it was not set. */
   shift_choice?: "day" | "night" | null;
   /** The person's own report date; the site start date applies when empty. */
   report_date?: string | null;
@@ -260,6 +261,40 @@ export function useSetMission() {
     },
     onSuccess: inv,
     onError: (e: any) => toast.error(e?.message ?? "Failed to save mission"),
+  });
+}
+
+/** The site's own shifts (location times first, then the project's). Night exists only when its start time is set. */
+export function useSiteShifts(locationId?: string) {
+  return useQuery({
+    queryKey: ["site-shifts", locationId], enabled: !!locationId, staleTime: 30_000,
+    queryFn: async () => {
+      const cols = "day_shift_start,night_shift_start,day_shift_end,night_shift_end";
+      const { data: l, error } = await db.from("project_locations").select(`${cols},project_id`).eq("id", locationId).maybeSingle();
+      if (error) throw error;
+      if (!l) return [];
+      const { data: p, error: pErr } = await db.from("projects").select(cols).eq("id", l.project_id).maybeSingle();
+      if (pErr) throw pErr;
+      return shiftOptions(l, p ?? {});
+    },
+  });
+}
+
+/** Staff set Day or Night for one or many roster entries. Admin/manager only (checked on the server), logged, never texts anyone. */
+export function useSetShift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ location_id, ids, shift }: { location_id: string; ids: string[]; shift: "day" | "night" }) => {
+      const { data, error } = await db.rpc("set_assignment_shift", { p_location: location_id, p_assignments: ids, p_shift: shift });
+      if (error) throw error;
+      return { changed: (data as number) ?? 0, shift };
+    },
+    onSuccess: ({ changed, shift }, v) => {
+      qc.invalidateQueries({ queryKey: asgKey(v.location_id) });
+      for (const key of ["assignment-confirmations", "project-people", "checkin-panel", "arrival-panel"]) qc.invalidateQueries({ queryKey: [key] });
+      toast.success(changed ? `${shift === "night" ? "Night" : "Day"} shift set for ${changed === 1 ? "1 person" : `${changed} people`}. No text was sent.` : "Already on that shift.");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Could not set the shift"),
   });
 }
 

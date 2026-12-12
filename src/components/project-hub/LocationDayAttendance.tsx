@@ -38,7 +38,7 @@ import { MessageSquare, MoreHorizontal } from 'lucide-react';
 import { useMobeRows } from '@/components/signin/MobeSection';
 import { PersonnelBulkActions } from '@/components/personnel/PersonnelBulkActions';
 import { useSetStatus } from '@/integrations/supabase/hooks/usePersonnelStatus';
-import { useEndAssignment, type LocationAssignment } from '@/integrations/supabase/hooks/useLocationStaffing';
+import { useEndAssignment, useLocationAssignments, type LocationAssignment } from '@/integrations/supabase/hooks/useLocationStaffing';
 import { crewDaySummary, headcountLine, presenceOnlyCount } from '@/lib/crewSummary';
 import { loadExpectedDay, expectedTotal } from '@/lib/locationExpected';
 import { isShortStay, pickExpected, resolveRole, overlappingStays } from '@/lib/staffingBreakdown';
@@ -247,6 +247,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const columns: EnhancedColumn<AttendanceRow>[] = [
     { key: 'name', header: 'Person', width: 250, render: r => <span>{r.name || 'Unnamed'} {r.demobilized && <Badge variant="outline">Unassigned from project</Badge>}</span> },
     { key: 'role', header: 'Position' },
+    { key: 'shiftChoice', header: 'Shift', width: 80, getValue: r => { const c = shiftChoiceOf(r.id); return c ? (c === 'night' ? 'Night' : 'Day') : ''; } },
     { key: 'in', header: 'In', getValue: r => r.stays[0] ? hm(r.stays[0].in_at, tz) : '—', render: r => { const st=r.stays[0]; return <span title={punchTimeDetail(st?.actual_in_at,st?.in_at,tz)}>{st ? hm(st.in_at,tz) : '—'}</span>; } },
     { key: 'out', header: 'Out', getValue: r => { const last = r.stays.at(-1); return last ? last.out_at ? displayClock(last.out_at, tz, last.in_at) : 'open' : '—'; }, render: r => { const st=r.stays.at(-1); return <span title={punchTimeDetail(st?.actual_out_at,st?.out_at,tz)}>{st ? st.out_at ? displayClock(st.out_at,tz,st.in_at) : 'open' : '—'}</span>; } },
     { key: 'status', header: 'Status', width: 300,
@@ -306,6 +307,9 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const { data: projectRow } = useProject(crew ? projectId : '');
   const { data: projLocations } = useProjectLocations(crew ? projectId : '');
   const endAssignment = useEndAssignment();
+  const siteAssignments = useLocationAssignments(locationId);
+  /** The shift on the roster entry (set by staff, or picked by the worker while it was empty) wins; the link's own answer is only a fallback. */
+  const shiftChoiceOf = (id: string): 'day' | 'night' | null => siteAssignments.data?.find(a => a.personnel_id === id)?.shift_choice ?? confirmations.data?.[id]?.shift_choice ?? null;
   const pad = (iso: string | null | undefined) => iso ? hm(iso, tz) : '';
   const saveIn = async (r: AttendanceRow, v: string) => {
     const st = r.stays[0];
@@ -361,7 +365,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const markOnSite = async (ids: string[]) => {
     const loc = projLocations?.find(l => l.id === locationId) as any;
     // Each person gets the shift they picked on their confirmation link (or their assignment); day shift otherwise.
-    const shiftOf = (id: string): 'day' | 'night' => (confirmations.data?.[id]?.shift_choice ?? crew?.assignments.find(a => a.personnel_id === id)?.shift_choice) === 'night' ? 'night' : 'day';
+    const shiftOf = (id: string): 'day' | 'night' => shiftChoiceOf(id) === 'night' ? 'night' : 'day';
     const planFor = (kind: 'day' | 'night') => { const plan = scheduledShift(day, kind, loc, projectRow as any); return { plan, range: manualTimeRange(day, plan.timeIn, plan.timeOut, tz, plan.outDay) }; };
     const plans = { day: planFor('day'), night: planFor('night') };
     if (ids.some(id => !plans[shiftOf(id)].range)) { toast.error('Set this location\'s shift times first'); return; }
@@ -449,7 +453,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
     { key: 'boots', header: 'Boots', width: 70, defaultHidden: true, getValue: r => crew.gear?.[r.id]?.boot_size ?? '' },
     { key: 'ppe', header: 'Own PPE', width: 180, defaultHidden: true, getValue: r => (crew.gear?.[r.id]?.own_ppe ?? []).map(x => PPE_LABEL[x] ?? x).join(', ') },
     { key: 'ride', header: 'Needs ride', width: 90, defaultHidden: true, getValue: r => { const n = confirmations.data?.[r.id]?.needs_ride; return n == null ? '' : n ? 'Yes' : 'No'; } },
-    { key: 'shiftChoice', header: 'Shift', width: 80, defaultHidden: true, getValue: r => { const c = confirmations.data?.[r.id]?.shift_choice ?? crew.assignments.find(a => a.personnel_id === r.id)?.shift_choice; return c ? (c === 'night' ? 'Night' : 'Day') : ''; } },
+    { key: 'shiftChoice', header: 'Shift', width: 80, getValue: r => { const c = shiftChoiceOf(r.id); return c ? (c === 'night' ? 'Night' : 'Day') : 'Not set'; } },
     { key: 'actions', header: 'Actions', width: 105, noExport: true, sortable: false, filterable: false, render: r => <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="min-h-11 px-2" aria-label={`Actions for ${r.name}`}><MoreHorizontal className="h-4 w-4 mr-1" />Actions</Button></DropdownMenuTrigger><DropdownMenuContent align="end">
       <DropdownMenuItem onClick={() => crew.onText([r.id])}><MessageSquare className="h-4 w-4 mr-2" />Text punch link</DropdownMenuItem>
       {canWrite && r.stays.length > 0 && <DropdownMenuItem onClick={() => setEdit({ ids: r.stays.map(st => st.id), name: r.name, day })}>Edit times…</DropdownMenuItem>}
@@ -475,14 +479,14 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
       const signed = presenceFor(r.id);
       const status = dayStatusOf({ hasStay: r.stays.length > 0, presenceSigned: signed, resolution: res?.reason ?? null, link: c?.status ?? null });
       const src = onSiteSource(first ? { checked_in_by: first.manual ? 'staff' : null, manual_time_override: first.manual, in_geofence: first.in_geofence } : null, signed);
-      const choice = c?.shift_choice ?? crew.assignments.find(a => a.personnel_id === r.id)?.shift_choice ?? null;
+      const choice = shiftChoiceOf(r.id);
       const shift = choice ? (choice === 'night' ? 'Night' : 'Day') : first ? (hm(first.in_at, tz) >= shiftTimes.day && hm(first.in_at, tz) < shiftTimes.night ? 'Day' : 'Night') : '';
       const hint = status === 'on_site' ? null : hintFor(r.id);
       const ob = onboardingTexts.data?.[r.id];
       // The directions link in the onboarding text opens the same record, so until a confirmation text goes out the line stays about onboarding.
       const linkText = c && !(ob && (c.status === 'sent' || c.status === 'opened')) ? (c.status === 'sent' ? `Link sent ${hhmm(c.sent_at)}` : c.status === 'opened' ? `Link opened ${hhmm(c.opened_at ?? c.sent_at)}` : c.status === 'confirmed' ? `Confirmed by link ${hhmm(c.received_at ?? c.sent_at)}` : CONFIRM_LABEL[c.status]) : noConfirmationLabel({ onboardingSentTime: ob ? hhmm(ob.at) : null, onboarded: ob?.onboarded });
       return {
-        id: r.id, name: r.name, role: r.role, shift, status, link: c?.status ?? null, hasStay: r.stays.length > 0, onRoster, demobilized: r.demobilized, resolutionId: res?.id,
+        id: r.id, name: r.name, role: r.role, shift, crew: onRoster ? choice : null, status, link: c?.status ?? null, hasStay: r.stays.length > 0, onRoster, demobilized: r.demobilized, resolutionId: res?.id,
         how: status === 'on_site' ? howSetText(src, { time: first ? hhmm(first.in_at) : undefined, by: first?.set_by, at: first?.set_at ? hhmm(first.set_at) : undefined }) : linkText,
         last: status === 'on_site' ? (first ? `In ${hhmm(first.in_at)}${r.stays.at(-1)?.out_at ? ` · out ${displayClock(r.stays.at(-1)?.out_at, tz, r.stays.at(-1)?.in_at).replace(':', '')}` : ''}` : '') : hints.isLoading ? '' : hint?.text ?? '',
         lastWarn: status !== 'on_site' && !!hint?.warn, quietText: checkinOn.data === true && onRoster && crew.assignments.some(a => a.personnel_id === r.id && a.quiet_text_override), needsRide: c?.needs_ride ?? null, signatureMissing: r.stays.length > 0 && sigFor(r.id) === false,
