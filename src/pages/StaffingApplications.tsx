@@ -89,6 +89,8 @@ import { DESKTOP_DEFAULT_SIZE, DESKTOP_SIZE_KEY, pageWindow, readPageSize, saveP
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { postingMatches, postingPlace } from "@/lib/postingSearch";
 import { APP_TABS, type AppTab } from "@/lib/applicationTabs";
+import { useApplicantSortFilter } from "@/hooks/useApplicantSortFilter";
+import { SortFilterControl, SortFilterChips } from "@/components/staffing/SortFilterControl";
 import { ApplicationsTable } from "@/components/staffing/ApplicationsTable";
 import { TablePagination } from "@/components/shared/TablePagination";
 import { ApplicationDetailDialog } from "@/components/staffing/ApplicationDetailDialog";
@@ -216,11 +218,14 @@ export default function StaffingApplications() {
     postingId: postingFilter === "all" ? undefined : postingFilter,
     experience: experienceFilter === "all" ? undefined : experienceFilter,
   }), [settledSearch, projectFilter, locationFilter, postingFilter, experienceFilter]);
-  const { data: tabCounts } = useApplicationTabCounts(listQuery);
+  // Sort & filter: remembered per user on this device, applied by the database across every page and to the tab totals.
+  const sortFilter = useApplicantSortFilter(locationFilter !== "all");
+  const listOptions = sortFilter.options;
+  const { data: tabCounts } = useApplicationTabCounts(listQuery, listOptions.filters);
   const tabTotal = tabCounts?.[tab];
   // A page past the end (the tab shrank after a decision) falls back to the last page once the total is known.
   const listPage = tabTotal === undefined ? pageNo : pageWindow(pageNo, pageSize, tabTotal).page;
-  const page = useApplicationsPage(tab, listQuery, listPage, pageSize);
+  const page = useApplicationsPage(tab, listQuery, listPage, pageSize, listOptions);
   const { data: foldRows } = useApplicationFoldScope();
   const applications = page.data;
   const isLoading = page.isLoading;
@@ -229,7 +234,7 @@ export default function StaffingApplications() {
     return [...(applications ?? []), ...(foldRows ?? []).filter((a) => !seen.has(a.id))];
   }, [applications, foldRows]);
   // Changing the tab, the search, a filter or the page size starts again at page 1.
-  useEffect(() => { setPageNo(1); }, [tab, listQuery, pageSize]);
+  useEffect(() => { setPageNo(1); }, [tab, listQuery, pageSize, listOptions]);
   // Small photos for the page on screen, in one request (the full-size originals average over 1 MB each).
   const thumbIds = useMemo(() => (applications ?? []).filter((a) => a.applicants?.photo_url).map((a) => a.id), [applications]);
   const { data: photoUrls } = useApplicantThumbs(thumbIds);
@@ -715,6 +720,8 @@ export default function StaffingApplications() {
             </Select>
           </div>
           
+          <SortFilterChips chips={sortFilter.chips} prefs={sortFilter.prefs} onChange={sortFilter.update} onReset={sortFilter.reset} />
+
           {postingHints.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="posting-hints">
               <span className="text-muted-foreground">Looking for a posting?</span>
@@ -833,7 +840,8 @@ export default function StaffingApplications() {
             statusTabs="applicant-pool"
             foldScope={foldScope}
             photoUrls={photoUrls}
-            server={{ tab, onTabChange: setTabState, counts: tabCounts, total: tabTotal ?? applications?.length ?? 0, page: listPage, pageSize, onPage: setPageNo, onPageSize: (n) => { savePageSize(DESKTOP_SIZE_KEY, n); setPageSize(n); }, loadingMore: page.isFetching && page.isPlaceholderData }}
+            server={{ tab, onTabChange: setTabState, counts: tabCounts, total: tabTotal ?? applications?.length ?? 0, page: listPage, pageSize, onPage: setPageNo, onPageSize: (n) => { savePageSize(DESKTOP_SIZE_KEY, n); setPageSize(n); }, loadingMore: page.isFetching && page.isPlaceholderData, keepOrder: listOptions.sort !== "newest" }}
+            toolbarStart={<SortFilterControl prefs={sortFilter.prefs} onChange={sortFilter.update} onReset={sortFilter.reset} count={sortFilter.chips.length} states={tabCounts?.states ?? []} siteSelected={locationFilter !== "all"} />}
         isLoading={isLoading}
         selectable
         selectedIds={selectedIds}

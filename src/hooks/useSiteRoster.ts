@@ -13,12 +13,12 @@ import { crewOf, type CrewKey } from "@/lib/shiftCrew";
 import { localDay } from "@/lib/signinSheets";
 import { locationTimeIso } from "@/lib/manualTime";
 import { arrivalStatus, type ArrivalKey } from "../../supabase/functions/_shared/arrival";
-import { MISSING_PHOTO, hasRealPhoto } from "@/lib/agencyGaps";
+import { MISSING_PHOTO, NEEDS_FACE_CONSENT, hasRealPhoto, needsFaceConsent } from "@/lib/agencyGaps";
 import { hoursSoFar, lastText, rosterRowStatus, type LastText, type RosterFacts, type RosterStatus } from "@/lib/rosterTable";
 
 const db = supabase as any;
 type Stay = { id: string; in_at: string; out_at: string | null; hours: number | null; late: number };
-type Extra = { id: string; phone?: string | null; photo_url?: string | null; onboarding_status?: string | null; onboarding_completed_at?: string | null; shirt_size?: string | null; boot_size?: string | null; notes?: string | null };
+type Extra = { id: string; phone?: string | null; photo_url?: string | null; biometric_consent_at?: string | null; onboarding_status?: string | null; onboarding_completed_at?: string | null; shirt_size?: string | null; boot_size?: string | null; notes?: string | null };
 
 export type RosterRow = RosterFacts & {
   /** Person id: the table's row id. */
@@ -92,7 +92,7 @@ export function useSiteRoster({ locationId, projectId, timezone, mobeDate, canWr
     queryKey: ["site-roster-people", locationId, canWrite, ids], enabled: ids.length > 0,
     queryFn: async () => {
       // Office-only fields come from the personnel record (admins and managers); everyone else gets the name-and-photo directory.
-      const r = canWrite ? await db.from("personnel").select("id,phone,photo_url,onboarding_status,onboarding_completed_at,shirt_size,boot_size,notes").in("id", ids)
+      const r = canWrite ? await db.from("personnel").select("id,phone,photo_url,biometric_consent_at,onboarding_status,onboarding_completed_at,shirt_size,boot_size,notes").in("id", ids)
         : await db.from("personnel_directory").select("id,photo_url").in("id", ids);
       if (r.error) throw r.error;
       return Object.fromEntries(((r.data ?? []) as Extra[]).map((p) => [p.id, p])) as Record<string, Extra>;
@@ -130,7 +130,9 @@ export function useSiteRoster({ locationId, projectId, timezone, mobeDate, canWr
       const status = rosterRowStatus({ onRoster, demobilized, pending: isPending, stayToday: mine.length > 0, checkin: ck?.status ?? null });
       // Agency workers are not FRG employees: FRG onboarding never counts for them, only a missing photo does.
       const agency = kinds?.[id]?.kind === "agency";
-      const done = agency ? (x && "onboarding_status" in x && !hasRealPhoto(x.photo_url) ? false : null) : x && "onboarding_status" in x ? !!x.onboarding_completed_at || x.onboarding_status === "completed" : null;
+      // A photo without the face-photo consent is flagged the same way; it never blocks a badge.
+      const faceConsent = !!x && "onboarding_status" in x && needsFaceConsent({ agency, photoUrl: x.photo_url, consentAt: x.biometric_consent_at });
+      const done = agency ? (x && "onboarding_status" in x && (!hasRealPhoto(x.photo_url) || faceConsent) ? false : null) : x && "onboarding_status" in x ? !!x.onboarding_completed_at || x.onboarding_status === "completed" : null;
       const msg = messages.data?.[id];
       const text = lastText(c, msg);
       const due = !!reportAt && Date.parse(reportAt) <= now && localDay(reportAt, tz) === today;
@@ -140,7 +142,7 @@ export function useSiteRoster({ locationId, projectId, timezone, mobeDate, canWr
         arrival: arr, arrivalKey: arrState?.key ?? null, arrivalLabel: arrState?.label ?? "",
         stays: mine, stayToday: mine.length > 0, hours: hoursSoFar(mine, now), lateMinutes,
         late: lateMinutes > 0 || arrState?.key === "late", notArrived: due && !arr?.arrived_at && !mine.length,
-        onboardingDone: agency ? done : isPending ? false : done, onboardingLabel: agency ? (done === false ? MISSING_PHOTO : "") : isPending ? (ONBOARDING_LABEL[o.stage as keyof typeof ONBOARDING_LABEL] ?? "Onboarding incomplete").replace(/^Onboarding /, "").replace(/^./, (ch) => ch.toUpperCase()) : done == null ? "" : done ? "Done" : "Incomplete",
+        onboardingDone: agency ? done : isPending ? false : done, onboardingLabel: agency ? (faceConsent ? NEEDS_FACE_CONSENT : done === false ? MISSING_PHOTO : "") : isPending ? (ONBOARDING_LABEL[o.stage as keyof typeof ONBOARDING_LABEL] ?? "Onboarding incomplete").replace(/^Onboarding /, "").replace(/^./, (ch) => ch.toUpperCase()) : done == null ? "" : done ? "Done" : "Incomplete",
         wantsBack: ck?.status === "unassigned_no_checkin" && !!ck.reinstate_requested_at, callList: ck?.status === "booked" && !!ck.call_list_at, needsReview: !!arr?.needs_review,
         text, textKind: msg?.kind ?? null, textFailed: text?.label === "Failed",
         phone: x?.phone ?? null, phoneMissing: canWrite && !!x && !x.phone, employer: employerOf(id, o.name), nonBillable: !!agencies.nonBillableByPerson[id], days: days.data?.[id] ?? 0,

@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAddAgencyWorker, useAgencyMe, useAgencyProfileLink, useAgencyTeam, useAgencyWorkerContact, type TeamPerson } from '@/hooks/useAgencyPortal';
 import { profileLinkMessage, smsHref } from '@/lib/agencyPortal';
-import { MISSING_PHOTO, agencyFormLabel } from '@/lib/agencyGaps';
+import { MISSING_PHOTO, NEEDS_FACE_CONSENT, agencyFormLabel } from '@/lib/agencyGaps';
 
 // Owner rule: the photo is the only item shown as missing (it blocks the badge); everything else on the worker form is one status.
 const photoMissing = (p: TeamPerson) => p.missing.some((g) => g.gap === 'photo');
@@ -106,6 +106,7 @@ export default function AgencyTeam() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge variant={formDone ? 'default' : 'outline'} className="whitespace-normal text-left" data-testid="team-form-status">{formDone && <CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />}{agencyFormLabel(formDone)}</Badge>
                     {photoMissing(p) && <Badge variant="outline" className="border-warning/60 text-warning" data-testid="team-missing-photo">{MISSING_PHOTO}</Badge>}
+                    {p.needs_face_consent && <Badge variant="outline" className="border-warning/60 text-warning" data-testid="team-face-consent">{NEEDS_FACE_CONSENT}</Badge>}
                     {(p.sites ?? []).map((s) => <Badge key={s.name} variant="secondary" className="whitespace-normal text-left" data-testid="team-site">{s.name}: {s.state === 'active' ? 'active on the roster' : 'pending'}</Badge>)}
                     {p.link && <span className="text-xs text-muted-foreground">{p.link.completed_at ? 'Link used, profile finished' : p.link.opened_at ? 'Link opened' : `Link created ${new Date(p.link.created_at).toLocaleDateString()}, not opened yet`}</span>}
                   </div>

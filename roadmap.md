@@ -687,3 +687,5 @@
 - [x] Owner decision (Dec 12, 04:51): location check-in required for subcontractor/agency workers (form: Allow only; arrival link: GPS required on Start route and I've arrived, turn-on steps + Text the office; earlier "Don't allow" asked again). Direct hires unchanged. Phone-width EN/ES check with stubbed data; form rule checked with made-up records undone in the same step.
 - [ ] Not checked: the arrival link against a live made-up assignment end to end (server refusals covered by the shared rule test only)
 - [x] Owner decision (Dec 12, 04:59): signature texts on "mark on site" off for every site; per-site switch stored with the site, relabelled, confirmed on turn-on and logged. Checked with a made-up site undone in the same step, plus a look at the day list without saving.
+- [x] Owner request (Dec 12, 05:03) 1: "Needs face-photo consent" for agency/subcontractor workers (photo prints on badge, never used for face ID until consent; asked again on their link)
+- [x] Owner request (Dec 12, 05:03) 2: Applicants list Sort & filter (server-side across pages, filtered chip counts, remembered per device, Reset)

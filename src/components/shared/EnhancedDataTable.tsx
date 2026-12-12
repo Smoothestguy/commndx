@@ -101,6 +101,8 @@ interface EnhancedDataTableProps<T> {
   latestSortKey?: string;
   /** false keeps the "Latest" pill but opens on defaultSortKey instead of forcing newest-first. */
   latestSortOnMount?: boolean;
+  /** The rows already arrive in the order to show (sorted by the server across every page): column sorting is not applied. */
+  keepOrder?: boolean;
   /** Rows returning true stay above others regardless of column sort (stable). */
   pinFirst?: (item: T) => boolean;
   /** Instant search box top-left (default true). */
@@ -233,6 +235,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
   defaultSortDirection = 'desc',
   latestSortKey,
   latestSortOnMount = true,
+  keepOrder = false,
   pinFirst,
   searchable = true,
   searchPlaceholder = "Search all columns…",
@@ -344,7 +347,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
       if (!column) return;
       result = result.filter(item => cellText(item, column).toLowerCase().includes(filterValue.toLowerCase()));
     });
-    if (preferences.sortKey) {
+    if (preferences.sortKey && !keepOrder) {
       const column = columns.find(col => String(col.key) === preferences.sortKey);
       result.sort((a, b) => {
         if (pinFirst) {
@@ -361,7 +364,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
       });
     }
     return result;
-  }, [data, localSearch, search, preferences.columnFilters, preferences.sortKey, preferences.sortDirection, columns, pinFirst]);
+  }, [data, localSearch, search, preferences.columnFilters, preferences.sortKey, preferences.sortDirection, columns, pinFirst, keepOrder]);
 
   const total = processedData.length;
   const effectiveSize = pageSize > 0 ? pageSize : Math.max(total, 1);
@@ -473,7 +476,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
     )}>
       {/* Top bar: quick filter pills, search, filters, columns */}
       <div className={cn("flex flex-wrap items-center gap-2 px-3 border-b border-border bg-card", snug ? "py-1" : "py-2")}>
-        {latestSortKey && <Button variant={preferences.sortKey === latestSortKey && preferences.sortDirection === 'desc' ? 'secondary' : 'outline'} size="sm" onClick={() => { setSort(latestSortKey, 'desc'); setPage(0); }}>Latest</Button>}
+        {latestSortKey && !keepOrder && <Button variant={preferences.sortKey === latestSortKey && preferences.sortDirection === 'desc' ? 'secondary' : 'outline'} size="sm" onClick={() => { setSort(latestSortKey, 'desc'); setPage(0); }}>Latest</Button>}
         {quickFilters && quickFilters.length > 0 && (
           <div role="tablist" aria-label="Quick filters" className="inline-flex items-center gap-1 rounded-full bg-muted p-0.5">
             {quickFilters.map(f => (

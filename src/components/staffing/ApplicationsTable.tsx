@@ -99,7 +99,9 @@ interface ApplicationsTableProps {
   /** Every application the page loaded, before its own filters: decides who is already approved, so a page filter cannot put them back in New. */
   foldScope?: Application[];
   /** Server paging: the page owns the tab, the database supplies the tab totals, and `applications` holds only the rows loaded so far. */
-  server?: { tab: AppTab; onTabChange: (tab: AppTab) => void; counts?: Record<AppTab, number>; total: number; page: number; pageSize: number; onPage: (page: number) => void; onPageSize: (size: number) => void; loadingMore: boolean };
+  server?: { tab: AppTab; onTabChange: (tab: AppTab) => void; counts?: Record<AppTab, number>; total: number; page: number; pageSize: number; onPage: (page: number) => void; onPageSize: (size: number) => void; loadingMore: boolean; /** Rows arrive in the order chosen in Sort & filter; the table keeps it. */ keepOrder?: boolean };
+  /** Shown first in the grid toolbar, next to the status tabs (the Sort & filter button). */
+  toolbarStart?: React.ReactNode;
   /** Small signed photos for the rows on screen, keyed by application id (one batched request made by the page). */
   photoUrls?: Record<string, string>;
 }
@@ -133,6 +135,7 @@ export function ApplicationsTable({
   statusTabs,
   foldScope,
   server,
+  toolbarStart,
   photoUrls,
 }: ApplicationsTableProps) {
   const [tabState, setTabState] = useSessionState<AppTab>(`applications-tab:${statusTabs ?? "off"}`, "new");
@@ -198,7 +201,8 @@ export function ApplicationsTable({
   const [localSelected, setLocalSelected] = useState<Set<string>>(new Set());
   const selection = selectedIds ?? localSelected;
   const setSelection = onSelectionChange ?? setLocalSelected;
-  const beforeTabs = useMemo(() => rawApplications.filter(a => !fold.hidden.has(a.id) && a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter) && (!triage || matchesAllTriage(a, triageKeys)) && [...followKeys].every(k => followUpOf(a, hiredApplicantIds) === k)).slice().sort((a,b)=> mobileSort === 'score' ? ((b.score ?? -1) - (a.score ?? -1)) || submissionTime(b).localeCompare(submissionTime(a)) : submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,fold,stateFilter,triage,triageKeys,followKeys,hiredApplicantIds,mobileSort]);
+  const keepOrder = !!server?.keepOrder;
+  const beforeTabs = useMemo(() => rawApplications.filter(a => !fold.hidden.has(a.id) && a.applicants?.status !== 'archived' && (stateFilter === 'all' || (recruitingState(a.applicants?.state,a.answers)||'unknown') === stateFilter) && (!triage || matchesAllTriage(a, triageKeys)) && [...followKeys].every(k => followUpOf(a, hiredApplicantIds) === k)).slice().sort((a,b)=> keepOrder ? 0 : mobileSort === 'score' ? ((b.score ?? -1) - (a.score ?? -1)) || submissionTime(b).localeCompare(submissionTime(a)) : submissionTime(b).localeCompare(submissionTime(a))), [rawApplications,fold,stateFilter,triage,triageKeys,followKeys,hiredApplicantIds,mobileSort,keepOrder]);
   const counts = useMemo(() => tabCounts(beforeTabs), [beforeTabs]);
   const inTab = useMemo(() => statusTabs ? beforeTabs.filter(a => tabOf(a.status) === tab) : beforeTabs, [beforeTabs, statusTabs, tab]);
   const unfinishedCount = useMemo(() => statusTabs && tab === 'approved' ? inTab.filter(a => onboarding?.get(a.applicant_id) !== 'complete').length : 0, [inTab, statusTabs, tab, onboarding]);
@@ -501,7 +505,8 @@ export function ApplicationsTable({
       onRowClick={onViewApplication}
       defaultSortKey={triage ? "score" : "submitted"} defaultSortDirection="desc" latestSortKey="submitted" latestSortOnMount={!triage}
       quickFilters={tabFilters} quickFilter={tab} onQuickFilterChange={changeTab}
-      toolbar={<><RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>{triageChips}{followChips()}{unfinishedChip}</>}
+      keepOrder={!!server?.keepOrder}
+      toolbar={<>{toolbarStart}<RecruitingStateFilter value={stateFilter} onChange={setStateFilter}/>{triageChips}{followChips()}{unfinishedChip}</>}
       selectable={selectable}
       selectedIds={selection}
       onSelectionChange={setSelection}

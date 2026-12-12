@@ -2,6 +2,9 @@
 // sizes, languages, photo ID) are never "missing" for them. The only profile gap is the photo, which blocks badge
 // printing. Their other required items live on the agency form and show only as its status.
 export const MISSING_PHOTO = "Missing: photo";
+/** A photo is on file without the face-photo (biometric) consent: it may print on a badge, but is never used to identify the person until they consent. */
+export const NEEDS_FACE_CONSENT = "Needs face-photo consent";
+export const needsFaceConsent = (p: { agency: boolean; photoUrl?: string | null; consentAt?: string | null }) => p.agency && hasRealPhoto(p.photoUrl) && !p.consentAt;
 export const agencyFormLabel = (complete: boolean) => `Agency form: ${complete ? "complete" : "incomplete"}`;
 
 /** A generated initials avatar is not a photo. */

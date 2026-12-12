@@ -142,7 +142,7 @@ export const resendAgencyPhoneCode = (email: string) => access<CodeCheck>({ acti
 
 // ---- Agency team ---------------------------------------------------------------------------------------------
 export type TeamExtras = { emergency: { name: string; relationship: string | null; phone: string } | null; languages: string[]; certifications: { id: string; name: string; expiry_date: string | null }[]; id_on_file: boolean };
-export type TeamPerson = { /** The agency worker form is finished (everything on it except the photo). */ form_complete?: boolean; onboarding?: { completed_at: string | null } | null; sites?: { name: string; state: 'active' | 'pending' }[]; id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
+export type TeamPerson = { /** The agency worker form is finished (everything on it except the photo). */ form_complete?: boolean; /** Photo on file without the face-photo consent. */ needs_face_consent?: boolean; onboarding?: { completed_at: string | null } | null; sites?: { name: string; state: 'active' | 'pending' }[]; id: string; first_name: string; last_name: string; can_link: boolean; phone: string | null; email: string | null; extras: TeamExtras | null; added_at: string; missing: { gap: string; level: 'required' | 'recommended' | 'optional' }[];
   link: { created_at: string; opened_at: string | null; completed_at: string | null; expires_at: string } | null };
 export function useAgencyTeam() {
   return useQuery({ queryKey: ['agency-team'], queryFn: async () => {

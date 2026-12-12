@@ -19,6 +19,7 @@ import { CHECKIN_TEXT, CantMakeIt, CheckinCards, type WorkerCheckin } from "@/co
 import { clockLabel, type MapApp } from "../../supabase/functions/_shared/arrival";
 import { StartRouteCard, type RouteArrival } from "@/components/checkin/StartRouteCard";
 import { CommuteLinkCard, type LinkCommute } from "@/components/commute/CommuteLinkCard";
+import { BiometricPhotoStep } from "@/components/apply/BiometricPhotoStep";
 import { LocationHelp } from "@/components/checkin/LocationHelp";
 import { FORM_TEXT, locationQuestion } from "@/lib/agencyWorkerForm";
 
@@ -30,7 +31,8 @@ import { FORM_TEXT, locationQuestion } from "@/lib/agencyWorkerForm";
 type Arrival = RouteArrival & { in_geofence: boolean | null; needs_review: boolean; has_fence: boolean };
 type Base = { ok: true; location: { name: string; city?: string }; report_at: string | null; zone: string };
 type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null; travel?: LinkCommute; punch_path?: string | null;
-  /** Subcontractor/agency workers: location check-in is required (Allow, then a GPS point on Start route and I've arrived). */ location_checkin?: { required: boolean; allowed: boolean } };
+  /** Subcontractor/agency workers: location check-in is required (Allow, then a GPS point on Start route and I've arrived). */ location_checkin?: { required: boolean; allowed: boolean };
+  /** Subcontractor/agency worker with a photo on file but no face-photo consent: asked here; never blocks the trip. */ face_consent_needed?: boolean };
 type Locked = Base & LinkLock;
 
 const TEXT = {
@@ -79,6 +81,12 @@ export default function ArrivalLink() {
   const allow = useMutation({
     mutationFn: () => call({ action: "arrival_allow_location", token }),
     onSuccess: (d: any) => { if (d?.location_checkin) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, location_checkin: d.location_checkin } : old)); },
+  });
+
+  const [faceOk, setFaceOk] = useState(false);
+  const face = useMutation({
+    mutationFn: () => call({ action: "arrival_face_consent", token }),
+    onSuccess: (d: any) => qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, face_consent_needed: !!d?.face_consent_needed } : old)),
   });
 
   // "I've arrived": one GPS reading, the reason when off site, and a signature.
@@ -161,6 +169,14 @@ export default function ArrivalLink() {
         </div>}
         {!declined && !mustAnswer && <StartRouteCard requirePoint={mustLocate} usePoint={!!info.travel?.on} token={token} lang={lang} zone={info.zone} reportAt={info.report_at} route={info.route} mapApp={info.map_app} arrival={a} onArrival={setArrival} />}
       </CardContent></Card>
+
+      {!declined && info.face_consent_needed && (
+        <Card><CardContent className="space-y-3 p-5" data-testid="face-consent-card">
+          <BiometricPhotoStep lang={lang} consent={faceOk} onConsent={setFaceOk} value={null} onChange={() => {}} required={false} consentOnly note={FORM_TEXT[lang].photoConsentNote} />
+          <Button size="lg" className="h-12 w-full text-base font-semibold" disabled={!faceOk || face.isPending} onClick={() => face.mutate()} data-testid="face-consent-agree">{face.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{FORM_TEXT[lang].faceAgree}</Button>
+          {face.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
+        </CardContent></Card>
+      )}
 
       {declined ? (
         <Card><CardContent className="space-y-2 p-5" data-testid="arrival-declined">

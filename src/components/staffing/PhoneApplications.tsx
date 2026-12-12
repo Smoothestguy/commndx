@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { APP_TABS, type AppTab } from "@/lib/applicationTabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PHONE_APPLICATIONS_KEY, usePhoneApplicationCounts, usePhoneApplicationDetail, usePhoneApplicationPage, usePhoneScopePostings, type PhoneApplicationCard, type PhoneScope } from "@/hooks/usePhoneApplications";
+import { PHONE_APPLICATIONS_KEY, usePhoneApplicationCounts, usePhoneApplicationDetail, usePhoneApplicationPage, type PhoneApplicationCard, type PhoneScope } from "@/hooks/usePhoneApplications";
 import { useApplicantThumbs, useApplicationCardExtras } from "@/hooks/useApplicationCardExtras";
 import { useUserRole } from "@/hooks/useUserRole";
 import { PHONE_DEFAULT_SIZE, PHONE_SIZE_KEY, pageWindow, readPageSize, savePageSize } from "@/lib/pageSize";
@@ -20,6 +20,8 @@ import { ApplicantAvatar } from "@/components/staffing/ApplicantAvatar";
 import { PageSizeBar } from "@/components/staffing/PageSizeBar";
 import { cn } from "@/lib/utils";
 import { PostingFinder } from "@/components/staffing/PostingFinder";
+import { useApplicantSortFilter } from "@/hooks/useApplicantSortFilter";
+import { SortFilterControl, SortFilterChips } from "@/components/staffing/SortFilterControl";
 
 // The full application screen is heavy: its code loads after the first cards are on screen.
 const loadDetail = () => import("@/components/staffing/ApplicationDetailDialog");
@@ -36,9 +38,8 @@ export function PhoneApplications({ postingId: routePosting }: { postingId?: str
   const projectId = postingId ? undefined : params.get("project") ?? undefined;
   const locationId = postingId ? undefined : params.get("location") ?? undefined;
   const scope: PhoneScope = { postingId, projectId, locationId };
-  const scopePostings = usePhoneScopePostings(scope);
-  // undefined = still finding the postings; null = no project or site filter.
-  const postingIds = postingId || !(projectId || locationId) ? null : scopePostings.data;
+  // Sort & filter: remembered per user on this device, applied by the database across every page and to the chip totals.
+  const sortFilter = useApplicantSortFilter(!!locationId);
   const setScope = (next: { project?: string; location?: string }) => setParams((p) => {
     const n = new URLSearchParams(p);
     for (const k of ["project", "location", "posting", "page"]) n.delete(k);
@@ -77,11 +78,19 @@ export function PhoneApplications({ postingId: routePosting }: { postingId?: str
     return () => clearTimeout(timer);
   }, [term, urlTerm, setParams]);
 
-  const counts = usePhoneApplicationCounts(urlTerm, scope, postingIds);
+  const counts = usePhoneApplicationCounts(urlTerm, scope, sortFilter.options);
   const total = counts.data?.[tab];
   // A page past the end (the tab shrank after a decision) falls back to the last page once the total is known.
   const page = total === undefined ? urlPage : pageWindow(urlPage, size, total).page;
-  const list = usePhoneApplicationPage(tab, urlTerm, scope, postingIds, page, size);
+  const list = usePhoneApplicationPage(tab, urlTerm, scope, page, size, sortFilter.options);
+  // A changed sort or filter starts again at page 1.
+  const optionsKey = JSON.stringify(sortFilter.options);
+  const lastOptions = useRef(optionsKey);
+  useEffect(() => {
+    if (lastOptions.current === optionsKey) return;
+    lastOptions.current = optionsKey;
+    setParams((p) => { if (!p.has("page")) return p; const n = new URLSearchParams(p); n.delete("page"); return n; }, { replace: true });
+  }, [optionsKey, setParams]);
   const detail = usePhoneApplicationDetail(openId);
   const posting = useQuery({
     queryKey: [PHONE_APPLICATIONS_KEY, "posting", postingId], enabled: !!postingId,
@@ -139,18 +148,23 @@ export function PhoneApplications({ postingId: routePosting }: { postingId?: str
         <Input type="search" aria-label="Search applicants" placeholder="Name, email or phone" className="h-11 pl-9" value={term} onChange={(e) => setTerm(e.target.value)} />
       </div>
 
-      <div role="tablist" aria-label="Application status" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        {APP_TABS.map((t) => (
-          <button key={t.value} role="tab" type="button" aria-selected={tab === t.value} onClick={() => setTab(t.value)}
-            className={cn("min-h-11 shrink-0 rounded-full border px-3 text-sm", tab === t.value ? "border-primary bg-primary text-primary-foreground" : "bg-card text-foreground")}>
-            {t.label}<span className="ml-1.5 tabular-nums opacity-80">{counts.data ? counts.data[t.value] : "…"}</span>
-          </button>
-        ))}
+      <SortFilterChips chips={sortFilter.chips} prefs={sortFilter.prefs} onChange={sortFilter.update} onReset={sortFilter.reset} />
+
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <SortFilterControl prefs={sortFilter.prefs} onChange={sortFilter.update} onReset={sortFilter.reset} count={sortFilter.chips.length} states={counts.data?.states ?? []} siteSelected={!!locationId} />
+        <div role="tablist" aria-label="Application status" className="flex gap-2">
+          {APP_TABS.map((t) => (
+            <button key={t.value} role="tab" type="button" aria-selected={tab === t.value} onClick={() => setTab(t.value)}
+              className={cn("min-h-11 shrink-0 rounded-full border px-3 text-sm", tab === t.value ? "border-primary bg-primary text-primary-foreground" : "bg-card text-foreground")}>
+              {t.label}<span className="ml-1.5 tabular-nums opacity-80">{counts.data ? counts.data[t.value] : "…"}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      {list.isLoading || postingIds === undefined ? [0, 1, 2, 3, 4].map((k) => <Skeleton key={k} className="h-[76px] w-full rounded-xl" />)
+      {list.isLoading ? [0, 1, 2, 3, 4].map((k) => <Skeleton key={k} className="h-[76px] w-full rounded-xl" />)
         : list.error ? <p role="alert" className="text-sm text-destructive">Applicants could not load. <Button variant="link" className="h-auto p-0" onClick={() => void list.refetch()}>Retry</Button></p>
-        : cards.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{urlTerm ? "No one matches that search in this tab." : "No one here right now."}</p>
+        : cards.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{sortFilter.chips.length ? "No one matches these filters in this tab." : urlTerm ? "No one matches that search in this tab." : "No one here right now."}</p>
         : <ul className="space-y-2">{cards.map((a) => {
             const name = [a.applicants?.first_name, a.applicants?.last_name].filter(Boolean).join(" ") || "Applicant";
             const order = a.job_postings?.project_task_orders;
@@ -164,7 +178,7 @@ export function PhoneApplications({ postingId: routePosting }: { postingId?: str
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2"><span className="min-w-0 truncate text-sm font-semibold">{name}</span>{a.contacted_at && <Badge variant="outline" className="shrink-0 text-[10px] font-normal">Contacted</Badge>}</span>
                     <span className="block truncate text-xs text-muted-foreground">{[order?.title, order?.projects?.name].filter(Boolean).join(" · ") || "No posting"}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">{[place, ago(a)].filter(Boolean).join(" · ")}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{[place, a.miles != null ? `${a.miles} mi from site` : "", ago(a)].filter(Boolean).join(" · ")}</span>
                     {chips.shown.length > 0 && (
                       <span className="mt-1 flex flex-wrap gap-1" data-testid="site-chips">
                         {chips.shown.map((c) => <span key={c.key} className={cn("inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", c.pending ? "border-amber-400/60 text-amber-700 dark:text-amber-300" : "border-primary/40 text-foreground")}><MapPin className="h-3 w-3 shrink-0" /><span className="truncate">{c.label}</span></span>)}

@@ -1408,6 +1408,20 @@
       "when": 1797051626643,
       "tag": "0200_signature_text_on_mark_off_by_default",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1797051960391,
+      "tag": "0201_agency_face_photo_consent_flag",
+      "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1797052172005,
+      "tag": "0202_applicants_sort_and_filter",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@
 export type FormLang = "en" | "es";
 export type AgencyForm = {
   first_name: string | null; last_name: string | null; email: string | null; zip: string | null;
-  shirt_size: string | null; boot_size: string | null; phone_last4: string | null; has_photo: boolean;
+  shirt_size: string | null; boot_size: string | null; phone_last4: string | null; has_photo: boolean; /** A photo is on file without the face-photo consent: the photo step asks for the consent only. */ photo_needs_consent?: boolean;
   employer_ack: boolean; /** Location check-in is required: true once they tapped Allow, null until then (an earlier "Don't allow" reads as null, so they are asked again). */ location: boolean | null; text_consent: boolean; email_consent?: boolean; completed_at: string | null;
   /** Asked only when it applies: sizes when Fairfield issues gear, certifications when a task order requires one. */
   asks: { gear: boolean; certs: boolean };
@@ -87,7 +87,7 @@ export const FORM_TEXT = {
     emergency: "Emergency contact", emName: "Contact name", emPhone: "Contact phone",
     optional: "Optional", email: "Email (optional)", zip: "Home ZIP (optional)", gear: "Gear sizes",
     fix: "Please complete the highlighted items.", emailBad: "That email can't be used. Check it or leave it empty.", nameBad: "Enter your legal first and last name.", failed: "We couldn't save that. Please try again.",
-    photo: "Identity photo", photoNote: "A photo of your face confirms it's you at check-in, arrival and the kiosk.", photoDone: "Your photo and consent are on file.", photoNeed: "Check the consent box and add a photo of your face to continue.",
+    photo: "Identity photo", photoNote: "A photo of your face confirms it's you at check-in, arrival and the kiosk.", photoDone: "Your photo and consent are on file.", photoNeed: "Check the consent box and add a photo of your face to continue.", photoConsentNote: "We already have your photo. Check the box to let us use it to confirm it's you.", photoConsentNeed: "Check the consent box to continue.", faceAgree: "Agree",
     finish: "Last step", certsHelp: "Your assignment asks for a certification. Add it here, or later with the same link.",
     locHelp: "One location point when you tap Start route and one when you tap I've arrived, on your arrival link. Nothing in between, and never at any other time.",
     allow: "Allow", locNeed: "Tap Allow to continue. Location check-in is needed for mobilization and arrival.",
@@ -101,7 +101,7 @@ export const FORM_TEXT = {
     emergency: "Contacto de emergencia", emName: "Nombre del contacto", emPhone: "Teléfono del contacto",
     optional: "Opcional", email: "Correo electrónico (opcional)", zip: "Código postal (opcional)", gear: "Tallas de equipo",
     fix: "Complete los datos marcados.", emailBad: "Ese correo no se puede usar. Revíselo o déjelo vacío.", nameBad: "Escriba su nombre y apellido legales.", failed: "No pudimos guardar. Inténtelo de nuevo.",
-    photo: "Foto de identidad", photoNote: "Una foto de su cara confirma que es usted en el registro, la llegada y el quiosco.", photoDone: "Su foto y su consentimiento ya están registrados.", photoNeed: "Marque la casilla de consentimiento y agregue una foto de su cara para continuar.",
+    photo: "Foto de identidad", photoNote: "Una foto de su cara confirma que es usted en el registro, la llegada y el quiosco.", photoDone: "Su foto y su consentimiento ya están registrados.", photoNeed: "Marque la casilla de consentimiento y agregue una foto de su cara para continuar.", photoConsentNote: "Ya tenemos su foto. Marque la casilla para permitirnos usarla para confirmar que es usted.", photoConsentNeed: "Marque la casilla de consentimiento para continuar.", faceAgree: "Aceptar",
     finish: "Último paso", certsHelp: "Su asignación pide una certificación. Agréguela aquí, o después con el mismo enlace.",
     locHelp: "Un punto de ubicación cuando toca Iniciar ruta y otro cuando toca Ya llegué, en su enlace de llegada. Nada entre medio, y nunca en otro momento.",
     allow: "Permitir", locNeed: "Toque Permitir para continuar. El registro de ubicación es necesario para la movilización y la llegada.",

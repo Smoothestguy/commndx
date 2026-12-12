@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useProfileGaps } from "@/hooks/useProfileGaps";
 import { GAP_LABEL, countedGaps, type Gap } from "@/lib/profileGaps";
 import { previewProfileRequest, sendProfileRequest } from "@/lib/profileUpdateApi";
-import { MISSING_PHOTO } from "@/lib/agencyGaps";
+import { MISSING_PHOTO, NEEDS_FACE_CONSENT } from "@/lib/agencyGaps";
 
 interface Props {
   type: "applicant" | "personnel";
@@ -38,6 +38,10 @@ export function ProfileGapsBadge({ type, id, gaps: given, showComplete, canReque
     return counted.some((g) => g.gap === "photo") ? (
       <span data-testid="agency-missing-photo" title="A photo is needed before a badge can be printed" className={`inline-flex items-center gap-1 rounded-full border border-amber-500/60 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400 ${compact ? "text-[10px]" : "text-xs"}`}>
         <UserRoundX className="h-3 w-3" /> {MISSING_PHOTO}
+      </span>
+    ) : gaps.some((g) => g.gap === "biometric_consent") ? (
+      <span data-testid="agency-face-consent" title="The photo can print on a badge. It is not used to identify this person until they give the face-photo consent." className={`inline-flex items-center gap-1 rounded-full border border-amber-500/60 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400 ${compact ? "text-[10px]" : "text-xs"}`}>
+        <UserRoundX className="h-3 w-3" /> {NEEDS_FACE_CONSENT}
       </span>
     ) : null;
   }

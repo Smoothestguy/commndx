@@ -34,6 +34,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
   const [uploading, setUploading] = useState(false);
   const [confirm, setConfirm] = useState<{ ack: boolean; location: boolean | null; text: boolean; email: boolean }>({ ack: initial.employer_ack, location: initial.location, text: initial.text_consent, email: !!initial.email_consent });
   // The email consent is asked only when an email is on file; the email itself stays optional.
+  const consentOnly = !!form.photo_needs_consent && !form.has_photo;
   const hasEmail = !!(form.email ?? "").trim();
   const gear = form.asks.gear;
   // A warning belongs to the last attempt: it goes away as soon as the worker changes something.
@@ -60,8 +61,9 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
     onError: (e) => setNote((e as Error).message && (e as Error).message !== "Request failed" ? (e as Error).message : t.failed),
   });
   const savePhoto = useMutation({
-    mutationFn: () => saveProfileGaps(auth, { photo_url: photo.url!, biometric_consent: true, language: lang }),
-    onSuccess: () => { setForm((f) => ({ ...f, has_photo: true })); go("finish"); },
+    // A photo already on file only needs its consent; nobody is asked to take it again.
+    mutationFn: () => saveProfileGaps(auth, { ...(photo.url ? { photo_url: photo.url } : {}), biometric_consent: true, language: lang }),
+    onSuccess: () => { setForm((f) => ({ ...f, has_photo: true, photo_needs_consent: false })); go("finish"); },
     onError: () => setNote(t.failed),
   });
   const submit = useMutation({
@@ -134,7 +136,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
         <Card><CardContent className="space-y-3 p-5">
           {form.has_photo && !photo.url && <p className="flex items-center gap-2 text-sm font-medium" data-testid="aw-photo-on-file"><CheckCircle2 aria-hidden className="h-4 w-4 text-emerald-500" />{t.photoDone}</p>}
           <BiometricPhotoStep lang={lang} consent={photo.consent} onConsent={(v) => { setPhoto({ consent: v, url: v ? photo.url : null }); clear(); }} value={photo.url} onChange={(url) => { setPhoto((ph) => ({ ...ph, url })); clear(); }}
-            required={!form.has_photo} note={t.photoNote} lockedNote={FLOW_TEXT[lang].bioLocked} upload={profilePhotoUploader(auth)} onUploadingChange={setUploading} />
+            required={!form.has_photo} consentOnly={consentOnly} note={consentOnly ? t.photoConsentNote : t.photoNote} lockedNote={FLOW_TEXT[lang].bioLocked} upload={profilePhotoUploader(auth)} onUploadingChange={setUploading} />
         </CardContent></Card>
       )}
 
@@ -171,7 +173,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
 
       {note && <p role="alert" className="text-sm font-medium text-destructive" data-testid="agency-form-note">{note}</p>}
       {step === "you" && nav(() => { const p = basicsProblems(b, gear); setBad(p); if (p.length) { setNote(t.fix); return; } setNote(null); saveYou.mutate(); }, saveYou.isPending)}
-      {step === "photo" && nav(() => { if (photo.url && photo.consent) { savePhoto.mutate(); return; } if (form.has_photo) { go("finish"); return; } setNote(t.photoNeed); }, savePhoto.isPending || uploading)}
+      {step === "photo" && nav(() => { if (consentOnly) { if (photo.consent) savePhoto.mutate(); else setNote(t.photoConsentNeed); return; } if (photo.url && photo.consent) { savePhoto.mutate(); return; } if (form.has_photo) { go("finish"); return; } setNote(t.photoNeed); }, savePhoto.isPending || uploading)}
       {step === "finish" && nav(() => { const bad = finishProblems(confirm, hasEmail); if (bad[0] === "location") { setNote(t.locNeed); return; } if (bad.length) { setNote(t.consentNeed); return; } setNote(null); submit.mutate(); }, submit.isPending, t.submit, !confirm.ack)}
     </div>
   );

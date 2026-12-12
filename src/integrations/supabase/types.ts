@@ -17564,6 +17564,7 @@ export type Database = {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean
       }
+      _needs_face_consent: { Args: { p_personnel: string }; Returns: boolean }
       _onboarding_draft_person: {
         Args: { p_devices: string[]; p_token: string }
         Returns: string
@@ -18058,6 +18059,56 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      applications_list_counts: {
+        Args: {
+          p_experience?: string
+          p_filters?: Json
+          p_fold?: boolean
+          p_location?: string
+          p_posting?: string
+          p_project?: string
+          p_search?: string
+        }
+        Returns: Json
+      }
+      applications_list_page: {
+        Args: {
+          p_experience?: string
+          p_filters?: Json
+          p_fold?: boolean
+          p_limit?: number
+          p_location?: string
+          p_offset?: number
+          p_posting?: string
+          p_project?: string
+          p_search?: string
+          p_sort?: string
+          p_tab: string
+        }
+        Returns: Json
+      }
+      applications_list_rows: {
+        Args: {
+          p_experience?: string
+          p_filters?: Json
+          p_fold?: boolean
+          p_location?: string
+          p_posting?: string
+          p_project?: string
+          p_search?: string
+        }
+        Returns: {
+          city: string
+          created_at: string
+          first_name: string
+          id: string
+          last_name: string
+          miles: number
+          state: string
+          submitted_at: string
+          tab: string
+        }[]
       }
       applications_tab_counts: {
         Args: {

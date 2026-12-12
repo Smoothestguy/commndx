@@ -22,6 +22,8 @@ export const arrivalActions = [
   z.object({ action: z.literal('arrival_map_app'), token, devices: Devices, app: z.enum(MAP_APPS) }),
   // Subcontractor/agency workers only: the required "Allow" to the location check-in question (there is no "Don't allow").
   z.object({ action: z.literal('arrival_allow_location'), token, devices: Devices }),
+  // Subcontractor/agency workers whose photo is on file without the face-photo consent: their agreement, recorded like the form's.
+  z.object({ action: z.literal('arrival_face_consent'), token, devices: Devices }),
   z.object({ action: z.literal('arrival_depart'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy }),
   z.object({ action: z.literal('arrival_eta'), token, devices: Devices, eta_at: z.string().datetime() }),
   z.object({ action: z.literal('arrival_check'), token, devices: Devices, ...gps }),
@@ -86,6 +88,16 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   const mustLocate = locationRequired(await personKind(db, x.person.id));
   const locationState = () => ({ required: mustLocate, allowed: !!x.person.travel_tracking });
   const travel = (arrivedAt = row?.arrived_at ?? null) => travelState(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, declinedAt: x.asg.commute_declined_at ?? null, arrivedAt, now });
+  const faceNeeded = async () => { const r = await db.rpc('_needs_face_consent', { p_personnel: x.person.id }); return !r.error && r.data === true; };
+  if (v.action === 'arrival_face_consent') {
+    if (!(await faceNeeded())) return json({ ok: true, face_consent_needed: false });
+    const s = await db.rpc('save_profile_update', { p_type: 'personnel', p_id: x.person.id, p_patch: { biometric_consent: true } });
+    if (s.error) throw s.error;
+    const log = await db.from('audit_logs').insert({ user_email: 'worker link', action_type: 'face_photo_consent', resource_type: 'personnel', resource_id: x.person.id,
+      changes_before: { face_photo_consent: false }, changes_after: { face_photo_consent: true }, metadata: { personnel_name: who, source: 'arrival link' }, success: true });
+    if (log.error) console.error('[arrival] audit failed', log.error.code);
+    return json({ ok: true, face_consent_needed: await faceNeeded() });
+  }
   if (v.action === 'arrival_get') {
     // "Clock in now?" after arriving: the person's own existing punch link, when they have one. Nothing is minted here.
     const punch = await db.from('site_checkin_tokens').select('id').eq('personnel_id', x.person.id).eq('location_id', x.loc.id).gt('expires_at', nowIso).order('created_at', { ascending: false }).limit(1);
@@ -93,7 +105,7 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     return json({ ...base, first_name: x.person.first_name, role: x.asg.role_label,
       poc: x.loc.poc_name || x.loc.poc_phone ? { name: x.loc.poc_name ?? null, phone: x.loc.poc_phone ?? null } : null,
       route: routeUrls({ ...site, address }), map_app: (MAP_APPS as readonly string[]).includes(x.person.map_app) ? x.person.map_app : null, arrival: state(row),
-      checkin: x.checkinOut, travel: await travel(), location_checkin: locationState(), punch_path: punch.data?.[0]?.id ? `/punch/${punch.data[0].id}` : null });
+      checkin: x.checkinOut, travel: await travel(), location_checkin: locationState(), face_consent_needed: await faceNeeded(), punch_path: punch.data?.[0]?.id ? `/punch/${punch.data[0].id}` : null });
   }
 
   if (v.action === 'arrival_map_app') {
