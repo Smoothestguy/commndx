@@ -1,5 +1,5 @@
 // Assignment texts: "Text site details" and "Send next step" (action next_step), plus join approvals.
-// Staff-only (admin/manager/user). No punch link is ever sent from here; the street address goes only in the onboarding-stage text.
+// Staff-only (admin/manager/user). No punch link is ever sent from here; and no message carries the street address.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { sendJoinApproval } from '../_shared/joinApproval.ts';
 import { handleNextStep } from '../_shared/nextStepSend.ts';

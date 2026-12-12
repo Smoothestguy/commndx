@@ -35,13 +35,24 @@ export const useCompanySettings = () => {
   return useQuery({
     queryKey: ["company-settings"],
     queryFn: async () => {
+      // The full record (tax ID, rates, footers) is for office staff only.
       const { data, error } = await supabase
         .from("company_settings")
         .select("*")
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
-      return data as CompanySettings;
+      if (data) return data as CompanySettings;
+      // Worker portal logins get only the name, logo, phone and overtime settings.
+      const basic = await supabase.rpc("company_basic_info");
+      if (basic.error) throw basic.error;
+      const b = basic.data?.[0];
+      if (!b) throw new Error("Company settings are not available");
+      return {
+        id: "", legal_name: null, address: null, city: null, state: null, zip: null, email: null, website: null, tax_id: null,
+        default_tax_rate: 0, invoice_footer: null, estimate_footer: null, locked_period_date: null, locked_period_enabled: false,
+        default_form_template_id: null, created_at: "", updated_at: "", ...b,
+      } as CompanySettings;
     },
     staleTime: 0,
     refetchOnMount: "always",

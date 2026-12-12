@@ -12,7 +12,6 @@ import {runLeaveBy} from '../_shared/leaveByRun.ts';
 import {closeStaleTrips} from '../_shared/travelRun.ts';
 import {mayGetSignInTexts} from '../_shared/checkin.ts';
 import {noticeBlocked} from '../_shared/noticeGate.ts';
-import {runAfterOnboarding} from '../_shared/nextStepSend.ts';
 import {runApprovalTexts} from '../_shared/checkinApprove.ts';
 Deno.serve(async req=>{if(req.method==='OPTIONS')return new Response('ok',{headers:corsHeaders});if(req.method!=='POST')return json({error:'Method not allowed'},405);try{const db=service(),auth=await authorize(req,db);if(!auth)return json({error:'Unauthorized'},403);const parsed=z.object({dry_run:z.boolean().optional(),at:z.string().datetime().optional(),location_id:z.string().uuid().optional(),sink:z.boolean().optional(),sink_delivered:z.boolean().optional()}).strict().safeParse(await req.json());if(!parsed.success)return json({error:'Invalid job request'},400);const dry=parsed.data.dry_run===true;
  // Test run for first-day check-in: an admin, one test site (name starts with ZZ TEST), a pretend clock. Steps are recorded, nobody is contacted.
@@ -51,10 +50,8 @@ Deno.serve(async req=>{if(req.method==='OPTIONS')return new Response('ok',{heade
  let checkinReport:unknown=null;try{checkinReport=await runCheckins(db,{now,dry,locationId:parsed.data.location_id});}catch(e){console.error('roster-alerts checkins',e);failures.push('check-in: '+(e instanceof Error?e.message:'failed'));}
  // Leave-by reminder (same per-site switch as first-day check-in): one short text or email per shift.
  let leaveByReport:unknown=null;try{leaveByReport=await runLeaveBy(db,{now,dry,locationId:parsed.data.location_id});}catch(e){console.error('roster-alerts leave-by',e);failures.push('leave-by: '+(e instanceof Error?e.message:'failed'));}
- // Assignment text for people who got the onboarding text and have now finished onboarding (once each; held in quiet hours).
- let afterOnboarding:unknown=null;if(!parsed.data.location_id&&!parsed.data.sink){try{afterOnboarding=await runAfterOnboarding(db,{now,dry});}catch(e){console.error('roster-alerts after-onboarding',e);failures.push('after-onboarding: '+(e instanceof Error?e.message:'failed'));}}
  // Travel pay: a trip with no end closes itself after 4 hours, flagged for staff (never approved here).
  if(!parsed.data.location_id&&!parsed.data.sink){try{await closeStaleTrips(db,now,dry);}catch(e){console.error('roster-alerts travel',e);failures.push('travel: '+(e instanceof Error?e.message:'failed'));}}
  // Approval texts staff chose during quiet hours go out once it is 7 AM at the site.
  let approvalTexts:unknown=null;if(!parsed.data.location_id&&!parsed.data.sink){try{approvalTexts=await runApprovalTexts(db,{now,dry});}catch(e){console.error('roster-alerts approval-texts',e);failures.push('approval-texts: '+(e instanceof Error?e.message:'failed'));}}
- return json({ok:failures.length===0,dry_run:dry,checkins:checkinReport,leave_by:leaveByReport,after_onboarding:afterOnboarding,approval_texts:approvalTexts,eligible,sent,skippedDisabled,skippedIneligible,autoClose,supervisors,authorizationBanners,failures,...(dry?{diagnostics}: {})});}catch(e){console.error('roster-alerts',e);return json({error:e instanceof Error?e.message:'Roster checks failed'},500);}});
+ return json({ok:failures.length===0,dry_run:dry,checkins:checkinReport,leave_by:leaveByReport,approval_texts:approvalTexts,eligible,sent,skippedDisabled,skippedIneligible,autoClose,supervisors,authorizationBanners,failures,...(dry?{diagnostics}: {})});}catch(e){console.error('roster-alerts',e);return json({error:e instanceof Error?e.message:'Roster checks failed'},500);}});

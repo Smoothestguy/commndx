@@ -18095,6 +18095,18 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      company_basic_info: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          company_name: string
+          holiday_multiplier: number
+          logo_url: string
+          overtime_multiplier: number
+          overtime_threshold: number
+          phone: string
+          weekly_overtime_threshold: number
+        }[]
+      }
       complete_personnel_onboarding: {
         Args: {
           p_address?: string

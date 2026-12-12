@@ -1,5 +1,5 @@
 import { assertEquals, assert } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { afterOnboardingStep, noConfirmationLabel, siteAddress, nextStage, defaultStepText, stepTextProblem, fillLink, redactLink, stepChannels, whenLabel, groupKey, LINK, CONFIRM } from './nextStep.ts';
+import { noConfirmationLabel, nextStage, defaultStepText, stepTextProblem, fillLink, redactLink, stepChannels, whenLabel, groupKey, LINK, CONFIRM, DIRECTIONS } from './nextStep.ts';
 
 const base = { hasPhone: true, textBlocked: false, textExempt: false, quiet: false, hasEmail: true, emailBounced: false, emailOff: false, emailWording: true, allOff: false };
 
@@ -7,46 +7,41 @@ Deno.test('not onboarded gets onboarding first; everyone else gets the arrival l
   assertEquals(nextStage({ onboarded: false }), 'onboarding');
   assertEquals(nextStage({ onboarded: true }), 'arrival');
 });
-Deno.test('onboarding wording: site, report time, shift, street address, contact, then the link; never a punch link', () => {
-  const f = { site: '5052 Palm Beach', when: 'Sat, Dec 12 at 7:00 AM ET', shift: 'Day, 7:00 AM-7:00 PM ET', address: '100 Sample Rd, West Palm Beach, FL 33401', contact: 'Maria Lopez, (561) 555-0100' };
+Deno.test('onboarding wording: site, report time, shift, directions link, contact, then the link; never an address or punch link', () => {
+  const f = { site: '5052 Palm Beach', when: 'Sat, Dec 12 at 7:00 AM ET', shift: 'Day, 7:00 AM-7:00 PM ET', contact: 'Maria Lopez, (561) 555-0100' };
   for (const lang of ['en', 'es'] as const) {
     const t = defaultStepText(lang, f);
     assertEquals(stepTextProblem(t, 'onboarding'), null);
-    assert(!/punch|check in|clock/i.test(t));
+    assert(!/punch|check in|clock|address|direccion/i.test(t));
     assert(!t.includes(CONFIRM));
-    const at = [f.site, f.when, f.shift, f.address, f.contact, LINK].map((v) => t.indexOf(v));
+    const at = [f.site, f.when, f.shift, DIRECTIONS, f.contact, LINK].map((v) => t.indexOf(v));
     assert(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), `order in ${lang}: ${at}`);
     assert(!/[^\x00-\x7F]/.test(t), 'plain letters only');
   }
   const en = defaultStepText('en', f).split('\n');
   assertEquals(en, ['Fairfield Response Group - You are assigned', 'Site: 5052 Palm Beach', 'Report: Sat, Dec 12 at 7:00 AM ET', 'Shift: Day, 7:00 AM-7:00 PM ET',
-    'Address: 100 Sample Rd, West Palm Beach, FL 33401', 'On-site contact: Maria Lopez, (561) 555-0100', 'Finish onboarding to keep your spot: {link}']);
+    'Directions: {directions}', 'On-site contact: Maria Lopez, (561) 555-0100', 'Finish onboarding to keep your spot: {link}']);
   assert(defaultStepText('es', f).endsWith('Termina tu registro para conservar tu lugar: {link}'));
-  // No shift and no valid contact: those lines are left out. A very long site still fits and keeps the link.
-  assertEquals(defaultStepText('en', { site: 'A', address: '1 Main St' }).split('\n').length, 4);
-  const long = defaultStepText('en', { ...f, site: 'S'.repeat(300), address: 'A'.repeat(300) });
-  assert(long.length <= 600 && long.endsWith('{link}'));
-  assertEquals(siteAddress({ address: '100 Sample Rd', city: 'West Palm Beach', state: 'FL', zip: '33401' }), '100 Sample Rd, West Palm Beach, FL 33401');
+  assert(defaultStepText('es', f).includes('Como llegar: {directions}'));
+  // No shift and no valid contact: those lines are left out. A very long site still fits and keeps both links.
+  assertEquals(defaultStepText('en', { site: 'A' }).split('\n').length, 4);
+  assertEquals(defaultStepText('en', { site: 'A', directions: false }).split('\n').length, 3);
+  const long = defaultStepText('en', { ...f, site: 'S'.repeat(700) });
+  assert(long.length <= 600 && long.endsWith('{link}') && long.includes(DIRECTIONS));
 });
-Deno.test('after onboarding: the assignment text goes out once, held in quiet hours, with every skip', () => {
-  const now = Date.parse('2026-12-12T15:00:00Z');
-  const base = { onboardingTextAt: '2026-12-12T12:00:00Z', finishedAt: '2026-12-12T14:00:00Z', liveFrom: '2026-12-11T22:30:00Z', now, arrivalLogged: false, confirmationExists: false,
-    onRoster: true, assignmentActive: true, siteClosed: false, projectClosed: false, testSite: false, quiet: false, canText: true, canEmail: false };
-  assertEquals(afterOnboardingStep(base).do, 'send');
-  assertEquals(afterOnboardingStep({ ...base, finishedAt: null }).do, 'wait');
-  assertEquals(afterOnboardingStep({ ...base, quiet: true }).do, 'hold');
-  assertEquals(afterOnboardingStep({ ...base, quiet: true, canText: false }).do, 'hold');
-  for (const patch of [{ arrivalLogged: true }, { confirmationExists: true }, { onRoster: false }, { siteClosed: true }, { projectClosed: true }, { testSite: true }, { canText: false },
-    { finishedAt: '2026-12-12T11:00:00Z' }, { finishedAt: '2026-12-11T20:00:00Z', onboardingTextAt: '2026-12-11T19:00:00Z' }, { now: now + 8 * 86400_000 }]) {
-    assertEquals(afterOnboardingStep({ ...base, ...patch }).do, 'skip', JSON.stringify(patch));
-  }
-  assertEquals(afterOnboardingStep({ ...base, canText: false, canEmail: true }).do, 'send');
-  assertEquals(afterOnboardingStep({ ...base, assignmentActive: false }).do, 'wait');
-});
-Deno.test('roster line when no confirmation link was sent', () => {
-  assertEquals(noConfirmationLabel({ onboardingSentTime: '1432', onboarded: false }), 'Onboarding link sent 1432 · confirmation goes out when they finish');
-  assertEquals(noConfirmationLabel({ onboardingSentTime: '1432', onboarded: true }), 'No confirmation link sent');
+Deno.test('roster line after the onboarding text: nothing goes out on its own', () => {
+  assertEquals(noConfirmationLabel({ onboardingSentTime: '1432', onboarded: false }), 'Onboarding link sent 1432');
+  assertEquals(noConfirmationLabel({ onboardingSentTime: '1432', onboarded: true }), 'Onboarding done · send confirmation');
   assertEquals(noConfirmationLabel({}), 'No confirmation link sent');
+});
+Deno.test('the directions link: once, onboarding text only, and its line is dropped when the link could not be made', () => {
+  const t = `Site: A\nDirections: ${DIRECTIONS}\nFinish: ${LINK}`;
+  assertEquals(stepTextProblem(t, 'onboarding'), null);
+  assert(stepTextProblem(`${t} ${DIRECTIONS}`, 'onboarding'));
+  assert(stepTextProblem(`x ${DIRECTIONS}`, 'arrival'));
+  assertEquals(fillLink(t, 'https://x/o', '', 'https://x/a'), 'Site: A\nDirections: https://x/a\nFinish: https://x/o');
+  assertEquals(fillLink(t, 'https://x/o'), 'Site: A\nFinish: https://x/o');
+  assertEquals(redactLink(t), 'Site: A\nDirections: (private link omitted)\nFinish: (private link omitted)');
 });
 Deno.test('an edited text keeps each personal link at most once; onboarding must keep its link', () => {
   assert(stepTextProblem('Hello'));

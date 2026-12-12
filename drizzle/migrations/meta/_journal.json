@@ -1310,6 +1310,20 @@
       "when": 1797035075045,
       "tag": "0186_checkin_approve",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1797035988062,
+      "tag": "0187_agency_cannot_read_people_lists_or_company_tax_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1797036069903,
+      "tag": "0188_people_lists_office_staff_only",
+      "breakpoints": true
     }
   ]
 }

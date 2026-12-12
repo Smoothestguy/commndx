@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { locationTimeIso } from "@/lib/manualTime";
 import { reportLabel, shiftName, type ShiftOption } from "@/lib/siteText";
 import { COMPANY_TEXT_E164, formatPhone } from "@/lib/emailTemplates";
-import { CONFIRM, LINK, NEXT_STEP_MAX, STAGE_LABEL, stepTextProblem, type Stage, type StepLang } from "../../../supabase/functions/_shared/nextStep";
+import { CONFIRM, DIRECTIONS, LINK, NEXT_STEP_MAX, STAGE_LABEL, stepTextProblem, type Stage, type StepLang } from "../../../supabase/functions/_shared/nextStep";
 
 interface Person { status?: string; shift?: "day" | "night" | null; report_at?: string | null; personnel_id: string; name: string; text: boolean; email: boolean; line: string; notes: string[]; to: string }
 interface Group { key: string; stage: Stage; lang: StepLang; text: string; people: Person[] }
@@ -115,7 +115,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
       <DialogContent className="max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6" data-testid="next-step-dialog">
         <DialogHeader className="text-left">
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{source === "assign" ? "The assignment is saved. " : ""}Nothing goes out unless you press Send. No clock-in link is sent. People who finished onboarding get their own directions and confirmation links, not the street address. People still onboarding get the street address and their onboarding link; their confirmation text goes out on its own when they finish. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
+          <DialogDescription>{source === "assign" ? "The assignment is saved. " : ""}Nothing goes out unless you press Send. No clock-in link is sent. Nobody gets the street address: it stays behind each person's own directions link and phone code. People still onboarding also get their onboarding link; send their confirmation yourself once they finish. Texts come from the company line {formatPhone(COMPANY_TEXT_E164)}.</DialogDescription>
         </DialogHeader>
 
         {preview.isLoading && !data ? <div className="space-y-2">{[0, 1].map((k) => <Skeleton key={k} className="h-24 w-full" />)}</div>
@@ -176,7 +176,7 @@ export function SendNextStepDialog({ open, onOpenChange, locationId, personnelId
                   <section key={g.key} aria-label={STAGE_LABEL[g.stage]} className="space-y-2 rounded-md border p-3" data-testid="next-step-group">
                     <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">{STAGE_LABEL[g.stage]}<Badge variant="outline" className="text-[10px] font-normal">{g.lang === "es" ? "Español" : "English"}</Badge></h3>
                     <Textarea aria-label={`Text message (${g.lang === "es" ? "Spanish" : "English"})`} value={value} rows={g.stage === "arrival" ? 9 : 8} maxLength={NEXT_STEP_MAX} onChange={(e) => setTexts((t) => ({ ...t, [g.key]: e.target.value }))} className="text-sm" />
-                    <p className="text-xs text-muted-foreground">{g.stage === "arrival" ? `${LINK} becomes each person's own directions link and ${CONFIRM} their confirmation link.` : `${LINK} becomes each person's own private link.`} {value.length}/{NEXT_STEP_MAX}{value !== g.text && <Button variant="link" className="ml-2 h-auto p-0 text-xs" onClick={() => setTexts((t) => ({ ...t, [g.key]: g.text }))}>Reset wording</Button>}</p>
+                    <p className="text-xs text-muted-foreground">{g.stage === "arrival" ? `${LINK} becomes each person's own directions link and ${CONFIRM} their confirmation link.` : `${DIRECTIONS} becomes each person's own directions link and ${LINK} their onboarding link. The street address is never in the text.`} {value.length}/{NEXT_STEP_MAX}{value !== g.text && <Button variant="link" className="ml-2 h-auto p-0 text-xs" onClick={() => setTexts((t) => ({ ...t, [g.key]: g.text }))}>Reset wording</Button>}</p>
                     {problems[g.key] && <p role="alert" className="text-xs text-destructive">{problems[g.key]}</p>}
                     {anyEmail && <p className="text-xs text-muted-foreground">The email uses the wording saved in Settings → Emails ({g.stage === "onboarding" ? "Onboarding link" : "Booked on a site"}).</p>}
                     <ul className="space-y-1">

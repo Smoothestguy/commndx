@@ -1,6 +1,6 @@
 // The assignment text ("Text site details" and "Send next step"), no I/O: wording, merge fields, time and date
 // wording, who is skipped and the roster status labels. Shared by the server, the app and the tests.
-// Owner rules: no street address (only the onboarding-stage text in nextStep.ts carries it) and no punch link; one personal directions (arrival) link; 12-hour times with a
+// Owner rules: no street address in any message and no punch link; one personal directions (arrival) link; 12-hour times with a
 // short time zone (ET/CT); Spanish without accented letters; "unassigned from project", never "demobilized".
 export type TextLang = 'en' | 'es';
 export type ShiftKey = 'day' | 'night';

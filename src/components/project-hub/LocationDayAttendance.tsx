@@ -112,12 +112,13 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const { isAdmin } = useUserRole();
   const expected = useQuery({ queryKey: ['location-day-expected', locationId, day], queryFn: () => loadExpectedDay(locationId, day) });
   const {data:roster=[]}=useAttendanceRoster(projectId,locationId,day,tz);
-  // Who was sent the onboarding-stage site text here, and whether they have finished onboarding since (for the roster line).
+  // People whose latest site text here was the onboarding one (no confirmation text since), and whether they have finished onboarding (for the roster line).
   const onboardingTexts = useQuery({ queryKey: ['site-texts', 'onboarding-sent', locationId], enabled: canWrite, queryFn: async () => {
-    const sent = await supabase.from('worker_messages').select('personnel_id,created_at').eq('location_id', locationId).eq('kind', 'next_step_onboarding').in('status', ['sent', 'delivered']).order('created_at', { ascending: false }).limit(300);
+    const sent = await supabase.from('worker_messages').select('personnel_id,created_at,kind').eq('location_id', locationId).in('kind', ['next_step_onboarding', 'next_step_arrival']).in('status', ['sent', 'delivered']).order('created_at', { ascending: false }).limit(600);
     if (sent.error) throw sent.error;
-    const at = new Map<string, string>();
-    for (const m of sent.data ?? []) if (m.personnel_id && m.created_at && !at.has(m.personnel_id)) at.set(m.personnel_id, m.created_at);
+    const latest = new Map<string, { at: string; kind: string }>();
+    for (const m of sent.data ?? []) if (m.personnel_id && m.created_at && !latest.has(m.personnel_id)) latest.set(m.personnel_id, { at: m.created_at, kind: m.kind });
+    const at = new Map([...latest].filter(([, v]) => v.kind === 'next_step_onboarding').map(([k, v]) => [k, v.at]));
     if (!at.size) return {} as Record<string, { at: string; onboarded: boolean }>;
     const done = await supabase.from('personnel').select('id,onboarding_status,onboarding_completed_at').in('id', [...at.keys()]);
     if (done.error) throw done.error;
@@ -477,7 +478,9 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
       const choice = c?.shift_choice ?? crew.assignments.find(a => a.personnel_id === r.id)?.shift_choice ?? null;
       const shift = choice ? (choice === 'night' ? 'Night' : 'Day') : first ? (hm(first.in_at, tz) >= shiftTimes.day && hm(first.in_at, tz) < shiftTimes.night ? 'Day' : 'Night') : '';
       const hint = status === 'on_site' ? null : hintFor(r.id);
-      const linkText = c ? (c.status === 'sent' ? `Link sent ${hhmm(c.sent_at)}` : c.status === 'opened' ? `Link opened ${hhmm(c.opened_at ?? c.sent_at)}` : c.status === 'confirmed' ? `Confirmed by link ${hhmm(c.received_at ?? c.sent_at)}` : CONFIRM_LABEL[c.status]) : noConfirmationLabel({ onboardingSentTime: onboardingTexts.data?.[r.id] ? hhmm(onboardingTexts.data[r.id].at) : null, onboarded: onboardingTexts.data?.[r.id]?.onboarded });
+      const ob = onboardingTexts.data?.[r.id];
+      // The directions link in the onboarding text opens the same record, so until a confirmation text goes out the line stays about onboarding.
+      const linkText = c && !(ob && (c.status === 'sent' || c.status === 'opened')) ? (c.status === 'sent' ? `Link sent ${hhmm(c.sent_at)}` : c.status === 'opened' ? `Link opened ${hhmm(c.opened_at ?? c.sent_at)}` : c.status === 'confirmed' ? `Confirmed by link ${hhmm(c.received_at ?? c.sent_at)}` : CONFIRM_LABEL[c.status]) : noConfirmationLabel({ onboardingSentTime: ob ? hhmm(ob.at) : null, onboarded: ob?.onboarded });
       return {
         id: r.id, name: r.name, role: r.role, shift, status, link: c?.status ?? null, hasStay: r.stays.length > 0, onRoster, demobilized: r.demobilized, resolutionId: res?.id,
         how: status === 'on_site' ? howSetText(src, { time: first ? hhmm(first.in_at) : undefined, by: first?.set_by, at: first?.set_at ? hhmm(first.set_at) : undefined }) : linkText,

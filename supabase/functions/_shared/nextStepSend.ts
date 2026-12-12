@@ -4,9 +4,8 @@
 // Preview shows staff the exact wording per message type and who can be reached how; Send goes out only when staff
 // press it. Links are minted here, per person, through the existing mechanisms: the onboarding link sender, or the
 // assignment's personal token opened as the day-one arrival page (/arrive/…). No punch link is ever sent, and the
-// street address goes only in the onboarding-stage text (owner decision: no directions link exists before onboarding).
-// One automatic send exists: `runAfterOnboarding`, the same assignment text for someone who got the onboarding text and
-// then finished onboarding. A site named "ZZ TEST…" can only be used with an admin "sink" run, which contacts no one.
+// street address is in no message: not-onboarded people get the same personal directions link, with the address behind
+// it and the phone code. Nothing here is sent automatically (owner decision, Dec 12 2026). A site named "ZZ TEST…" can only be used with an admin "sink" run, which contacts no one.
 import { z } from 'npm:zod@3';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { shiftAt } from './rosterRules.ts';
@@ -20,7 +19,7 @@ import { confirmToken, TEST_SITE_PREFIX } from './checkinRun.ts';
 import { confirmationExpiry, shiftOptions } from './assignmentConfirm.ts';
 import { randomToken, sha256Hex } from './applyShortcuts.ts';
 import { isNoEmail } from './noEmail.ts';
-import { afterOnboardingStep, siteAddress, AFTER_ONBOARDING_DAYS, defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, LINK, CONFIRM, type Stage, type StepLang } from './nextStep.ts';
+import { defaultStepText, fillLink, groupKey, nextStage, redactLink, stepChannels, stepTextProblem, whenLabel, NEXT_STEP_MAX, LINK, CONFIRM, DIRECTIONS, type Stage, type StepLang } from './nextStep.ts';
 import { contactLine, personShift, pocProblem, renderSiteText, rosterStatus, shiftLine, siteTextSkipReason, siteTextTemplate, tzShort, ROSTER_STATUS, SITE_TEXT_CATEGORY, SITE_TEXT_NAME, type ShiftOption } from './siteText.ts';
 import { employerHandlesOnboarding, personKind } from './recruitingGate.ts';
 import { noticeBlocked, NOTICE_SKIP } from './noticeGate.ts';
@@ -69,7 +68,6 @@ async function plan(db: Db, locationId: string, ids: string[], now: number, opts
   const live = assignments.filter((a) => a.status === 'pending' || !a.unassigned_at || a.unassigned_at > nowIso);
   const checkins = live.length ? must(await db.from('assignment_checkins').select('id,location_assignment_id,start_date,status,deadline_at,created_at').in('location_assignment_id', live.map((a) => a.id)).order('created_at', { ascending: false })) as Row[] : [];
   const quiet = inQuietHours(now, zone);
-  const address = siteAddress(loc);
   const city = [loc.city, loc.state].filter(Boolean).join(', ');
   const poc = [loc.poc_name, loc.poc_phone].filter(Boolean).join(' ');
   const plans: Plan[] = [], missing: { personnel_id: string; name: string; reason: string }[] = [];
@@ -117,7 +115,7 @@ async function plan(db: Db, locationId: string, ids: string[], now: number, opts
         confirm: opts.confirm === false && shift ? null : CONFIRM,
       })
       : defaultStepText(lang, { site: loc.name, when: reportAt != null ? whenLabel(reportAt, zone, lang) : null, shift: shift ? shiftLine(shift, zone, reportAt ?? now, lang) : null,
-        address, contact: contactLine(loc.poc_name, loc.poc_phone) });
+        directions: opts.directions !== false, contact: opts.poc === false ? null : contactLine(loc.poc_name, loc.poc_phone) });
     const status = ROSTER_STATUS[rosterStatus({ status: a.status, today, startDate })];
     const phone = toE164(p.phone);
     const blocked = phone ? must(await db.rpc('sms_blocked_for', { p_type: 'personnel', p_id: id, p_phone: p.phone })) === true : true;
@@ -131,16 +129,16 @@ async function plan(db: Db, locationId: string, ids: string[], now: number, opts
     });
     plans.push({ person: p, assignment: a, shift, status, stage, lang, text, key: groupKey(stage, lang, text), channels, startAt, reportAt, deadlineAt, checkin, timeline, startDate });
   }
-  return { loc, project, zone, address, city, quiet, plans, missing, shifts, test: String(loc.name).startsWith(TEST_SITE_PREFIX) } as const;
+  return { loc, project, zone, city, quiet, plans, missing, shifts, test: String(loc.name).startsWith(TEST_SITE_PREFIX) } as const;
 }
 
 const hint = (phone: string) => `•••-${phone.slice(-4)}`;
 const mailHint = (email: string) => `${email.slice(0, 1)}•••@${email.split('@')[1]}`;
 
-type DeliverCtx = { staffId: string | null; staffEmail: string; authHeader: string; sink: boolean; source: string; opts: Opts; now: number; nowIso: string; auto?: boolean };
+type DeliverCtx = { staffId: string | null; staffEmail: string; authHeader: string; sink: boolean; source: string; opts: Opts; now: number; nowIso: string };
 type Planned = Exclude<Awaited<ReturnType<typeof plan>>, { error: string }>;
-/** Sends one person their message (text and/or email), with the links, records and logs that go with it. Used by the
- * staff-pressed send and by the automatic assignment text after onboarding, so both do exactly the same thing. */
+/** Sends one person their message (text and/or email), with the links, records and logs that go with it. Only ever
+ * called for a send staff pressed. */
 async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverCtx): Promise<Row> {
   const { sink, opts, now, nowIso, authHeader } = ctx;
   let early: Row | null = null;
@@ -158,7 +156,7 @@ async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverC
     if (x.channels.email) { out.email = 'skipped'; await record({ channel: 'email', to_hint: mailHint(email!), subject: x.stage === 'onboarding' ? 'onboarding_link' : 'booked', body: '(email wording from Settings → Emails)', status: 'skipped', error: 'test sink: not sent' }); }
   } else {
     // 1) The personal link, through the mechanism that already owns it.
-    let link: string | null = null, confirmUrl = '', emailDone = false, confirmHash: string | null = null;
+    let link: string | null = null, confirmUrl = '', directionsUrl = '', emailDone = false, confirmHash: string | null = null;
     if (x.stage === 'onboarding') {
       const base = `${Deno.env.get('SUPABASE_URL')}/functions/v1/send-personnel-onboarding-email`;
       const person = { personnelId: pid, email: p.email, firstName: p.first_name ?? '', lastName: p.last_name ?? '', lang: x.lang };
@@ -179,6 +177,19 @@ async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverC
           const d = await r.json().catch(() => ({}));
           if (r.ok && typeof d?.token === 'string') link = `${publicSiteUrl()}/onboard/${d.token}`;
         }
+      }
+      // Their personal directions link: the assignment's own token, opened as the arrival page. The link alone shows
+      // site, city and report time; the street address needs the phone code. A record that already exists keeps its state.
+      if (link && x.channels.text && text.includes(DIRECTIONS)) {
+        const token = (await confirmToken(a.id)) ?? randomToken(24), hash = await sha256Hex(token);
+        const reportAt = x.reportAt != null ? new Date(x.reportAt).toISOString() : null;
+        const expires = confirmationExpiry(now, { demobeDate: pl.loc.demobe_date, reportAt });
+        const prior = await db.from('assignment_confirmations').select('id, declined_at').eq('location_assignment_id', a.id).maybeSingle();
+        const saved = prior.data
+          ? await db.from('assignment_confirmations').update({ token_hash: hash, expires_at: expires, updated_at: nowIso }).eq('id', prior.data.id)
+          : await db.from('assignment_confirmations').insert({ location_assignment_id: a.id, location_id: pl.loc.id, personnel_id: pid, token_hash: hash, report_at: reportAt, expires_at: expires, sent_at: nowIso, sent_by: ctx.staffId, updated_at: nowIso });
+        if (prior.error || saved.error) console.error('[next-step] directions link save failed', (prior.error ?? saved.error)?.code);
+        else if (!prior.data?.declined_at) directionsUrl = `${siteUrl()}/arrive/${token}`;
       }
     } else {
       // The day-one arrival page opens with the assignment's own personal token (the same one /confirm uses).
@@ -203,7 +214,7 @@ async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverC
 
     // 2) The text, exactly as staff left it, from the company number.
     if (link && x.channels.text && phone) {
-      const s = await sendText(phone, fillLink(text, link, confirmUrl));
+      const s = await sendText(phone, fillLink(text, link, confirmUrl, directionsUrl));
       out.text = s.ok ? 'sent' : 'failed';
       await record({ channel: 'sms', to_hint: hint(phone), body: redactLink(text), status: out.text, provider_id: s.sid, error: s.error });
       if (p.applicant_id) {
@@ -236,7 +247,7 @@ async function deliver(db: Db, pl: Planned, x: Plan, text: string, ctx: DeliverC
   const log = await db.from('audit_logs').insert({
     user_id: ctx.staffId, user_email: ctx.staffEmail || 'unknown', action_type: 'assignment_next_step_sent', resource_type: 'personnel', resource_id: pid,
     changes_before: {}, changes_after: { stage: x.stage, text: out.text, email: out.email },
-    metadata: { ...(ctx.auto ? { automatic: true } : {}), personnel_name: name, location_id: pl.loc.id, location_name: pl.loc.name, location_assignment_id: a.id, language: x.lang, wording_edited: edited, test_sink: sink, source: ctx.source, shift: x.shift?.key ?? null }, success: ok,
+    metadata: { personnel_name: name, location_id: pl.loc.id, location_name: pl.loc.name, location_assignment_id: a.id, language: x.lang, wording_edited: edited, test_sink: sink, source: ctx.source, shift: x.shift?.key ?? null }, success: ok,
   });
   if (log.error) console.error('[next-step] audit failed:', log.error.message);
   return early ?? { ...out, status: ok ? (sink ? 'sink' : 'sent') : 'failed', reason: ok ? undefined : [out.text === 'failed' ? 'the text could not be delivered to the phone company' : null, out.email === 'failed' ? 'the email failed' : null].filter(Boolean).join('; ') || 'The message could not be sent' };
@@ -294,67 +305,4 @@ export async function handleNextStep(db: Db, staff: Staff, authHeader: string, r
     console.error('[next-step] failed:', (e as Error).message);
     return json({ error: 'Could not prepare the message. Nothing was sent.' }, 500);
   }
-}
-
-/** Automatic follow-ups start with people who finish onboarding from this moment on; nobody who finished earlier is texted. */
-export const AFTER_ONBOARDING_FROM = '2026-12-11T22:12:00Z';
-
-/** The one automatic send (owner decision, Dec 11 2026): someone who got the onboarding-stage text and has now finished
- * onboarding gets the normal assignment text for that site, once per assignment. Run from `roster-alerts` every 10
- * minutes and right when onboarding completes. Quiet hours hold it until 7 AM at the site (nothing is logged while it
- * waits). Every other reason not to send is logged once, so staff can see it and it is not tried again. */
-export async function runAfterOnboarding(db: Db, o: { now: number; dry?: boolean; personnelId?: string }) {
-  const report = { checked: 0, sent: 0, held_quiet: 0, skipped: 0, waiting: 0, failed: 0, notes: [] as string[] };
-  const nowIso = new Date(o.now).toISOString(), since = new Date(o.now - 30 * 86400_000).toISOString();
-  let q = db.from('worker_messages').select('personnel_id, location_id, created_at').eq('kind', 'next_step_onboarding').in('status', ['sent', 'delivered']).gte('created_at', since).order('created_at', { ascending: false }).limit(1000);
-  if (o.personnelId) q = q.eq('personnel_id', o.personnelId);
-  const pairs = new Map<string, Row>();
-  for (const m of must(await q) as Row[]) if (m.personnel_id && m.location_id && !pairs.has(`${m.personnel_id}:${m.location_id}`)) pairs.set(`${m.personnel_id}:${m.location_id}`, m);
-  if (!pairs.size) return report;
-  const pids = [...new Set([...pairs.values()].map((m) => m.personnel_id as string))];
-  const cutoff = new Date(o.now - AFTER_ONBOARDING_DAYS * 86400_000).toISOString();
-  const finished = new Map((must(await db.from('personnel').select('id, onboarding_completed_at').in('id', pids).gte('onboarding_completed_at', cutoff > AFTER_ONBOARDING_FROM ? cutoff : AFTER_ONBOARDING_FROM)) as Row[]).map((p) => [p.id as string, p.onboarding_completed_at as string]));
-  const todo = [...pairs.values()].filter((m) => finished.has(m.personnel_id));
-  if (!todo.length) return report;
-  const later = must(await db.from('worker_messages').select('personnel_id, location_id, created_at').eq('kind', 'next_step_arrival').in('personnel_id', todo.map((m) => m.personnel_id)).gte('created_at', since)) as Row[];
-  const log = async (x: { personnel_id: string; location_id: string; name: string; site: string }, why: string) => {
-    report.skipped++; report.notes.push(`${x.name} @ ${x.site}: ${why}`);
-    if (o.dry) return;
-    const m = await db.from('worker_messages').insert({ personnel_id: x.personnel_id, location_id: x.location_id, kind: 'next_step_arrival', channel: 'sms', body: '(automatic assignment text after onboarding)', status: 'skipped', error: why.slice(0, 300) });
-    const a = await db.from('audit_logs').insert({ user_id: null, user_email: 'system', action_type: 'assignment_next_step_sent', resource_type: 'personnel', resource_id: x.personnel_id, changes_before: {}, changes_after: { stage: 'arrival', text: 'skipped', email: null },
-      metadata: { automatic: true, source: 'auto_after_onboarding', personnel_name: x.name, location_id: x.location_id, location_name: x.site, skipped: why }, success: false });
-    if (m.error || a.error) console.error('[after-onboarding] skip log failed', (m.error ?? a.error)?.message);
-  };
-  for (const locId of new Set(todo.map((m) => m.location_id as string))) {
-    const mine = todo.filter((m) => m.location_id === locId);
-    const pl = await plan(db, locId, mine.map((m) => m.personnel_id), o.now, {});
-    // A closed or missing site: nothing goes out and nothing is logged per person; the pair simply ages out.
-    if ('error' in pl) { report.skipped += mine.length; report.notes.push(`site ${locId}: ${pl.error}`); continue; }
-    const projectClosed = pl.project?.status === 'completed' || ['complete', 'canceled'].includes(String(pl.project?.stage ?? ''));
-    const active = pl.plans.map((x) => x.assignment.id);
-    const confirmed = new Set(active.length ? (must(await db.from('assignment_confirmations').select('location_assignment_id').in('location_assignment_id', active)) as Row[]).map((r) => r.location_assignment_id) : []);
-    for (const m of mine) {
-      report.checked++;
-      const x = pl.plans.find((q) => q.person.id === m.personnel_id), gone = pl.missing.find((q) => q.personnel_id === m.personnel_id);
-      const name = x ? [x.person.first_name, x.person.last_name].filter(Boolean).join(' ') : gone?.name ?? 'Person';
-      const who = { personnel_id: m.personnel_id as string, location_id: locId, name, site: String(pl.loc.name) };
-      const step = afterOnboardingStep({
-        onboardingTextAt: m.created_at, finishedAt: finished.get(m.personnel_id) ?? null, liveFrom: AFTER_ONBOARDING_FROM, now: o.now,
-        arrivalLogged: later.some((l) => l.personnel_id === m.personnel_id && l.location_id === locId && l.created_at >= m.created_at), confirmationExists: !!x && confirmed.has(x.assignment.id),
-        onRoster: !!x, assignmentActive: x?.assignment.status === 'active' && x.stage === 'arrival', siteClosed: false, projectClosed, testSite: pl.test && !o.dry /* a dry run sends nothing, so it may show what a test site would do */, quiet: pl.quiet,
-        canText: !!x?.channels.text, canEmail: !!x?.channels.email, blockedWhy: x?.channels.line,
-      });
-      if (step.do === 'wait') { report.waiting++; continue; }
-      if (step.do === 'hold') { report.held_quiet++; continue; }
-      if (step.do === 'skip') {
-        // Already sent, finished earlier, test site: nothing to tell staff. The rest is logged once so it shows on the person.
-        if (/already sent|before|too long|test site/.test(step.why)) { report.skipped++; continue; }
-        await log(who, gone?.reason ?? step.why); continue;
-      }
-      if (o.dry) { report.sent++; report.notes.push(`${name} @ ${pl.loc.name}: would send`); continue; }
-      const r = await deliver(db, pl, x!, x!.text, { staffId: null, staffEmail: 'system', authHeader: '', sink: false, source: 'auto_after_onboarding', opts: {}, now: o.now, nowIso, auto: true });
-      if (r.status === 'sent') report.sent++; else { report.failed++; report.notes.push(`${name} @ ${pl.loc.name}: ${r.reason ?? 'failed'}`); }
-    }
-  }
-  return report;
 }
