@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
 import { VitePWA } from "vite-plugin-pwa";
+import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/supabase/vite";
 
 // These callbacks are serialized into the generated worker, not executed by Node.
 declare const self: { location: { origin: string } };
@@ -19,7 +20,7 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
     allowedHosts: ['.manus.computer'],
   },
-  plugins: [react(), mode === "development" && componentTagger(), VitePWA({
+  plugins: [react(), mcpPlugin(), mode === "development" && componentTagger(), VitePWA({
     strategies: "generateSW", filename: "sw.js", scope: "/punch/", manifest: false,
     injectRegister: null, registerType: "autoUpdate", devOptions: { enabled: false },
     workbox: {

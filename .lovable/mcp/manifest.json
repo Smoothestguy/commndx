@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "sdk_version": "3.7.1",
+  "path": "/functions/v1/mcp",
+  "auth": {
+    "type": "oauth",
+    "issuer": "https://xfjjvznxkcckuwxmcsdc.supabase.co/auth/v1",
+    "accepted_audiences": [
+      "authenticated"
+    ]
+  },
+  "mcp": {
+    "server": {
+      "name": "commandx-personnel-management",
+      "version": "0.1.0",
+      "title": "CommandX Personnel Management"
+    },
+    "tools": [
+      {
+        "name": "list_projects",
+        "title": "List projects",
+        "description": "List the projects (events) the signed-in user may see, with status, stage, dates and place. No financial data.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "search": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Only projects whose name contains this text."
+            },
+            "include_archived": {
+              "type": "boolean",
+              "description": "Include archived projects. Default false."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Maximum rows. Default 50."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_locations",
+        "title": "List project locations",
+        "description": "List the sites of one project the signed-in user may see: name, number, status, city/state, dates, shift times and timezone. No street address, contacts or rates.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "project_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project id from list_projects."
+            },
+            "include_closed": {
+              "type": "boolean",
+              "description": "Include closed sites. Default false."
+            }
+          },
+          "required": [
+            "project_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_site_crew",
+        "title": "List site crew",
+        "description": "List the people currently on one site's roster with position, shift (day/night/not set) and report date. Names are returned only to office staff; no phone numbers, pay or personal details.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "location_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Site id from list_locations."
+            }
+          },
+          "required": [
+            "location_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      }
+    ]
+  }
+}

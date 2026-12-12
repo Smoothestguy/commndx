@@ -21,6 +21,7 @@ import {
 import { AppNavigationRouter as Router } from '@/contexts/NavigationGuardContext';
 
 import { AuthProvider } from "@/contexts/AuthContext";
+import { OAuthReturn } from "@/components/OAuthReturn";
 import { AIAssistantProvider } from "@/contexts/AIAssistantContext";
 import { LocationTrackingProvider } from "@/contexts/LocationTrackingContext";
 import { UIDensityProvider } from "@/contexts/UIDensityContext";
@@ -37,6 +38,7 @@ const Index = lazy(() => import("./pages/Index"));
 const Auth = lazy(() => import("./pages/Auth"));
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
 const DesktopCallback = lazy(() => import("./pages/DesktopCallback"));
+const OAuthConsent = lazy(() => import("./pages/OAuthConsent"));
 const Unauthorized = lazy(() => import("./pages/Unauthorized"));
 const Products = lazy(() => import("./pages/Products"));
 const Customers = lazy(() => import("./pages/Customers"));
@@ -260,6 +262,7 @@ const App = () => {
           <Router>
             <AuthProvider>
               <ThemeSync />
+              <OAuthReturn />
               <LocationTrackingProvider>
                 <AIAssistantProvider>
                   <MessageDrawerProvider>
@@ -273,6 +276,7 @@ const App = () => {
                       element={<DesktopCallback />}
                     />
                     <Route path="/unauthorized" element={<Unauthorized />} />
+                    <Route path="/.lovable/oauth/consent" element={<OAuthConsent />} />
                     <Route path="/customer-ops" element={<ProtectedRoute><CustomerOps /></ProtectedRoute>} />
                     <Route
                       path="/accept-invitation"

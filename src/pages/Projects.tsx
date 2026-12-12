@@ -7,6 +7,7 @@ import { ProjectTypesDialog } from '@/components/projects/ProjectTypesDialog';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { formatLocalDate } from '@/lib/dateUtils';
 import { useState, useEffect, useMemo } from "react";
+import { useProjectsAgentTools } from "@/hooks/useProjectsAgentTools";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { SEO } from "@/components/SEO";
 import { PageLayout } from "@/components/layout/PageLayout";
@@ -133,6 +134,7 @@ const Projects = () => {
     assignmentCounts,
     jobPostingCounts
   );
+  useProjectsAgentTools(filteredProjects, isLoading, setSearch);
 
   const categorization = useProjectCategorization(
     baseFilteredProjects,

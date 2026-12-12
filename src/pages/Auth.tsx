@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { takeOAuthReturn } from "@/lib/oauth-return-path";
 import { useNavigate } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useAuth } from "@/contexts/AuthContext";
@@ -54,7 +55,7 @@ const Auth = () => {
   // Authorization checks are handled by ProtectedRoute and AuthCallback
   useEffect(() => {
     if (user && !authLoading) {
-      navigate("/");
+      navigate(takeOAuthReturn() ?? "/");
     }
   }, [user, authLoading, navigate]);
 

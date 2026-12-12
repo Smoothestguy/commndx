@@ -44,3 +44,4 @@
 
 - Location tabs: Task orders, Crew (one day grid, inline times via existing savers), Lodging, Assets, Documents (sheets, uploads, service logs if any); legacy ?tab redirects.
 - RLS auth checks use (SELECT ...) initplans.
+- Agent integrations: tools live in `src/lib/mcp/` (generated function is SDK-owned), read-only, acting as the signed-in caller through existing RLS; never service-role or anonymous. Sign-in returns only to the consent route via `oauth-return-path`. Why: assistants must never see more than the user.
