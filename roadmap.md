@@ -1,3 +1,8 @@
+# Day actions in the roster table (owner, Dec 12 2026)
+- [x] Row ⋯ menu "Today" section, bulk "Today ▸", side panel "Today" tab with the person's times; day list stays collapsed below for full-crew editing and printing. Shared write path with the day list; copy-only signature link.
+- Not checked: the read-only view for non-managers in a browser, the bulk bar on a phone, a real signature text.
+- Still only in the day list: other days, approving a late arrival, "Mark signed on site", adding someone who is not on the roster to a day.
+
 # Next-step text for people still onboarding (owner, Dec 11 2026)
 - [ ] 1 Onboarding-stage default text (EN/ES): site, report date/time, shift, full street address, contact line, "Finish onboarding to keep your spot: {link}".
 - [ ] 2 After onboarding completes: automatic arrival/confirmation text once per assignment, quiet hours held to 7 AM, all skips, logged.

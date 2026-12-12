@@ -245,7 +245,7 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
         attention={<p className="px-1 text-xs text-muted-foreground">Staffed {assigned}/{needed}{openSlotsCount > 0 ? ` · ${openSlotsCount} open ${openSlotsCount === 1 ? 'slot' : 'slots'}` : ''}{(summary?.pending ?? 0) > 0 ? ` · ${summary?.pending} pending onboarding` : ''}{assignments.some(a => a.demobilized) ? ` · ${assignments.filter(a => a.demobilized).length} unassigned from project, not counted` : ''}{crewMode ? '. Positions, recruiting and the day list are below the table.' : ''}</p>} />
       {crewMode && <div className="space-y-2 pt-2" aria-label="More for this site">
         {board && projectId && <Fold title="Positions & recruiting" hint={`Staffed ${assigned}/${needed}${openSlotsCount > 0 ? ` · ${openSlotsCount} open` : ''}`}><LocationRosterBoard projectId={projectId} locationId={locationId} locationName={locationName ?? 'this site'} summary={summary} assignments={assignments} canWrite={canWrite} onAssign={(role) => { setReplacementRole(role); setAsgOpen(true); }} /></Fold>}
-        <Fold title="Day list, times & signatures" hint="Any day: mark on site, day off / no-show, signature links, edit times, export">
+        <Fold title="Day list, times & signatures" hint="Whole crew, any day: grid editing, signatures, export and printing. Today's actions are also in the table above.">
           <LocationDayAttendance projectId={projectId || ''} locationId={locationId} timezone={timezone} canWrite={canWrite} crew={{ agencies, phones, gear, assignments, onText: setTextIds, header: tools, onAssign: () => setAsgOpen(true), onRequirements: () => setReqOpen(true) }} />
         </Fold>
       </div>}

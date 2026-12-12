@@ -1,0 +1,2 @@
+ALTER TABLE public.timesheet_signature_requests DROP CONSTRAINT timesheet_signature_requests_sms_status_check;
+ALTER TABLE public.timesheet_signature_requests ADD CONSTRAINT timesheet_signature_requests_sms_status_check CHECK (sms_status = ANY (ARRAY['sending'::text, 'sent'::text, 'failed'::text, 'unknown'::text, 'copied'::text]));

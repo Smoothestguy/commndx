@@ -14,7 +14,9 @@ const hm = (iso: string | null, zone: string) => iso ? new Intl.DateTimeFormat('
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('missing'), location_id: z.string().uuid(), personnel_ids: z.array(z.string().uuid()).min(1).max(200) }),
-  z.object({ action: z.literal('request'), location_id: z.string().uuid(), sheet_date: date.optional(), personnel_ids: z.array(z.string().uuid()).min(1).max(100), dry_run: z.boolean().optional(), date_from: date.optional(), date_to: date.optional(), show_times: z.boolean().optional(), presence_dates: z.array(date).min(1).max(31).optional() }),
+  z.object({ action: z.literal('request'), location_id: z.string().uuid(), sheet_date: date.optional(), personnel_ids: z.array(z.string().uuid()).min(1).max(100), dry_run: z.boolean().optional(), date_from: date.optional(), date_to: date.optional(), show_times: z.boolean().optional(), presence_dates: z.array(date).min(1).max(31).optional(),
+    // Admins and managers only: return the signing link for staff to pass on themselves. Nothing is texted.
+    copy_only: z.boolean().optional() }),
   z.object({ action: z.literal('resend'), location_id: z.string().uuid(), personnel_id: z.string().uuid(), dry_run: z.boolean().optional() }),
   z.object({ action: z.literal('info'), token: z.string().uuid(), devices: Devices }),
   z.object({ action: z.literal('sign'), token: z.string().uuid(), date: date.optional(), signature_png_base64: z.string().max(280000), devices: Devices }),
@@ -89,6 +91,8 @@ Deno.serve(async req => {
         return json({ ok: true, date: v.date, by_name: byName });
       }
       const dryRun = (v.action === 'request' || v.action === 'resend') && v.dry_run === true;
+      const copyOnly = v.action === 'request' && v.copy_only === true;
+      if (copyOnly && (!staff || v.presence_dates)) return json({ error: 'Managers only' }, 403);
       const { data: loc, error: le } = await db.from('project_locations').select('name,timezone,worker_brand_name').eq('id', v.location_id).single(); if (le) throw le;
       const brand = (loc.worker_brand_name ?? '').trim() || null;
       const zone = loc.timezone || 'America/Chicago';
@@ -159,6 +163,25 @@ Deno.serve(async req => {
         }
         if (v.action === 'request' && !presenceMode && (v.date_from || v.date_to)) dates = dates.filter(d => (!v.date_from || d >= v.date_from) && (!v.date_to || d <= v.date_to));
         if (!dates.length) { results.push({ personnel_id: pid, status: 'skipped', reason: 'Nothing to sign', covered }); continue; }
+        if (copyOnly) {
+          // The link alone shows only the site; signing still needs a code on the worker's own phone. No text, no phone needed here.
+          const pendC = await pendingFor(pid);
+          const liveC = pendC.find(r => Date.parse(r.expires_at) > Date.now() && datesOf(r).some(d => dates.includes(d)));
+          let token = liveC?.token as string | undefined, rid = liveC?.id as string | undefined, linkDates = liveC ? datesOf(liveC) : dates;
+          if (!liveC) {
+            const staleC = pendC.filter(r => datesOf(r).some(d => dates.includes(d))).map(r => r.id);
+            if (staleC.length) await db.from('timesheet_signature_requests').update({ status: 'cancelled' }).in('id', staleC);
+            const { data: row, error: ce } = await db.from('timesheet_signature_requests').insert({ personnel_id: pid, location_id: v.location_id, sheet_date: dates[0], dates, show_times: showTimes, requested_by: u.user.id, sms_status: 'copied', send_count: 0 }).select('id,token').single();
+            if (ce || !row) { results.push({ personnel_id: pid, status: 'failed', reason: 'Could not create the link' }); continue; }
+            token = row.token; rid = row.id;
+          }
+          // The record names who copied it and for which days, never the link itself.
+          const { error: le2 } = await db.from('audit_logs').insert({ user_id: u.user.id, user_email: u.user.email ?? '', action_type: 'signature_link_copied', resource_type: 'timesheet_signature', resource_id: rid, success: true, metadata: { personnel_id: pid, location_id: v.location_id, location: loc.name, dates: linkDates, reused: !!liveC } });
+          if (le2) console.error('timesheet-signature copy audit failed', le2.message);
+          // A copied link is pasted by hand, so it always carries the scheme.
+          results.push({ personnel_id: pid, status: 'link', url: `${/^https?:\/\//.test(site) ? site : `https://${site}`}/timesheet-sign/${token}`, dates: linkDates });
+          continue;
+        }
         const to = tenDigits(p.phone); if (!to) { results.push({ personnel_id: pid, status: 'no_phone' }); continue; }
         if (dryRun) { results.push({ personnel_id: pid, status: 'dry_run', dates, covered, body: requestMessage(loc.name, dates, `${site}/timesheet-sign/<token>`, brand) }); continue; }
         const pend = await pendingFor(pid);
@@ -168,7 +191,8 @@ Deno.serve(async req => {
         if (v.action === 'resend') {
           const prior = live ?? pend.find(r => datesOf(r).some(d => dates.includes(d)));
           if (prior) {
-            const wait = resendWaitMs(prior.last_sent_at ?? prior.requested_at);
+            // A link staff only copied was never texted, so the first real send has no wait.
+            const wait = prior.send_count === 0 ? 0 : resendWaitMs(prior.last_sent_at ?? prior.requested_at);
             if (wait > 0) { results.push({ personnel_id: pid, status: 'rate_limited', retry_in_s: Math.ceil(wait / 1000) }); continue; }
             const expired = Date.parse(prior.expires_at) <= Date.now();
             // Same link while valid; a fresh token + 7-day window only when expired. 

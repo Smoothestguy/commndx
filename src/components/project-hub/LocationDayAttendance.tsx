@@ -26,12 +26,14 @@ import { useEditStayTimes, type StayChange } from '@/hooks/useEditStayTimes';
 import { EditStayTimesDialog } from '@/components/personnel/lifecycle/EditStayTimesDialog';
 import { LogTimeDialog } from '@/components/personnel/lifecycle/LogTimeDialog';
 import { localDay, localTime, midnight, nextDay } from '@/lib/signinSheets';
-import { END_OF_DAY_HINT, displayClock, locationTimeIso } from '@/lib/manualTime';
+import { displayClock, locationTimeIso } from '@/lib/manualTime';
 import { isHHmm, isHHmmOut } from '@/lib/assignmentRoles';
 import { LATE_ACK_PRESETS, lateAckText } from '@/lib/lateAck';
 import { punchTimeDetail } from '@/lib/punchTimes';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { TimeCell } from './TimeCell';
+import { useDayActions } from '@/hooks/useDayActions';
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -53,8 +55,6 @@ import { dayStatusOf, daySummary, declinedOnDay, howSetText, onSiteSource, type 
 import { CONFIRM_LABEL, useAssignmentConfirmations } from '@/hooks/useAssignmentConfirmations';
 import { noConfirmationLabel } from '../../../supabase/functions/_shared/nextStep';
 import { resolveShifts } from '@/lib/shifts';
-import { useQueryClient } from '@tanstack/react-query';
-import { scheduledShift, manualTimeRange } from '@/lib/manualTime';
 import { useProject } from '@/integrations/supabase/hooks/useProjects';
 import { useProjectLocations } from '@/integrations/supabase/hooks/useProjectLocations';
 
@@ -66,24 +66,6 @@ export type CrewOptions = {
   agencies: { agencyName: (id: string) => string | null | undefined; employerName: (id: string) => string | null | undefined; nonBillableByPerson: Record<string, boolean | undefined> };
   phones: Record<string, string | null>; assignments: LocationAssignment[]; onText: (ids: string[]) => void; header?: React.ReactNode; onAssign?: () => void; onRequirements?: () => void;
 };
-
-/** Inline military time cell: blank = not here; commits on blur/Enter. */
-function TimeCell({ value, disabled, label, onCommit, endOfDay }: { value: string; disabled?: boolean; label: string; onCommit: (v: string) => Promise<void> | void; endOfDay?: boolean }) {
-  const [draft, setDraft] = useState(value.replace(':', ''));
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setDraft(value.replace(':', '')), [value]);
-  const commit = async () => {
-    const v = draft.trim();
-    if (v === value.replace(':', '')) return;
-    if (!v) { setDraft(value.replace(':', '')); return; }
-    const d = v.replace(':', '').padStart(4, '0');
-    const hhmm = `${d.slice(0, 2)}:${d.slice(2)}`;
-    if (!/^\d{4}$/.test(d) || !(endOfDay ? isHHmmOut(hhmm) : isHHmm(hhmm))) { toast.error(hhmm === '24:00' ? '2400 is only valid as a time out' : END_OF_DAY_HINT); setDraft(value.replace(':', '')); return; }
-    setBusy(true); try { await onCommit(hhmm); } catch (e) { toast.error(e instanceof Error ? e.message : 'Save failed'); setDraft(value.replace(':', '')); } finally { setBusy(false); }
-  };
-  if (disabled) return <span className="tabular-nums">{value.replace(':', '') || '—'}</span>;
-  return <Input aria-label={label} inputMode="numeric" maxLength={5} placeholder="—" value={draft} disabled={busy} onChange={e => setDraft(e.target.value.replace(/[^0-9:]/g, ''))} onBlur={() => void commit()} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(value.replace(':', '')); } }} onClick={e => e.stopPropagation()} className="h-8 w-16 px-1.5 text-center tabular-nums" />;
-}
 
 type Stay = { set_by?: string | null; set_at?: string | null; manual?: boolean; id: string; personnel_id: string; name: string; in_at: string; out_at: string | null; actual_in_at?: string | null; actual_out_at?: string | null;auto_closed_at?:string|null;reported_out_at?:string|null; hours: number | null; late_minutes: number | null; late_reason: string | null; late_ack_reason: string | null; in_geofence: boolean | null; offsite_reason: string | null; synced_late: boolean | null;demobe?:boolean };
 const hm = (iso: string | null, tz: string) => iso ? localTime(iso, tz) : '—';
@@ -106,7 +88,6 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   const [ack, setAck] = useState<{ stay: Stay; preset: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [addPerson, setAddPerson] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const editTimes = useEditStayTimes(projectId);
   const logTime = useLogManualTime(projectId);
   const [addCrew, setAddCrew] = useState(false);
@@ -312,23 +293,10 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   /** The shift on the roster entry (set by staff, or picked by the worker while it was empty) wins; the link's own answer is only a fallback. */
   const shiftChoiceOf = (id: string): 'day' | 'night' | null => siteAssignments.data?.find(a => a.personnel_id === id)?.shift_choice ?? confirmations.data?.[id]?.shift_choice ?? null;
   const pad = (iso: string | null | undefined) => iso ? hm(iso, tz) : '';
-  const saveIn = async (r: AttendanceRow, v: string) => {
-    const st = r.stays[0];
-    const inAt = locationTimeIso(day, v, tz);
-    if (st) { if (st.out_at && Date.parse(st.out_at) <= Date.parse(inAt)) throw new Error('Time in must be before time out'); await editTimes.mutateAsync([{ id: st.id, inAt, outAt: st.out_at, remove: false, note: 'Crew grid inline edit' }]); }
-    else { setDrafts(d => ({ ...d, [r.id]: v })); toast.info(`Now enter ${r.name}'s time out to add them to this day`); return; }
-    void q.refetch();
-  };
-  const saveOut = async (r: AttendanceRow, v: string) => {
-    const st = r.stays.at(-1);
-    const baseIn = st?.in_at ?? (drafts[r.id] ? locationTimeIso(day, drafts[r.id], tz) : null);
-    if (!baseIn) throw new Error('Enter time in first');
-    let outAt = locationTimeIso(day, v, tz);
-    if (Date.parse(outAt) <= Date.parse(baseIn)) outAt = locationTimeIso(nextDay(day), v, tz);
-    if (st) await editTimes.mutateAsync([{ id: st.id, inAt: st.in_at, outAt, remove: false, note: 'Crew grid inline edit' }]);
-    else { await logTime.mutateAsync({ personnel_id: r.id, location_id: locationId, day, in_at: baseIn, out_at: outAt, note: 'Crew grid inline entry' }); setDrafts(d => { const n = { ...d }; delete n[r.id]; return n; }); }
-    toast.success('Saved'); void q.refetch();
-  };
+  const actions = useDayActions({ projectId, locationId, tz, day, active: !!crew, onChanged: () => q.refetch() });
+  const drafts = actions.drafts;
+  const saveIn = (r: AttendanceRow, v: string) => actions.saveIn(r, r.stays, v);
+  const saveOut = (r: AttendanceRow, v: string) => actions.saveOut(r, r.stays, v);
   const demob = async (r: AttendanceRow) => {
     const a = crew?.assignments.find(x => x.personnel_id === r.id);
     if (!a || !window.confirm(`Unassign ${r.name} from the project with ${day} as their last day here? They become available to assign again. Worked days stay editable.`)) return;
@@ -338,76 +306,11 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
   // Signature texts for stays staff added: sent automatically unless turned off in Day details (default on, as before).
   const [autoSig, setAutoSig] = useState(() => { try { return localStorage.getItem(`crew:autoSig:${locationId}`) !== 'off'; } catch { return true; } });
   const saveAutoSig = (on: boolean) => { setAutoSig(on); try { localStorage.setItem(`crew:autoSig:${locationId}`, on ? 'on' : 'off'); } catch { /* storage unavailable */ } };
-  const qc = useQueryClient();
-  /** Reuse the existing signature-request sender (same as Missing signatures). */
-  const sendSignatureLinks = async (people: { id: string; name: string }[]) => {
-    const failed: string[] = [];
-    try {
-      const { data, error } = await supabase.functions.invoke('timesheet-signature', { body: { action: 'request', location_id: locationId, sheet_date: day, personnel_ids: people.map(a => a.id) } });
-      if (error) throw error;
-      const res: { personnel_id: string; status: string }[] = data?.results ?? [];
-      for (const a of people) {
-        let st = res.find(x => x.personnel_id === a.id)?.status;
-        if (st === 'already_requested') {
-          const rs = await supabase.functions.invoke('timesheet-signature', { body: { action: 'resend', location_id: locationId, personnel_id: a.id } });
-          st = rs.error ? 'failed' : rs.data?.results?.[0]?.status;
-        }
-        if (st !== 'requested' && st !== 'resent') failed.push(a.name);
-      }
-    } catch { failed.push(...people.map(a => a.name).filter(n => !failed.includes(n))); }
-    if (failed.length < people.length) toast.success(`Signature link sent${people.length > 1 ? ` to ${people.length - failed.length}` : ''}.`);
-    if (failed.length) toast.warning(`No signature text sent to: ${failed.join(', ')} (no phone, consent, or send failed).`);
-  };
-  /**
-   * "Mark on site": the existing manual-visit saver with the location's day-shift times (same record a clock-in
-   * creates, flagged as staff-entered). Undo for 10 seconds removes exactly the stays just added; the signature
-   * text, when automatic, goes out only after that window.
-   */
-  const markOnSite = async (ids: string[]) => {
-    const loc = projLocations?.find(l => l.id === locationId) as any;
-    // Each person gets the shift they picked on their confirmation link (or their assignment); day shift otherwise.
-    const shiftOf = (id: string): 'day' | 'night' => shiftChoiceOf(id) === 'night' ? 'night' : 'day';
-    const planFor = (kind: 'day' | 'night') => { const plan = scheduledShift(day, kind, loc, projectRow as any); return { plan, range: manualTimeRange(day, plan.timeIn, plan.timeOut, tz, plan.outDay) }; };
-    const plans = { day: planFor('day'), night: planFor('night') };
-    if (ids.some(id => !plans[shiftOf(id)].range)) { toast.error('Set this location\'s shift times first'); return; }
-    setBusy(true);
-    const added: { id: string; name: string; inAt: string }[] = [];
-    try {
-      for (const id of ids) {
-        const r = rows.find(x => x.id === id), range = plans[shiftOf(id)].range!;
-        await logTime.mutateAsync({ personnel_id: id, location_id: locationId, day, in_at: range.inAt, out_at: range.outAt, note: 'Marked on site (shift default)' });
-        added.push({ id, name: r?.name || 'person', inAt: range.inAt });
-      }
-    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not mark on site'); }
-    finally { setBusy(false); }
-    if (!added.length) return;
-    const fresh = await q.refetch();
-    const kinds = [...new Set(added.map(a => shiftOf(a.id)))];
-    const span = kinds.map(k => `${plans[k].plan.timeIn.replace(':', '')}–${plans[k].plan.timeOut.replace(':', '')}`).join(' / ');
-    const who = added.length === 1 ? added[0].name : `${added.length} people`;
-    let undone = false;
-    const settle = () => { if (!undone && autoSig) void sendSignatureLinks(added); };
-    toast.success(`${who} marked on site ${span}`, {
-      duration: 10000, onAutoClose: settle, onDismiss: settle,
-      action: { label: 'Undo', onClick: async () => {
-        undone = true;
-        const stays = (fresh.data?.dayStays ?? []).filter(st => st.manual && added.some(a => a.id === st.personnel_id && Date.parse(st.in_at) === Date.parse(a.inAt)));
-        try { if (!stays.length) throw new Error('Could not find the entry to undo — remove it with Edit times'); await editTimes.mutateAsync(stays.map(st => ({ id: st.id, inAt: st.in_at, outAt: st.out_at, remove: true, note: 'Undo mark on site' }))); toast.success('Undone'); }
-        catch (e) { toast.error(e instanceof Error ? e.message : 'Undo failed — remove the stay with Edit times'); }
-        void q.refetch();
-      } },
-    });
-  };
-  const setDayMark = async (ids: string[], reason: Resolution) => {
-    const r = await supabase.from('location_day_resolutions').upsert(ids.map(personnel_id => ({ location_id: locationId, personnel_id, day, reason })), { onConflict: 'location_id,personnel_id,day' });
-    if (r.error) { toast.error(r.error.message); return; }
-    await qc.invalidateQueries({ queryKey: ['location-day-resolutions', locationId, day] });
-  };
-  const clearDayMark = async (rid: string) => {
-    const r = await supabase.from('location_day_resolutions').delete().eq('id', rid);
-    if (r.error) { toast.error(r.error.message); return; }
-    await qc.invalidateQueries({ queryKey: ['location-day-resolutions', locationId, day] });
-  };
+  // The day actions themselves live in useDayActions, shared with the roster table above so both write the same records.
+  const sendSignatureLinks = actions.sendSignatureLinks;
+  const markOnSite = (ids: string[]) => actions.markOnSite(ids.map(id => ({ id, name: rows.find(x => x.id === id)?.name || 'person', shift: shiftChoiceOf(id) === 'night' ? 'night' as const : 'day' as const })), { autoSignature: autoSig });
+  const setDayMark = (ids: string[], reason: Resolution) => actions.setMark(ids, reason);
+  const clearDayMark = (rid: string) => actions.clearMark(rid);
   const [gridOpen, setGridOpen] = useState(() => { try { return localStorage.getItem(`crew:grid:${locationId}`) === 'open'; } catch { return false; } });
   const saveGridOpen = (open: boolean) => { setGridOpen(open); try { localStorage.setItem(`crew:grid:${locationId}`, open ? 'open' : 'closed'); } catch { /* storage unavailable */ } };
   const confirmations = useAssignmentConfirmations(crew ? locationId : undefined);
@@ -523,7 +426,7 @@ export function LocationDayAttendance({ projectId, locationId, timezone, canWrit
         </DropdownMenuContent></DropdownMenu>}</div>
       </div>
       <details className="group text-xs text-muted-foreground"><summary className="cursor-pointer w-fit min-h-11 flex items-center gap-1"><ChevronRight className="h-3.5 w-3.5 group-open:rotate-90"/>Day details</summary><div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2"><span>{summaryText}</span>{(mobe.data?.length ?? 0) > 0 && <span>+{mobe.data?.length} MOBE</span>}{canWrite && <label className="flex min-h-10 items-center gap-2 text-foreground"><Checkbox checked={autoSig} onCheckedChange={v => saveAutoSig(v === true)} aria-label="Send signature links automatically" />Send signature links automatically<span className="text-muted-foreground">(when you mark someone on site)</span></label>}</div></details>
-      <DayConfirmationList rows={dayRows} summary={summary} canWrite={canWrite} canMark={day <= today} busy={busy}
+      <DayConfirmationList rows={dayRows} summary={summary} canWrite={canWrite} canMark={day <= today} busy={busy || actions.busy}
         rowMenuExtra={r => { const a = crew.assignments.find(x => x.personnel_id === r.id); return <QuietTextMenuItem locationId={locationId} assignmentId={a?.id} on={a?.quiet_text_override} name={r.name} />; }}
         onMarkOnSite={ids => void markOnSite(ids)} onResolve={(ids, reason) => void setDayMark(ids, reason)} onClearMark={rid => void clearDayMark(rid)}
         onDemob={id => { const r = rows.find(x => x.id === id); if (r) void demob(r).then(() => resolutions.refetch()).catch(e => toast.error(e instanceof Error ? e.message : 'Could not unassign from project')); }}

@@ -3,7 +3,7 @@ import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { BellRing, Check, ChevronDown, Loader2, MessageSquare, MoreHorizontal, Send } from 'lucide-react';
+import { BellRing, Check, ChevronDown, ChevronRight, Link2, Loader2, MessageSquare, MoreHorizontal, Send, UserCheck } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMessageDrawer } from '@/contexts/MessageDrawerContext';
@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Time24Input } from '@/components/ui/time24-input';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useSessionState } from '@/hooks/useSessionState';
@@ -43,6 +44,12 @@ import { CheckinApproveDialog } from './CheckinPanel';
 import { QuietTextMenuItem } from './QuietTextMenuItem';
 import { RoleSelect } from './RoleSelect';
 import { copyOnboardingLink } from './LocationRosterBoard';
+import { TimeCell } from './TimeCell';
+import { useDayResolutions } from './DayConfirmationList';
+import { useDayActions } from '@/hooks/useDayActions';
+import { displayClock } from '@/lib/manualTime';
+import { TODAY_MARK_LABEL, skipReason, splitForToday, todayActions, type BulkToday, type TodayFacts } from '@/lib/rosterToday';
+import type { Resolution } from '@/lib/dayStatus';
 
 type GroupKey = 'none' | 'shift' | 'status' | 'role' | 'agency';
 const GROUPS: [GroupKey, string][] = [['none', 'None'], ['shift', 'Shift'], ['status', 'Status'], ['role', 'Role'], ['agency', 'Agency']];
@@ -58,8 +65,10 @@ const TEXT_KIND: Record<string, string> = { next_step_onboarding: 'Onboarding te
 
 /**
  * A site's roster as one dense table: one row per person, summary chips that filter, grouping, a details panel and
- * a bulk bar. Everything a row can do lives in its ⋯ menu. Changing a shift, position or status here sends no text;
- * the two text actions only open their own send window.
+ * a bulk bar. Everything a row can do lives in its ⋯ menu, today's day actions included (mark on site, day off, at
+ * other site, no-show, signature link, today's times): they go through `useDayActions`, the same code the day list
+ * below the table uses. Changing a shift, position, status or day mark here sends no text; the text actions only
+ * send when staff press them.
  */
 export function SiteRoster({ locationId, projectId, locationName, timezone, mobeDate, canWrite, toolbar, attention, agencyFilter = 'all', reqRoles = [], onUnassigned }: {
   locationId: string; projectId?: string; locationName?: string; timezone?: string | null; mobeDate?: string | null; canWrite: boolean;
@@ -87,7 +96,28 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
   const pickedActive = picked.filter(r => r.assignment && !r.demobilized);
 
   const setShift = useSetShift(), changeRole = useChangeAssignmentRole(), setMission = useSetMission(), endAssignment = useEndAssignment(), setStatus = useSetStatus(), unassign = useUnassignPersonnel(), resolve = useResolvePending();
-  const [detail, setDetail] = useState<string | null>(null);
+  const [detail, setDetailId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<'details' | 'today'>('details');
+  const setDetail = (id: string | null) => { setDetailTab('details'); setDetailId(id); };
+  const openToday = (id: string) => { setDetailTab('today'); setDetailId(id); };
+  // Today's day actions: same records and rules as the day list below the table.
+  const dayMarks = useDayResolutions(locationId, today);
+  const markOf = (id: string) => dayMarks.data?.find(m => m.personnel_id === id) ?? null;
+  const dayActions = useDayActions({ projectId, locationId, tz, day: today, onChanged: () => refetchToday() });
+  const todayStays = (r: RosterRow) => r.stays.filter(s => s.id && localDay(s.in_at, tz) === today);
+  const factsOf = (r: RosterRow): TodayFacts => ({ onRoster: !!r.assignment && !r.demobilized, hasStay: todayStays(r).length > 0, mark: markOf(r.id)?.reason ?? null });
+  const shiftKind = (r: RosterRow) => (r.crew === 'night' ? 'night' as const : 'day' as const);
+  const markOnSite = (list: RosterRow[]) => dayActions.markOnSite(list.map(r => ({ id: r.id, name: r.name, shift: shiftKind(r) })));
+  const setMark = async (list: RosterRow[], reason: Resolution) => { if (await dayActions.setMark(list.map(r => r.id), reason)) toast.success(`${list.length === 1 ? list[0].name : `${list.length} people`} marked ${TODAY_MARK_LABEL[reason].toLowerCase()} for today. No text was sent.`); };
+  const clearMark = async (r: RosterRow) => { const m = markOf(r.id); if (m && await dayActions.clearMark(m.id)) toast.success(`Cleared “${TODAY_MARK_LABEL[m.reason]}” for ${r.name}`); };
+  const bulkToday = async (action: BulkToday, clear: () => void) => {
+    const { ok, skipped } = splitForToday(picked.map(r => ({ r, ...factsOf(r) })), action);
+    const left = skipped.length ? `Not changed: ${skipped.map(x => `${x.r.name} (${skipReason(x, action)})`).join(', ')}` : '';
+    if (!ok.length) { toast.info(left || 'Nobody selected can be changed.'); return; }
+    if (action === 'on_site') await markOnSite(ok.map(x => x.r)); else await setMark(ok.map(x => x.r), action);
+    if (left) toast.warning(left);
+    clear();
+  };
   const [textIds, setTextIds] = useState<string[] | null>(null);
   const [stepIds, setStepIds] = useState<string[] | null>(null);
   const [logFor, setLogFor] = useState<RosterRow | null>(null);
@@ -122,7 +152,7 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
   const md = (iso: string) => { const d = localDay(iso, tz); return `${d.slice(5, 7)}/${d.slice(8, 10)}`; };
   const stamp = (iso: string | null | undefined) => (iso ? `${localDay(iso, tz) === today ? '' : `${md(iso)} `}${mil(iso)}` : '');
   const todayText = (r: RosterRow) => r.stays.length ? `In ${mil(r.stays[0].in_at)}${r.stays.at(-1)?.out_at ? ` · out ${mil(r.stays.at(-1)!.out_at)}` : ''} · ${r.hours.toFixed(1)}h${r.lateMinutes ? ` · late ${r.lateMinutes}m` : ''}`
-    : r.arrival?.arrived_at ? `Arrived ${mil(r.arrival.arrived_at)}${r.arrivalKey === 'arrived_off_site' ? ' (off site: review)' : ''}` : r.arrivalKey && r.arrivalKey !== 'not_started' ? r.arrivalLabel.replace(/^Running late/, 'Late') : r.notArrived ? 'Not arrived' : '';
+    : r.arrival?.arrived_at ? `Arrived ${mil(r.arrival.arrived_at)}${r.arrivalKey === 'arrived_off_site' ? ' (off site: review)' : ''}` : markOf(r.id) ? TODAY_MARK_LABEL[markOf(r.id)!.reason] : r.arrivalKey && r.arrivalKey !== 'not_started' ? r.arrivalLabel.replace(/^Running late/, 'Late') : r.notArrived ? 'Not arrived' : '';
   // Today shows the time, earlier days the date; the full date and time are in the tooltip and the details panel.
   const textText = (r: RosterRow) => (r.text ? `${r.text.label} ${stamp(r.text.at)}` : '');
   const textShort = (r: RosterRow) => (r.text ? `${r.text.label} ${localDay(r.text.at, tz) === today ? mil(r.text.at) : md(r.text.at)}` : '');
@@ -142,13 +172,15 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
   const TodayCell = ({ r }: { r: RosterRow }) => {
     const t = todayText(r);
     if (!t) return <span className="text-muted-foreground">—</span>;
+    const mark = !r.stays.length && !r.arrival?.arrived_at ? markOf(r.id)?.reason : null;
+    if (mark) return <span className={cn(PILL, mark === 'no_show' ? 'border-destructive/60 text-destructive' : 'border-border text-muted-foreground')} data-testid="today-mark">{TODAY_MARK_LABEL[mark]}</span>;
     const warn = r.late || r.arrivalKey === 'not_left' || r.notArrived;
     return r.stays.length ? <span className="tabular-nums">In {mil(r.stays[0].in_at)} · {r.hours.toFixed(1)}h{r.lateMinutes > 0 && <span className={cn(PILL, 'ml-1 border-destructive/60 text-destructive')}>Late {r.lateMinutes}m</span>}</span>
       : <span className={cn(warn ? cn(PILL, r.late ? 'border-destructive/60 text-destructive' : 'border-warning/60 text-warning') : 'tabular-nums', r.arrival?.arrived_at && !warn && 'text-success')}>{t}</span>;
   };
 
   const menu = (r: RosterRow) => {
-    const a = r.assignment, ck = r.checkinRow;
+    const a = r.assignment, ck = r.checkinRow, acts = todayActions(factsOf(r));
     return <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Actions for ${r.name}`} onClick={e => e.stopPropagation()}><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[70vh] overflow-auto" onClick={e => e.stopPropagation()}>
         <DropdownMenuItem onSelect={() => setDetail(r.id)}>Details</DropdownMenuItem>
@@ -164,6 +196,16 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
             ? <DropdownMenuItem onSelect={() => setApproving(r)} data-testid="roster-approve">Approve (put back on roster)…</DropdownMenuItem>
             : <DropdownMenuItem disabled>Approve: the 2 hours have passed</DropdownMenuItem>)}
           {r.arrival?.needs_review && <DropdownMenuItem disabled={reviewArrival.isPending} onSelect={() => reviewArrival.mutate(r.arrival!.id)}>Mark arrival reviewed</DropdownMenuItem>}
+          {(acts.times || acts.clearMark) && <>
+            <DropdownMenuSeparator /><DropdownMenuLabel className="text-xs" data-testid="menu-today">Today</DropdownMenuLabel>
+            {acts.markOnSite && <DropdownMenuItem disabled={!projectId || dayActions.busy} onSelect={() => void markOnSite([r])}>Mark on site</DropdownMenuItem>}
+            {acts.marks.map(m => <DropdownMenuItem key={m} className={m === 'no_show' ? 'text-destructive' : undefined} onSelect={() => void setMark([r], m)}>{TODAY_MARK_LABEL[m]}</DropdownMenuItem>)}
+            {acts.clearMark && <DropdownMenuItem onSelect={() => void clearMark(r)}>Clear “{TODAY_MARK_LABEL[markOf(r.id)!.reason]}”</DropdownMenuItem>}
+            {acts.signature && <DropdownMenuItem onSelect={() => void dayActions.sendSignatureLinks([{ id: r.id, name: r.name }])}>Send signature link</DropdownMenuItem>}
+            {acts.signature && <DropdownMenuItem onSelect={() => void dayActions.copySignatureLink({ id: r.id, name: r.name })}>Copy signature link</DropdownMenuItem>}
+            {acts.times && projectId && <DropdownMenuItem onSelect={() => openToday(r.id)}>Edit today's times…</DropdownMenuItem>}
+            {a && projectId && <DropdownMenuItem onSelect={() => setLogFor(r)}>{r.stays.length ? 'Add another stay / log time…' : 'Set arrival / log time…'}</DropdownMenuItem>}
+          </>}
           {a && !r.demobilized && <>
             <DropdownMenuSeparator /><DropdownMenuLabel className="text-xs">No text is sent for these</DropdownMenuLabel>
             {shifts.filter(s => s.key !== r.crew).map(s => <DropdownMenuItem key={s.key} onSelect={() => saveShift([a.id], s.key)}>Set shift: {shiftLabel(s)}</DropdownMenuItem>)}
@@ -173,8 +215,6 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
             <QuietTextMenuItem locationId={locationId} assignmentId={a.id} on={a.quiet_text_override} name={r.name} />
           </>}
           {(a || r.pendingId) && <DropdownMenuSeparator />}
-          {a && r.stays.some(s => s.id) && <DropdownMenuItem onSelect={() => setEditStays(r)}>Edit today's times…</DropdownMenuItem>}
-          {a && projectId && <DropdownMenuItem onSelect={() => setLogFor(r)}>{r.stays.length ? 'Add another stay / log time…' : 'Set arrival / log time…'}</DropdownMenuItem>}
           {a && <DropdownMenuItem onSelect={() => setExpenseFor(r.id)}>Add expense</DropdownMenuItem>}
           {r.pendingId && <>
             <DropdownMenuItem onSelect={() => { if (window.confirm(`Put ${r.name} on the roster now, before onboarding is finished? They will count as staffed and can be texted and clock in.`)) resolve.mutate({ id: r.pendingId!, location_id: locationId, action: 'activate' }); }}>Put on roster now…</DropdownMenuItem>
@@ -189,6 +229,46 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
           </>}
         </>}
       </DropdownMenuContent></DropdownMenu>;
+  };
+
+  /** Side panel "Today" tab: the same day actions as the ⋯ menu plus this person's times for today. Read-only without admin/manager rights. */
+  const todayPanel = (r: RosterRow) => {
+    const acts = todayActions(factsOf(r)), stays = todayStays(r), first = stays[0], last = stays.at(-1), person = { id: r.id, name: r.name }, mark = markOf(r.id);
+    const clock = (iso: string | null | undefined) => (iso ? localTime(iso, tz) : '');
+    const closed = stays.reduce((n, s) => n + (s.out_at ? Number(s.hours) || 0 : 0), 0);
+    const earlier = r.stays.filter(s => localDay(s.in_at, tz) !== today);
+    return <div className="space-y-3 text-sm" data-testid="roster-today">
+      <p><span className="text-muted-foreground">Today: </span>{todayText(r) || 'Nothing yet'}</p>
+      {mark && <p className="text-xs text-muted-foreground">Marked {TODAY_MARK_LABEL[mark.reason].toLowerCase()} for today. This is a note only: no hours, headcount or billing.</p>}
+      {earlier.length > 0 && <p className="text-xs text-warning">Still clocked in from {md(earlier[0].in_at)} {mil(earlier[0].in_at)}. Close that stay in the day list below the table.</p>}
+      {r.arrival && <p className="text-xs text-muted-foreground">Arrival: {r.arrivalLabel}{r.arrival.off_site_reason ? ` · ${r.arrival.off_site_reason}` : ''}{r.arrival.reviewed_at ? ' · reviewed' : ''}</p>}
+      {!canWrite ? <>
+        {stays.map((s, i) => <p key={s.id || i} className="tabular-nums">Stay {i + 1}: {mil(s.in_at)} – {s.out_at ? displayClock(s.out_at, tz, s.in_at).replace(':', '') : 'open'}</p>)}
+        <p className="text-xs text-muted-foreground">Read only. Admins and managers can change today's status and times.</p>
+      </> : <>
+        {(acts.markOnSite || acts.marks.length > 0 || acts.clearMark || acts.signature) && <div role="group" aria-label={`Today's actions for ${r.name}`} className="flex flex-wrap gap-2">
+          {acts.markOnSite && <Button size="sm" className="min-h-10" disabled={!projectId || dayActions.busy} onClick={() => void markOnSite([r])}><UserCheck className="mr-1 h-4 w-4" />Mark on site</Button>}
+          {acts.marks.map(m => <Button key={m} size="sm" variant="outline" className={cn('min-h-10', m === 'no_show' && 'text-destructive')} disabled={dayActions.busy} onClick={() => void setMark([r], m)}>{TODAY_MARK_LABEL[m]}</Button>)}
+          {acts.clearMark && mark && <Button size="sm" variant="ghost" className="min-h-10" onClick={() => void clearMark(r)}>Clear “{TODAY_MARK_LABEL[mark.reason]}”</Button>}
+          {acts.signature && <Button size="sm" variant="outline" className="min-h-10" onClick={() => void dayActions.sendSignatureLinks([person])}><Send className="mr-1 h-4 w-4" />Send signature link</Button>}
+          {acts.signature && <Button size="sm" variant="outline" className="min-h-10" onClick={() => void dayActions.copySignatureLink(person)}><Link2 className="mr-1 h-4 w-4" />Copy signature link</Button>}
+        </div>}
+        {acts.times && projectId && <section aria-label={`Today's times for ${r.name}`} className="rounded-md border p-3" data-testid="roster-times">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Today's times · {md(new Date().toISOString())}</h3>
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="space-y-1 text-xs text-muted-foreground">In<span className="block text-sm text-foreground"><TimeCell label={`Time in for ${r.name}`} value={clock(first?.in_at) || dayActions.drafts[r.id] || ''} onCommit={v => dayActions.saveIn(person, stays, v)} /></span></label>
+            <label className="space-y-1 text-xs text-muted-foreground">Out<span className="block text-sm text-foreground"><TimeCell endOfDay label={`Time out for ${r.name}`} value={displayClock(last?.out_at, tz, last?.in_at)} onCommit={v => dayActions.saveOut(person, stays, v)} /></span></label>
+            <p className="pb-1.5 tabular-nums">{stays.length ? `${closed.toFixed(2)} h${last && !last.out_at ? ' · still open' : ''}` : ''}</p>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">Four digits, 24-hour, {tz}. {stays.length ? stays.length > 1 ? `${stays.length} stays today: In changes the first, Out the last.` : 'Changes save when you leave the box and are logged.' : 'Enter the time in, then the time out, to add them to today.'}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {stays.length > 0 && <Button size="sm" variant="outline" className="min-h-10" onClick={() => setEditStays(r)}>Edit or remove stays…</Button>}
+            {r.assignment && <Button size="sm" variant="outline" className="min-h-10" onClick={() => setLogFor(r)}>{stays.length ? 'Add another stay…' : 'Set arrival / log time…'}</Button>}
+          </div>
+        </section>}
+        <p className="text-xs text-muted-foreground">Nothing here sends a text except “Send signature link”.</p>
+      </>}
+    </div>;
   };
 
   const w = (wide: number, tight: number) => (narrow ? tight : wide);
@@ -238,6 +318,13 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
   const bulk = (_: RosterRow[], clear: () => void) => <>
     <span className="text-muted-foreground">Set shift</span>
     {shifts.map(s => <Button key={s.key} size="sm" variant="outline" className="h-7" disabled={!pickedActive.length || setShift.isPending} title={`${shiftLabel(s)} · no text is sent`} onClick={() => saveShift(pickedActive.map(r => r.assignment!.id), s.key, clear)} data-bulk-shift={s.key}>{s.key === 'day' ? 'Day' : 'Night'}</Button>)}
+    <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-7" disabled={!picked.length || dayActions.busy} data-testid="bulk-today">Today<ChevronRight className="ml-1 h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuLabel className="text-xs">Today, for the selected people · no text is sent</DropdownMenuLabel>
+        <DropdownMenuItem disabled={!projectId} onSelect={() => void bulkToday('on_site', clear)}>Mark on site</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void bulkToday('day_off', clear)}>Day off</DropdownMenuItem>
+        <DropdownMenuItem className="text-destructive" onSelect={() => void bulkToday('no_show', clear)}>No-show</DropdownMenuItem>
+      </DropdownMenuContent></DropdownMenu>
     <Button size="sm" variant="outline" className="h-7" disabled={!picked.some(r => r.onRoster)} onClick={() => setTextIds(picked.filter(r => r.onRoster).map(r => r.id))}><MessageSquare className="mr-1 h-3.5 w-3.5" />Text site details</Button>
     <Button size="sm" variant="outline" className="h-7" disabled={!picked.some(r => r.onRoster)} onClick={() => setStepIds(picked.filter(r => r.onRoster).map(r => r.id))}><Send className="mr-1 h-3.5 w-3.5" />Send next step</Button>
     <Button size="sm" variant="outline" className="h-7 text-destructive" disabled={!pickedActive.length || !projectId} onClick={() => setEndDlg({ list: pickedActive.map(r => r.assignment!), names: `${pickedActive.length} ${pickedActive.length === 1 ? 'person' : 'people'}`, date: today, demob: true })}>Unassign from project</Button>
@@ -287,7 +374,7 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
 
     <Sheet open={!!open} onOpenChange={o => { if (!o) setDetail(null); }}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md" data-testid="roster-detail">
-        {open && <RosterDetail r={open} locationId={locationId} tz={tz} canWrite={canWrite} stamp={stamp} reportText={reportText(open)} todayText={todayText(open)} textText={textText(open)} menu={menu(open)} onMessage={() => message(open)} shiftCell={<ShiftCell r={open} />} />}
+        {open && <RosterDetail tab={detailTab} onTab={setDetailTab} todayTab={todayPanel(open)} r={open} locationId={locationId} tz={tz} canWrite={canWrite} stamp={stamp} reportText={reportText(open)} todayText={todayText(open)} textText={textText(open)} menu={menu(open)} onMessage={() => message(open)} shiftCell={<ShiftCell r={open} />} />}
       </SheetContent>
     </Sheet>
 
@@ -295,7 +382,7 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
     {stepIds && <SendNextStepDialog open locationId={locationId} personnelIds={stepIds} onOpenChange={o => { if (!o) setStepIds(null); }} />}
     {logFor && projectId && <LogTimeDialog open onOpenChange={o => { if (!o) { setLogFor(null); refetchToday(); } }} projectId={projectId} personnelId={logFor.id} personName={logFor.name} locationId={locationId} defaultDate={today} />}
     <AddExpenseDialog open={!!expenseFor} onOpenChange={o => { if (!o) setExpenseFor(undefined); }} projectId={projectId} personnelId={expenseFor} lockProject />
-    {editStays && projectId && <EditStayTimesDialog projectId={projectId} ids={editStays.stays.map(s => s.id).filter(Boolean)} personName={editStays.name} day={today} onClose={() => { setEditStays(null); refetchToday(); }} />}
+    {editStays && projectId && <EditStayTimesDialog projectId={projectId} ids={todayStays(editStays).map(s => s.id)} personName={editStays.name} day={today} onClose={() => { setEditStays(null); refetchToday(); }} />}
     <CheckinApproveDialog key={approving?.checkinRow?.id ?? 'none'} row={approving?.checkinRow ?? null} zone={tz} onClose={() => setApproving(null)} onChanged={refreshCheckin} />
 
     <Dialog open={!!roleDlg} onOpenChange={o => !o && !changeRole.isPending && setRoleDlg(null)}><DialogContent className="max-w-sm">
@@ -334,7 +421,8 @@ export function SiteRoster({ locationId, projectId, locationName, timezone, mobe
 }
 
 /** Side panel: the person's assignment, check-in record, today and the texts sent to them at this site. Nothing here pushes the table down. */
-function RosterDetail({ r, locationId, tz, canWrite, stamp, reportText, todayText, textText, menu, onMessage, shiftCell }: {
+function RosterDetail({ tab, onTab, todayTab, r, locationId, tz, canWrite, stamp, reportText, todayText, textText, menu, onMessage, shiftCell }: {
+  tab: 'details' | 'today'; onTab: (t: 'details' | 'today') => void; todayTab: ReactNode;
   r: RosterRow; locationId: string; tz: string; canWrite: boolean; stamp: (iso: string | null | undefined) => string; reportText: string; todayText: string; textText: string; menu: ReactNode; onMessage: () => void; shiftCell: ReactNode;
 }) {
   const texts = useQuery({
@@ -361,6 +449,10 @@ function RosterDetail({ r, locationId, tz, canWrite, stamp, reportText, todayTex
       {r.callList && <span className={cn(PILL, 'border-warning/60 text-warning')}>Call list</span>}
       {canWrite && r.phone && <Button size="sm" variant="outline" className="ml-auto h-8" onClick={onMessage}><MessageSquare className="mr-1 h-3.5 w-3.5" />Message {phoneLast4(r.phone)}</Button>}
     </div>
+    <Tabs value={tab} onValueChange={v => onTab(v as 'details' | 'today')}>
+      <TabsList className="grid w-full grid-cols-2"><TabsTrigger value="details">Details</TabsTrigger><TabsTrigger value="today">Today</TabsTrigger></TabsList>
+      <TabsContent value="today" className="mt-3">{todayTab}</TabsContent>
+      <TabsContent value="details" className="mt-3 space-y-3">
     {block('Assignment', <dl>
       {line('Shift', shiftCell)}
       {line('Report', reportText && `${reportText} ${tz}`)}
@@ -381,13 +473,10 @@ function RosterDetail({ r, locationId, tz, canWrite, stamp, reportText, todayTex
       {line('Unassigned', full(ck.unassigned_at))}
       {line('Asked to be put back', full(ck.reinstate_requested_at))}
     </dl>)}
-    {block('Today', <dl>
-      {line('Today', todayText || 'Nothing yet')}
-      {r.stays.map((s, i) => <div key={s.id || i}>{line(`Stay ${i + 1}`, `${stamp(s.in_at)} – ${s.out_at ? stamp(s.out_at) : 'open'}${s.late ? ` · late ${s.late}m` : ''}`)}</div>)}
-      {r.arrival && line('Arrival', `${r.arrivalLabel}${r.arrival.off_site_reason ? ` · ${r.arrival.off_site_reason}` : ''}${r.arrival.reviewed_at ? ' · reviewed' : ''}`)}
-    </dl>)}
     {canWrite && block('Texts at this site', texts.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : !texts.data?.length ? <p className="text-sm text-muted-foreground">{textText || 'No texts logged for this site.'}</p> : <ul className="divide-y text-sm">
       {texts.data.map(m => <li key={m.id} className="flex items-center justify-between gap-3 py-1"><span className="min-w-0 break-words">{TEXT_KIND[m.kind] ?? m.kind.replace(/_/g, ' ')}{m.channel !== 'sms' ? ` · ${m.channel}` : ''}</span><span className={cn('shrink-0 tabular-nums', m.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>{m.status} {full(m.status === 'delivered' ? m.status_at ?? m.created_at : m.created_at)}</span></li>)}
     </ul>)}
+      </TabsContent>
+    </Tabs>
   </div>;
 }
