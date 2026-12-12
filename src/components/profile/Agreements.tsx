@@ -3,7 +3,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { AGREEMENT_TEXT, allAgreed, type AgreementLang } from "@/lib/agreements";
+import { AGREEMENT_TEXT, termsLine, type AgreementLang } from "@/lib/agreements";
 import { cn } from "@/lib/utils";
 
 export type AgreementRow = {
@@ -17,7 +17,7 @@ export type AgreementRow = {
 function ViewText({ title, label, close, children }: { title: string; label: string; close: string; children: ReactNode }) {
   const phone = useIsMobile();
   const [open, setOpen] = useState(false);
-  const link = "-my-2 inline-flex min-h-11 items-center text-[13px] font-medium text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const link = "inline-flex min-h-11 shrink-0 items-center px-1 text-xs font-normal text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   if (phone) {
     return (<>
       <button type="button" className={link} aria-label={`${label}: ${title}`} onClick={() => setOpen(true)}>{label}</button>
@@ -40,39 +40,35 @@ function ViewText({ title, label, close, children }: { title: string; label: str
   );
 }
 
-/** One bordered box: "Agree to all", then one row per consent. Required rows carry a small "Required" tag. */
-export function Agreements({ lang, rows, onAll, idPrefix = "agree" }: { lang: AgreementLang; rows: AgreementRow[]; onAll: (v: boolean) => void; idPrefix?: string }) {
+const A = "underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+/** The Terms have no checkbox: this small line sits right above the button, and tapping the button is the acceptance. */
+export function TermsLine({ lang, action, formal }: { lang: AgreementLang; action: string; formal?: boolean }) {
+  const t = termsLine(lang, action, formal);
+  return (
+    <p className="text-xs font-normal leading-snug text-muted-foreground" data-testid="terms-line">
+      {t.pre}<a href="/legal/terms" target="_blank" rel="noopener noreferrer" className={A}>{t.terms}</a>{t.and}<a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className={A}>{t.privacy}</a>{t.end}
+    </p>
+  );
+}
+
+/** Quiet consent rows: a thin divider, then one compact row per consent (16px box, 12px muted label, 44px tap height). No tags, no "agree to all". */
+export function Agreements({ lang, rows, idPrefix = "agree", divider = true }: { lang: AgreementLang; rows: AgreementRow[]; idPrefix?: string; divider?: boolean }) {
   const t = AGREEMENT_TEXT[lang];
   if (!rows.length) return null;
-  const box = "h-6 w-6 shrink-0";
   return (
-    <section aria-labelledby={`${idPrefix}-title`} className="space-y-3" data-testid="agreements">
-      <h3 id={`${idPrefix}-title`} className="text-base font-semibold leading-tight">{t.title}</h3>
-      <div className="divide-y rounded-lg border">
-        {rows.length > 1 && (
-          <div className="flex items-center gap-3 px-4 py-2">
-            <Checkbox id={`${idPrefix}-all`} className={box} checked={allAgreed(rows)} onCheckedChange={(c) => onAll(c === true)} data-testid="agree-all" />
-            <label htmlFor={`${idPrefix}-all`} className="flex min-h-11 flex-1 cursor-pointer items-center text-base font-medium leading-snug">{t.all}</label>
+    <section aria-label={t.title} className={cn(divider && "border-t pt-1")} data-testid="agreements">
+      {rows.map((r) => (
+        <div key={r.key} data-item={r.key} data-testid={r.testId} className="scroll-mt-24">
+          <div className="flex items-center gap-2">
+            <label htmlFor={`${idPrefix}-${r.key}`} className={cn("flex min-h-11 min-w-0 flex-1 cursor-pointer gap-2.5 font-normal leading-snug text-muted-foreground", r.small ? "items-start py-2 text-[11px]" : "items-center text-xs")}>
+              <Checkbox id={`${idPrefix}-${r.key}`} className={cn("h-4 w-4 shrink-0 border-muted-foreground/70 data-[state=checked]:border-primary", r.small && "mt-px")} checked={r.checked} onCheckedChange={(c) => r.onChange(c === true)} aria-required={r.required || undefined} aria-invalid={r.error ? true : undefined} />
+              <span>{r.title}</span>
+            </label>
+            {r.view && <ViewText title={r.title} label={t.view} close={t.close}>{r.view}</ViewText>}
           </div>
-        )}
-        {rows.map((r) => (
-          <div key={r.key} data-item={r.key} data-testid={r.testId} className="scroll-mt-24 px-4 py-2">
-            <div className="flex items-start gap-3">
-              <Checkbox id={`${idPrefix}-${r.key}`} className={cn(box, "mt-2.5")} checked={r.checked} onCheckedChange={(c) => r.onChange(c === true)} aria-required={r.required || undefined} aria-invalid={r.error ? true : undefined} />
-              <div className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-center sm:justify-between">
-                <label htmlFor={`${idPrefix}-${r.key}`} className={cn("flex min-h-11 cursor-pointer items-center py-1 leading-snug", r.small ? "text-xs text-muted-foreground" : "text-base")}>{r.title}</label>
-                {(r.required || r.view) && (
-                  <div className="flex shrink-0 items-center gap-3 pb-1 sm:pb-0">
-                    {r.required && <span className="rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground">{t.required}</span>}
-                    {r.view && <ViewText title={r.title} label={t.view} close={t.close}>{r.view}</ViewText>}
-                  </div>
-                )}
-              </div>
-            </div>
-            {r.error && <p role="alert" className="pb-1 pl-9 text-[13px] font-medium text-destructive">{r.error}</p>}
-          </div>
-        ))}
-      </div>
+          {r.error && <p role="alert" className="pb-1.5 pl-[26px] text-xs font-medium text-destructive">{r.error}</p>}
+        </div>
+      ))}
     </section>
   );
 }

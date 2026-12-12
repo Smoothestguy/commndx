@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BiometricPhotoStep } from "@/components/apply/BiometricPhotoStep";
 import { ChipGroup } from "@/components/apply/ChipGroup";
-import { Agreements } from "@/components/profile/Agreements";
+import { Agreements, TermsLine } from "@/components/profile/Agreements";
 import { AgencyWorkerExtras } from "@/components/profile/AgencyWorkerExtras";
 import { AGREEMENT_TEXT } from "@/lib/agreements";
 import { FLOW_TEXT } from "@/lib/applyFlow";
@@ -69,7 +69,8 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
     onError: () => setNote(t.failed),
   });
   const submit = useMutation({
-    mutationFn: () => submitAgencyForm(auth, { employer_ack: confirm.ack, location: confirm.location === true, text_consent: confirm.text, email_consent: hasEmail && confirm.email, language: lang }),
+    // Tapping Submit is the Terms acceptance: it is recorded (time and version) before the form is submitted.
+    mutationFn: async () => { await saveProfileGaps(auth, { terms: true, language: lang }); return submitAgencyForm(auth, { employer_ack: confirm.ack, location: confirm.location === true, text_consent: confirm.text, email_consent: hasEmail && confirm.email, language: lang }); },
     onSuccess: (r) => { if (r.form) setForm(r.form); if (r.ok) { setDone(true); window.scrollTo({ top: 0 }); } else setNote(t.missing); },
     onError: () => setNote(t.failed),
   });
@@ -147,9 +148,9 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
         <AgencyWorkerExtras auth={auth} lang={lang} initial={extras} sections={["certs"]} onChange={setExtras} />
       </>}
       {step === "finish" && (
-        <Card><CardContent className="p-5 sm:p-6" data-testid="aw-consents">
-          {/* One box, one row per consent; the full wording is behind "View". The employer acceptance stays last, in fine print. */}
-          <Agreements lang={lang} idPrefix="aw" onAll={(v) => { setConfirm({ ack: v, location: v ? true : null, text: v, email: v }); clear(); }} rows={[
+        <Card><CardContent className="space-y-1 px-5 py-3 sm:px-6" data-testid="aw-consents">
+          {/* Plain compact rows; the full wording is behind "View". The employer acceptance stays last, in fine print, then the Terms line above Submit. */}
+          <Agreements lang={lang} idPrefix="aw" divider={false} rows={[
             { key: "location", testId: "aw-location", title: locationQuestion(lang), required: true, checked: confirm.location === true, onChange: (v) => { setConfirm({ ...confirm, location: v ? true : null }); clear(); },
               view: <p>{t.locHelp}</p>, error: rowErr === "location" ? t.locNeed : null },
             { key: "text", testId: "aw-text-consent", title: ag.projectText, required: true, checked: confirm.text, onChange: (v) => { setConfirm({ ...confirm, text: v }); clear(); },
@@ -159,6 +160,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
             { key: "ack", testId: "employer-acceptance", title: employerAcceptance(lang, agency), required: true, small: true, checked: confirm.ack, onChange: (v) => { setConfirm({ ...confirm, ack: v }); clear(); },
               error: rowErr === "ack" ? t.consentNeed : null },
           ]} />
+          <TermsLine lang={lang} action={t.submit} formal />
         </CardContent></Card>
       )}
 

@@ -6,9 +6,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ChipGroup } from "@/components/apply/ChipGroup";
-import { Agreements, type AgreementRow } from "@/components/profile/Agreements";
+import { Agreements, TermsLine, type AgreementRow } from "@/components/profile/Agreements";
 import { FormattedPhoneInput } from "@/components/form-builder/FormattedPhoneInput";
-import { AGREEMENT_TEXT, bioConsentRequired, detailsMissing, detailsShown } from "@/lib/agreements";
+import { AGREEMENT_TEXT, detailsMissing, detailsShown } from "@/lib/agreements";
 import { FLOW_TEXT } from "@/lib/applyFlow";
 import { callAssignmentLink } from "@/lib/assignmentLink";
 import { PROFILE_TEXT, cleanProfilePatch, patchHasAnswers, type GapKey, type ProfilePatch } from "@/lib/profileGaps";
@@ -17,18 +17,19 @@ import { cn } from "@/lib/utils";
 import { SHIRT_SIZES, missingDetails, type DetailsProfile } from "../../../supabase/functions/_shared/assignmentConfirm";
 
 // The one short form on the worker's assignment page: "A few details", one button. Two sections, only for what the
-// profile is still missing: "Your details" (gender, shirt size, emergency contact) and "Agreements" (one row per consent).
+// profile is still missing: "Your details" (gender, shirt size, emergency contact), then quiet consent rows under a thin divider.
+// The Terms have no checkbox: one small line above the button, and tapping the button records the acceptance.
 // Not asked here: boot size, pants sizes, safety gear, ride and lodging.
 type Lang = "en" | "es";
 export type DetailsInfo = DetailsProfile;
 export const DETAILS_TEXT = {
-  en: { title: "A few details", help: "Only what we still need from you.", gate: "Accept the agreements to continue to your check-in.", yours: "Your details",
+  en: { title: "A few details", help: "Only what we still need from you.", gate: "Save these to continue to your check-in.", yours: "Your details",
     emergency: "Emergency contact", emergencyName: "Their name", emergencyPhone: "Their phone", errEmergency: "Enter their name and a 10-digit phone, or leave both empty.",
-    pick: "Choose one to continue.", photoLocked: "Tick the photo consent under Agreements first.", errNothing: "Answer at least one item to save.",
+    pick: "Choose one to continue.", photoLocked: "Tick the photo consent below first.", errNothing: "Answer at least one item to save.",
     save: "Save and continue", saved: "Saved. See you on site.", problem: "Something went wrong. Please try again." },
-  es: { title: "Unos datos", help: "Solo lo que todavía nos falta de ti.", gate: "Acepta los acuerdos para continuar con tu confirmación.", yours: "Tus datos",
+  es: { title: "Unos datos", help: "Solo lo que todavía nos falta de ti.", gate: "Guarda estos datos para continuar con tu confirmación.", yours: "Tus datos",
     emergency: "Contacto de emergencia", emergencyName: "Su nombre", emergencyPhone: "Su teléfono", errEmergency: "Escribe su nombre y un teléfono de 10 dígitos, o deja ambos vacíos.",
-    pick: "Elige una opción para continuar.", photoLocked: "Primero marca el consentimiento de la foto en Acuerdos.", errNothing: "Responde al menos un dato para guardar.",
+    pick: "Elige una opción para continuar.", photoLocked: "Primero marca el consentimiento de la foto abajo.", errNothing: "Responde al menos un dato para guardar.",
     save: "Guardar y continuar", saved: "Guardado. Nos vemos en el sitio.", problem: "Algo salió mal. Inténtalo de nuevo." },
 } as const;
 const H3 = "text-base font-semibold leading-tight";
@@ -86,11 +87,15 @@ export function AssignmentDetailsCard({ token, lang, profile, onSaved, gate = fa
   const name = contact.name.trim(), digits = contact.phone.replace(/\D/g, "");
   const contactOk = needContact && !!name && digits.length >= 10;
   const point = (k: string) => { setFlag(k); requestAnimationFrame(() => root.current?.querySelector(`[data-item="${k}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })); };
+  const gaps = detailsShown(gapsQ.data?.gaps ?? []);
+  const has = (k: GapKey) => gaps.some((g) => g.gap === k);
   const save = useMutation({
     mutationFn: async () => {
       let bad: GapKey[] = [];
-      if (patchHasAnswers(patch)) {
-        const r = await saveProfileGaps(auth, cleanProfilePatch({ ...patch, language: lang }));
+      // Tapping the button is the Terms acceptance: it is recorded (time and version) with this save.
+      const sent: ProfilePatch = has("terms") ? { ...patch, terms: true } : patch;
+      if (patchHasAnswers(sent)) {
+        const r = await saveProfileGaps(auth, cleanProfilePatch({ ...sent, language: lang }));
         bad = (r.errors ?? []).filter((e): e is GapKey => e === "zip");
         qc.setQueryData(key, (old: typeof gapsQ.data) => (old ? { ...old, gaps: r.gaps } : old));
       }
@@ -104,8 +109,6 @@ export function AssignmentDetailsCard({ token, lang, profile, onSaved, gate = fa
     },
   });
   if (gapsQ.isLoading) return null;
-  const gaps = detailsShown(gapsQ.data?.gaps ?? []);
-  const has = (k: GapKey) => gaps.some((g) => g.gap === k);
   const done = <p role="status" className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm font-medium" data-testid="details-saved"><CheckCircle2 aria-hidden className="h-4 w-4 shrink-0" />{t.saved}</p>;
   if (!gaps.length && !needContact) return saved ? done : null;
 
@@ -113,17 +116,15 @@ export function AssignmentDetailsCard({ token, lang, profile, onSaved, gate = fa
   const halfContact = needContact && (!!name || digits.length > 0) && !contactOk;
   // The first thing still in the way, in the order shown: details, emergency contact, then agreements.
   const firstMissing = (): string | null => {
-    const missing = detailsMissing(gaps, patch), agree: GapKey[] = ["terms", "biometric_consent"];
-    return missing.find((k) => !agree.includes(k)) ?? (halfContact ? "emergency" : null) ?? missing.find((k) => agree.includes(k)) ?? (!patchHasAnswers(patch) && !contactOk ? "nothing" : null);
+    const missing = detailsMissing(gaps, patch);
+    return missing.find((k) => k !== "biometric_consent") ?? (halfContact ? "emergency" : null) ?? missing.find((k) => k === "biometric_consent") ?? (!has("terms") && !patchHasAnswers(patch) && !contactOk ? "nothing" : null);
   };
   const blocked = firstMissing();
   const submit = () => { if (save.isPending || uploading) return; if (blocked) { point(blocked); return; } save.mutate(); };
   const err = (k: string, text: string) => flag === k && <p role="alert" className={ALERT}>{text}</p>;
   const linkCls = "inline-block";
   const rows = ([
-    has("terms") && { key: "terms", title: a.terms, required: true, checked: !!patch.terms, onChange: (v: boolean) => set({ terms: v }), error: flag === "terms" ? a.need : null,
-      view: <><p>{a.termsView}</p><p className="mt-2 flex flex-wrap gap-x-4 gap-y-1"><a href="/legal/terms" target="_blank" rel="noopener noreferrer" className={linkCls}>{f.terms}</a><a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className={linkCls}>{f.privacy}</a></p></> },
-    (has("biometric_consent") || has("photo")) && { key: "biometric_consent", title: a.bio, required: bioConsentRequired(gaps, patch), checked: !!patch.biometric_consent, error: flag === "biometric_consent" ? a.need : null,
+    (has("biometric_consent") || has("photo")) && { key: "biometric_consent", title: a.bio, checked: !!patch.biometric_consent, error: flag === "biometric_consent" ? a.need : null,
       onChange: (v: boolean) => set({ biometric_consent: v, ...(v ? {} : { photo_url: undefined }) }),
       view: <><p>{f.bioConsent}</p><p className="mt-2"><a href="/legal/biometric" target="_blank" rel="noopener noreferrer" className={linkCls}>{f.bioNotice}</a></p></> },
     has("sms_consent") && { key: "sms_consent", title: a.sms, checked: !!patch.sms_consent, onChange: (v: boolean) => set({ sms_consent: v }), view: <p>{f.smsDisclosure}</p> },
@@ -161,12 +162,11 @@ export function AssignmentDetailsCard({ token, lang, profile, onSaved, gate = fa
           {err("emergency", t.errEmergency)}
         </fieldset>}
       </section>}
-      {details && rows.length > 0 && <hr className="border-border" />}
-      <Agreements lang={lang} rows={rows} idPrefix="details-agree"
-        onAll={(v) => set({ ...(has("terms") ? { terms: v } : {}), ...(has("biometric_consent") || has("photo") ? { biometric_consent: v, ...(v ? {} : { photo_url: undefined }) } : {}), ...(has("sms_consent") ? { sms_consent: v } : {}) })} />
-      <div className="space-y-2" data-item="nothing">
+      <Agreements lang={lang} rows={rows} idPrefix="details-agree" divider={details} />
+      <div className="!mt-3 space-y-2" data-item="nothing">
         {err("nothing", t.errNothing)}
         {save.isError && <p role="alert" className={ALERT}>{t.problem}</p>}
+        {has("terms") && <TermsLine lang={lang} action={t.save} />}
         {/* Not a disabled button: a tap while something is missing points at the first missing item. */}
         <Button size="lg" type="button" aria-disabled={!!blocked || save.isPending || uploading} className={cn("h-12 w-full text-base font-semibold text-black", (blocked || uploading) && "opacity-50")} onClick={submit} data-testid="details-save">
           {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t.save}

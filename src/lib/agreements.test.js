@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { AGREEMENT_TEXT, allAgreed, bioConsentRequired, detailsMissing, detailsShown, firstUnagreed } from "./agreements";
+import { AGREEMENT_TEXT, bioConsentRequired, detailsMissing, detailsShown, firstUnagreed, termsLine } from "./agreements";
 import { PROFILE_TEXT } from "./profileGaps";
 
 const gaps = [
@@ -18,10 +18,20 @@ describe("A few details card (owner Dec 12 2026)", () => {
     expect([PROFILE_TEXT.en.sex, PROFILE_TEXT.en.male, PROFILE_TEXT.en.female]).toEqual(["Gender", "Male", "Female"]);
     expect(PROFILE_TEXT.es.sex).toBe("Género");
   });
-  it("Save and continue waits for every required item, details first, then agreements", () => {
-    expect(detailsMissing(gaps, {})).toEqual(["sex", "shirt_size", "terms", "biometric_consent"]);
-    expect(detailsMissing(gaps, { gender: "male", shirt_size: "L", biometric_consent: true })).toEqual(["terms"]);
-    expect(detailsMissing(gaps, { gender: "male", shirt_size: "L", biometric_consent: true, terms: true })).toEqual([]);
+  it("Save and continue waits for the details and the photo consent; the Terms never block because the tap is the acceptance", () => {
+    expect(detailsMissing(gaps, {})).toEqual(["sex", "shirt_size", "biometric_consent"]);
+    expect(detailsMissing(gaps, { gender: "male", shirt_size: "L", biometric_consent: true })).toEqual([]);
+  });
+  it("the Terms are one small line above the button, and the tap records the acceptance", () => {
+    const en = termsLine("en", "Save and continue"), es = termsLine("es", "Guardar y continuar");
+    expect(en.pre + en.terms + en.and + en.privacy + en.end).toBe("By tapping Save and continue, you agree to the Terms of Service and Privacy Policy.");
+    expect(es.pre + es.terms + es.and + es.privacy + es.end).toBe("Al tocar Guardar y continuar, aceptas los Términos de servicio y la Política de privacidad.");
+    const card = readFileSync("src/components/checkin/AssignmentDetailsCard.tsx", "utf8");
+    expect(card).toContain('has("terms") ? { ...patch, terms: true } : patch');
+    expect(card).toContain('{has("terms") && <TermsLine lang={lang} action={t.save} />}');
+    expect(card).not.toContain('key: "terms"');
+    const form = readFileSync("src/components/profile/AgencyWorkerForm.tsx", "utf8");
+    expect(form).toContain("await saveProfileGaps(auth, { terms: true, language: lang }); return submitAgencyForm(");
   });
   it("text messages stay optional and never block", () => {
     expect(detailsMissing([{ gap: "sms_consent", level: "optional" }], {})).toEqual([]);
@@ -34,12 +44,10 @@ describe("A few details card (owner Dec 12 2026)", () => {
     expect(bioConsentRequired([{ gap: "biometric_consent", level: "recommended" }], {})).toBe(true);
     expect(detailsMissing([{ gap: "photo", level: "required" }], {})).toEqual(["photo", "biometric_consent"]);
   });
-  it("Agree to all reads ticked only when every row is; the first unticked required row is the one pointed at", () => {
-    const rows = [{ key: "terms", required: true, checked: true }, { key: "bio", required: true, checked: false }, { key: "sms", checked: false }];
-    expect(allAgreed(rows)).toBe(false);
+  it("the first unticked required row is the one pointed at; optional rows never are", () => {
+    const rows = [{ key: "bio", required: true, checked: false }, { key: "sms", checked: false }];
     expect(firstUnagreed(rows)).toBe("bio");
     expect(firstUnagreed([{ key: "sms", checked: false }])).toBe(null);
-    expect(allAgreed(rows.map((r) => ({ ...r, checked: true })))).toBe(true);
   });
   it("without the Terms there is no check-in: the server refuses and the page holds the check-in card", () => {
     const fn = readFileSync("supabase/functions/assignment-confirm/index.ts", "utf8");
@@ -47,12 +55,17 @@ describe("A few details card (owner Dec 12 2026)", () => {
     const page = readFileSync("src/pages/AssignmentConfirm.tsx", "utf8");
     expect(page).toContain('!holdCheckin && <CheckinCards');
   });
-  it("both languages carry every agreement label, and required rows use a tag, not an asterisk", () => {
+  it("quiet rows: no Required tag, no asterisk, no Agree to all, 16px boxes with a 44px tap height, 12px muted text", () => {
     expect(Object.keys(AGREEMENT_TEXT.es)).toEqual(Object.keys(AGREEMENT_TEXT.en));
+    expect(Object.keys(AGREEMENT_TEXT.en)).not.toContain("required");
+    expect(Object.keys(AGREEMENT_TEXT.en)).not.toContain("all");
     const box = readFileSync("src/components/profile/Agreements.tsx", "utf8");
-    expect(box).toContain("{t.required}");
-    expect(box).not.toMatch(/\{" ?\*"\}|> ?\*</);
+    expect(box).not.toMatch(/t\.required|t\.all|agree-all|rounded-lg border|\{" ?\*"\}|> ?\*</);
+    expect(box).toContain("h-4 w-4 shrink-0");
+    expect(box).toContain("min-h-11");
+    expect(box).toMatch(/items-center text-xs/);
     const form = readFileSync("src/components/profile/AgencyWorkerForm.tsx", "utf8");
     expect(form.indexOf('key: "ack"')).toBeGreaterThan(form.indexOf('key: "text"'));
+    expect(form).not.toContain("onAll");
   });
 });
