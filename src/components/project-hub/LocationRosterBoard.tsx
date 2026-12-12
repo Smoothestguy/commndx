@@ -17,8 +17,25 @@ import { rosterGroups, UNASSIGNED_POSITION } from "@/lib/rosterGroups";
 import { cn } from "@/lib/utils";
 import { type LocationAssignment, type LocationStaffingSummary, useLocationPending, useResolvePending } from "@/integrations/supabase/hooks/useLocationStaffing";
 
+/** Copies the person's onboarding link only; nothing is texted or emailed. */
+export async function copyOnboardingLink(personnelId: string, name: string) {
+  try {
+    let link = await getCurrentPersonnelOnboardingLink(personnelId);
+    if (!link) {
+      const { data: p, error } = await supabase.from("personnel").select("id, email, first_name, last_name").eq("id", personnelId).single();
+      if (error) throw error;
+      const token = await createPersonnelOnboardingToken({ id: p.id, email: p.email ?? "", first_name: p.first_name ?? "", last_name: p.last_name ?? "" });
+      link = onboardingLink(token.token, window.location.origin);
+    }
+    await navigator.clipboard.writeText(link);
+    toast.success(`Onboarding link for ${name} copied. Nothing was sent.`);
+  } catch (e: any) {
+    toast.error(e?.message || "Could not get the onboarding link. Open their profile to share it.");
+  }
+}
+
 /**
- * Top of a site's Roster tab: positions with filled/needed, the people waiting on onboarding, and recruiting for open slots.
+ * A site's positions: positions with filled/needed, the people waiting on onboarding, and recruiting for open slots.
  * The day list below keeps every existing action (assign, change position, end assignment, confirmations).
  */
 export function LocationRosterBoard({ projectId, locationId, locationName, summary, assignments, canWrite, onAssign }: {
@@ -34,23 +51,7 @@ export function LocationRosterBoard({ projectId, locationId, locationName, summa
   const slots = openSlots(summary?.byRole ?? {});
   const openTotal = slots.reduce((n, s) => n + s.open, 0);
 
-  // Copies the link only; nothing is texted or emailed from here.
-  const copyLink = async (personnelId: string, name: string) => {
-    setCopying(personnelId);
-    try {
-      let link = await getCurrentPersonnelOnboardingLink(personnelId);
-      if (!link) {
-        const { data: p, error } = await supabase.from("personnel").select("id, email, first_name, last_name").eq("id", personnelId).single();
-        if (error) throw error;
-        const token = await createPersonnelOnboardingToken({ id: p.id, email: p.email ?? "", first_name: p.first_name ?? "", last_name: p.last_name ?? "" });
-        link = onboardingLink(token.token, window.location.origin);
-      }
-      await navigator.clipboard.writeText(link);
-      toast.success(`Onboarding link for ${name} copied. Nothing was sent.`);
-    } catch (e: any) {
-      toast.error(e?.message || "Could not get the onboarding link. Open their profile to share it.");
-    } finally { setCopying(null); }
-  };
+  const copyLink = async (personnelId: string, name: string) => { setCopying(personnelId); try { await copyOnboardingLink(personnelId, name); } finally { setCopying(null); } };
 
   return (
     <section aria-label="Positions" className="space-y-3">

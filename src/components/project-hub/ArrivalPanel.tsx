@@ -14,12 +14,10 @@ import { arrivalStatus, type ArrivalKey, type ArrivalRow } from '../../../supaba
 type Row = ArrivalRow & { id: string; personnel_id: string; assignment: { commute_minutes: number | null } | null; off_site_reason: string | null; reviewed_at: string | null; personnel: { first_name: string | null; last_name: string | null } | null };
 const tone: Record<ArrivalKey, string> = { arrived: 'text-success border-success/40', arrived_off_site: 'text-warning border-warning/50', left: 'text-primary border-primary/40', late: 'text-destructive border-destructive/50 font-medium', not_left: 'text-warning border-warning/60 font-medium', not_started: 'text-muted-foreground' };
 
-export function ArrivalPanel({ locationId, timezone }: { locationId: string; timezone?: string | null }) {
-  const { isAdmin, isManager } = useUserRole();
-  const qc = useQueryClient();
-  const [open, setOpen] = useState(true);
-  const zone = timezone || 'America/Chicago';
-  const rows = useQuery({
+export type ArrivalPanelRow = Row;
+/** Current arrival record per person at a site (plus any earlier one still waiting for review); shared with the roster table. */
+export function useArrivalRows(locationId: string) {
+  return useQuery({
     queryKey: ['arrival-rows', locationId], refetchInterval: 60_000,
     queryFn: async () => {
       const since = new Date(Date.now() - 18 * 3600_000).toISOString();
@@ -32,6 +30,14 @@ export function ArrivalPanel({ locationId, timezone }: { locationId: string; tim
       return ((data ?? []) as Row[]).filter((r) => { const first = !seen.has(r.personnel_id); seen.add(r.personnel_id); return first || r.needs_review; }).reverse();
     },
   });
+}
+
+export function ArrivalPanel({ locationId, timezone, collapsed }: { locationId: string; timezone?: string | null; collapsed?: boolean }) {
+  const { isAdmin, isManager } = useUserRole();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(!collapsed);
+  const zone = timezone || 'America/Chicago';
+  const rows = useArrivalRows(locationId);
   const review = useMutation({
     mutationFn: async (id: string) => {
       const { data: u } = await supabase.auth.getUser();

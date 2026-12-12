@@ -46,7 +46,7 @@ function NetSuitePageLayoutContent({
   return (
     <div
       className={cn(
-        "flex-1 overflow-x-hidden relative z-[1]",
+        "flex-1 overflow-x-clip relative z-[1]",
         getPadding()
       )}
     >

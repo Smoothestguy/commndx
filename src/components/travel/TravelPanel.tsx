@@ -19,12 +19,12 @@ type Trip = { id: string; personnel_id: string; work_date: string; direction: "t
 const ERR: Record<string, string> = { rule_off: "Travel time is not turned on for this site (Settings → Travel time).", minutes_required: "This trip has no end. Type the minutes to approve.", no_rate: "No rate is set for this person or for travel.", exported: "Already on a bill or payment.", still_open: "This trip is still in progress." };
 const badge: Record<Trip["status"], string> = { open: "text-muted-foreground", pending: "border-warning/60 text-warning font-medium", approved: "border-success/40 text-success", rejected: "border-destructive/50 text-destructive" };
 
-export function TravelPanel({ locationId, timezone }: { locationId: string; timezone?: string | null }) {
+export function TravelPanel({ locationId, timezone, collapsed }: { locationId: string; timezone?: string | null; collapsed?: boolean }) {
   const { isAdmin, isManager } = useUserRole();
   const canDecide = isAdmin || isManager;
   const zone = timezone || "America/Chicago";
   const qc = useQueryClient();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!collapsed);
   const [edit, setEdit] = useState<Record<string, string>>({});
   const key = ["travel-trips", locationId];
   const q = useQuery({ queryKey: key, refetchInterval: 120_000, queryFn: async () => {

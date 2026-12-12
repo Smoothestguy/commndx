@@ -22,6 +22,8 @@ export interface LocationAssignment {
   report_date?: string | null;
   /** Staff choice: the leave-by text may reach this person during quiet hours. */
   quiet_text_override?: boolean;
+  /** Drive time in minutes from the person's own commute record; office staff only. */
+  commute_minutes?: number | null;
   id: string;
   location_id: string;
   personnel_id: string;
@@ -140,7 +142,7 @@ export function useLocationAssignments(locationId?: string) {
     enabled: !!locationId,
     queryFn: async () => {
       const { data, error } = await db.from("location_assignments")
-        .select("id, location_id, personnel_id, role_label, status, assigned_at, mission_day, mission_note, shift_choice, report_date, quiet_text_override")
+        .select("id, location_id, personnel_id, role_label, status, assigned_at, mission_day, mission_note, shift_choice, report_date, quiet_text_override, commute_minutes")
         .eq("location_id", locationId).eq("status", "active").order("assigned_at", { ascending: true });
       if (error) throw error;
       const rows = (data ?? []) as Omit<LocationAssignment, "personnel">[];

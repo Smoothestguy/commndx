@@ -58,7 +58,7 @@ export function NetSuiteLayout({ children }: NetSuiteLayoutProps) {
 
               <main
                 className={cn(
-                  "flex-1 flex flex-col overflow-x-hidden min-w-0",
+                  "flex-1 flex flex-col overflow-x-clip min-w-0", // clip, not hidden: hidden makes <main> a scroll box and breaks sticky table headers
                   isMobile ? "min-h-[calc(100vh-7.5rem)]" : "min-h-[calc(100vh-3.5rem)]",
                   shouldShowBackground && "bg-transparent",
                 )}

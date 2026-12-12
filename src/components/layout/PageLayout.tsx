@@ -40,7 +40,7 @@ function PageLayoutContent({
   return (
     <main
       className={cn(
-        "flex-1 min-h-0 overflow-x-hidden relative z-[1]",
+        "flex-1 min-h-0 overflow-x-clip relative z-[1]",
         // Use density tokens for padding
         "p-[var(--density-spacing-lg)] lg:p-[var(--density-spacing-xl)]",
         isMobile && "pb-24",

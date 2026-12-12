@@ -1,4 +1,4 @@
-import { ShiftCrew } from "./ShiftCrew";
+import { SiteRoster } from "./SiteRoster";
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { usePersonKinds, agencyLabel, agenciesAmong, matchesAgency } from "@/lib/personKind";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SizeSummary } from "@/components/personnel/SizeSummary";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { CHECKIN_LABEL } from "@/lib/checkin";
 import { linkRequestToSite } from "@/lib/linkRequestSite";
@@ -79,20 +78,6 @@ export function PostingsLine({ projectId, locations, onOpen, compact }: { projec
       <span className="min-w-0 flex-1 break-words">{staffingLine(totals)}</span>
       <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">People<ArrowRight className="h-4 w-4" /></span>
     </button>
-  );
-}
-
-const tone: Record<string, string> = { checked_in: "text-success border-success/40", kept: "text-success border-success/40", cant_make_it: "text-destructive border-destructive/40", unassigned_no_checkin: "text-destructive border-destructive/40" };
-
-function PersonRow({ a, agency }: { a: PAssignment; agency?: string | null }) {
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm" data-testid="assigned-person">
-      <Link to={`/personnel/${a.personnel_id}`} className="min-w-0 flex-1 basis-40 break-words font-medium hover:underline">{[a.first_name, a.last_name].filter(Boolean).join(" ") || "Person"}</Link>
-      {a.role_label && <span className="text-muted-foreground">{a.role_label}</span>}
-      {agency && <Badge variant="outline" className="max-w-full whitespace-normal break-words font-normal" data-testid="assigned-agency">{agency}</Badge>}
-      <span className="text-xs text-muted-foreground" data-testid="assigned-sizes">{sizesLabel(a) || "No sizes"}</span>
-      {a.checkin && <Badge variant="outline" className={`font-normal ${tone[a.checkin] ?? ""}`}>{CHECKIN_LABEL[a.checkin] ?? a.checkin}</Badge>}
-    </li>
   );
 }
 
@@ -217,13 +202,7 @@ export function ProjectPeopleTab({ projectId, locations, canManage, start, child
                 <Link to={`/projects/${projectId}/locations/${b.locationId}`} className="min-w-0 break-words hover:underline">{siteName(b.locationId)}</Link>
                 <span className="font-normal text-muted-foreground">{b.active.length} active{b.pending.length ? ` · ${b.pending.length} pending onboarding` : ""}</span>
               </h3>
-              <div className="px-3 pt-2"><SizeSummary people={[...b.active, ...b.pending]} /></div>
-              <div className="px-3 pt-2"><ShiftCrew locationId={b.locationId} canWrite={canManage} /></div>
-              <ul className="divide-y">{b.active.map((a) => <PersonRow key={a.id} a={a} agency={agencyLabel(kinds?.[a.personnel_id])} />)}</ul>
-              {b.pending.length > 0 && <>
-                <p className="border-t bg-muted/40 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Pending onboarding</p>
-                <ul className="divide-y">{b.pending.map((a) => <PersonRow key={a.id} a={a} agency={agencyLabel(kinds?.[a.personnel_id])} />)}</ul>
-              </>}
+              <div className="p-2"><SiteRoster locationId={b.locationId} projectId={projectId} locationName={siteName(b.locationId)} timezone={(locations.find((l) => l.id === b.locationId) as any)?.timezone} mobeDate={(locations.find((l) => l.id === b.locationId) as any)?.mobe_date} canWrite={canManage} agencyFilter={agencyFilter} /></div>
             </div>
           ))}
         </section>

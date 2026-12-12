@@ -28,6 +28,76 @@ type ApproveResult = { approved: boolean; problem?: string; text?: 'none' | 'sen
 const HOURS = [['checkin_open_hours', 'Opens'], ['checkin_remind_hours', 'Reminder'], ['checkin_final_hours', 'Final warning'], ['checkin_deadline_hours', 'Deadline']] as const;
 const tone: Record<string, string> = { booked: '', checked_in: 'text-success border-success/40', cant_make_it: 'text-destructive border-destructive/40', unassigned_no_checkin: 'text-destructive border-destructive/40', kept: 'text-success border-success/40' };
 
+export type CheckinRow = Row;
+const personName = (r: Row) => [r.personnel?.first_name, r.personnel?.last_name].filter(Boolean).join(' ') || 'Unnamed';
+
+/** First-day check-ins for a site (last 3 days on), shared by the check-in panel and the roster table. */
+export function useCheckinRows(locationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['checkin-rows', locationId], enabled: enabled && !!locationId, refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from('assignment_checkins')
+        .select('id,personnel_id,status,start_at,deadline_at,late_add,on_my_way_at,eta_minutes,call_list_at,unassigned_at,reinstate_requested_at,checked_in_via,personnel:personnel_id(first_name,last_name)')
+        .eq('location_id', locationId).neq('status', 'cancelled').gte('start_at', new Date(Date.now() - 3 * 86400_000).toISOString()).order('start_at').limit(500);
+      if (error) throw error;
+      return (data ?? []) as Row[];
+    },
+  });
+}
+
+/** Approve: the confirm box shows the exact text first; nothing is sent until staff press a button. */
+export function CheckinApproveDialog({ row: approving, zone, onClose, onChanged }: { row: Row | null; zone: string; onClose: () => void; onChanged: () => void }) {
+  const [outcome, setOutcome] = useState<ApproveResult | null>(null);
+  const approveCall = async (body: Record<string, unknown>) => {
+    const { data, error } = await supabase.functions.invoke('send-site-assignment-sms', { body: { action: 'checkin_approve', checkin_id: approving!.id, ...body } });
+    if (error) { let msg = 'Could not reach the server. Nothing was changed.'; try { msg = (await (error as any).context?.json?.())?.error ?? msg; } catch { /* keep */ } throw new Error(msg); }
+    return data;
+  };
+  const preview = useQuery({ queryKey: ['checkin-approve-preview', approving?.id], enabled: !!approving, retry: false, staleTime: 0, gcTime: 0, queryFn: () => approveCall({ mode: 'preview' }) as Promise<ApprovePreview> });
+  const approve = useMutation({
+    mutationFn: (text: boolean) => approveCall({ mode: 'approve', text }) as Promise<ApproveResult>,
+    onSuccess: (r) => { setOutcome(r); onChanged(); if (r.approved && (r.text === 'none' || r.text === 'sent')) { toast.success(r.text === 'sent' ? 'Approved and texted' : 'Approved'); onClose(); } },
+    onError: (e: Error) => { setOutcome({ approved: false, problem: e.message }); onChanged(); },
+  });
+  const closeApprove = () => { if (approve.isPending) return; onClose(); };
+  return (
+    <Dialog open={!!approving} onOpenChange={(o) => { if (!o) closeApprove(); }}>
+      <DialogContent className="max-w-md" data-testid="checkin-approve-dialog">
+        <DialogHeader>
+          <DialogTitle>Approve {approving ? personName(approving) : ''}</DialogTitle>
+          <DialogDescription>Puts them back on this site's roster as checked in. The text below goes out only if you choose it.</DialogDescription>
+        </DialogHeader>
+        {preview.isLoading ? <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>
+          : preview.isError || !preview.data ? <p role="alert" className="text-sm font-medium text-destructive">{(preview.error as Error)?.message || 'Could not load the preview.'}</p>
+          : outcome?.approved ? <div role="status" className="space-y-1 rounded-md border border-success/40 bg-success/10 p-3 text-sm" data-testid="checkin-approve-outcome">
+              <p className="font-medium">Approved. They are back on the roster.</p>
+              <p>{outcome.text === 'scheduled' ? `The text will go out at ${new Intl.DateTimeFormat('en-US', { timeZone: outcome.zone || zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(outcome.send_at!))}.`
+                : outcome.text === 'skipped' ? `No text was sent: ${outcome.reason}` : outcome.text === 'failed' ? `The text was not sent: ${outcome.reason} Call or text them from the roster.` : outcome.text === 'sent' ? 'The text was sent.' : 'No text was sent.'}</p>
+            </div>
+          : <div className="space-y-3">
+              {!preview.data.allowed && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium">{preview.data.problem}</p>}
+              {outcome && !outcome.approved && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium">{outcome.problem}</p>}
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Text to {preview.data.name} ({preview.data.language === 'es' ? 'Spanish' : 'English'})</p>
+                <p className="whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-sm" data-testid="checkin-approve-text">{preview.data.text}</p>
+              </div>
+              {!preview.data.can_text ? <p className="text-sm font-medium text-warning" data-testid="checkin-approve-notext">{preview.data.no_text_reason}</p>
+                : preview.data.quiet ? <p className="text-sm text-muted-foreground">It is between 9 PM and 7 AM at the site, so the text waits until 7 AM.</p> : null}
+            </div>}
+        <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+          {outcome?.approved || !preview.data?.allowed ? <Button variant="outline" className="min-h-11 w-full" onClick={closeApprove}>Close</Button> : <>
+            {preview.data.can_text && <Button className="min-h-11 w-full" disabled={approve.isPending} onClick={() => approve.mutate(true)} data-testid="checkin-approve-text-btn">
+              {approve.isPending && approve.variables === true && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{preview.data.quiet ? 'Approve and send at 7 AM' : 'Approve and text'}</Button>}
+            <Button variant={preview.data.can_text ? 'outline' : 'default'} className="min-h-11 w-full" disabled={approve.isPending} onClick={() => approve.mutate(false)} data-testid="checkin-approve-notext-btn">
+              {approve.isPending && approve.variables === false && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Approve without text</Button>
+            <Button variant="ghost" className="min-h-11 w-full" disabled={approve.isPending} onClick={closeApprove}>Cancel</Button>
+          </>}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function CheckinPanel({ locationId }: { locationId: string }) {
   const { isAdmin, isManager } = useUserRole();
   const canManage = isAdmin || isManager;
@@ -41,16 +111,7 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
       return data as Settings;
     },
   });
-  const rows = useQuery({
-    queryKey: ['checkin-rows', locationId], enabled: !!settings.data?.checkin_enabled, refetchInterval: 60_000,
-    queryFn: async () => {
-      const { data, error } = await (supabase as any).from('assignment_checkins')
-        .select('id,personnel_id,status,start_at,deadline_at,late_add,on_my_way_at,eta_minutes,call_list_at,unassigned_at,reinstate_requested_at,checked_in_via,personnel:personnel_id(first_name,last_name)')
-        .eq('location_id', locationId).neq('status', 'cancelled').gte('start_at', new Date(Date.now() - 3 * 86400_000).toISOString()).order('start_at').limit(500);
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
-  });
+  const rows = useCheckinRows(locationId, !!settings.data?.checkin_enabled);
   // Who switched quiet-hours texting on or off, for the site and for single people (admins and managers only).
   const quietLog = useQuery({
     queryKey: ['quiet-text-log', locationId], enabled: canManage && !!settings.data?.checkin_enabled && open,
@@ -75,21 +136,7 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
     onSuccess: () => { toast.success('Marked as confirmed by phone'); refresh(); },
     onError: (e: Error) => { toast.error(e.message); refresh(); },
   });
-  // Approve: the confirm box shows the exact text first; nothing is sent until staff press a button.
   const [approving, setApproving] = useState<Row | null>(null);
-  const [outcome, setOutcome] = useState<ApproveResult | null>(null);
-  const approveCall = async (body: Record<string, unknown>) => {
-    const { data, error } = await supabase.functions.invoke('send-site-assignment-sms', { body: { action: 'checkin_approve', checkin_id: approving!.id, ...body } });
-    if (error) { let msg = 'Could not reach the server. Nothing was changed.'; try { msg = (await (error as any).context?.json?.())?.error ?? msg; } catch { /* keep */ } throw new Error(msg); }
-    return data;
-  };
-  const preview = useQuery({ queryKey: ['checkin-approve-preview', approving?.id], enabled: !!approving, retry: false, staleTime: 0, gcTime: 0, queryFn: () => approveCall({ mode: 'preview' }) as Promise<ApprovePreview> });
-  const approve = useMutation({
-    mutationFn: (text: boolean) => approveCall({ mode: 'approve', text }) as Promise<ApproveResult>,
-    onSuccess: (r) => { setOutcome(r); refresh(); if (r.approved && (r.text === 'none' || r.text === 'sent')) { toast.success(r.text === 'sent' ? 'Approved and texted' : 'Approved'); setApproving(null); } },
-    onError: (e: Error) => { setOutcome({ approved: false, problem: e.message }); refresh(); },
-  });
-  const closeApprove = () => { if (approve.isPending) return; setApproving(null); setOutcome(null); };
   if (!settings.data) return null;
   const s = settings.data, list = rows.data ?? [], zone = s.timezone || 'America/Chicago';
   const count = (st: string[]) => list.filter(r => st.includes(r.status)).length;
@@ -142,45 +189,12 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
               <p className="text-xs text-muted-foreground">Starts {fmt(r.start_at)}{r.status === 'booked' ? ` · check in by ${fmt(r.deadline_at)}` : ''}</p>
               {canManage && r.status === 'booked' && <Button size="sm" variant="outline" className="min-h-10" disabled={act.isPending} onClick={() => act.mutate({ fn: 'checkin_confirm_by_phone', id: r.id })}>Confirmed by phone</Button>}
               {canManage && r.status === 'unassigned_no_checkin' && (canApprove({ unassignedAt: r.unassigned_at ? Date.parse(r.unassigned_at) : null, requestedBack: !!r.reinstate_requested_at }, Date.now())
-                ? <Button size="sm" className="min-h-10" onClick={() => { setOutcome(null); setApproving(r); }} data-testid="checkin-approve">Approve</Button>
+                ? <Button size="sm" className="min-h-10" onClick={() => setApproving(r)} data-testid="checkin-approve">Approve</Button>
                 : <p className="text-xs text-muted-foreground">The 2 hours to approve have passed and they did not ask to be put back; assign them again from the roster if needed.</p>)}
             </li>)}
           </ul>}
       </>}
     </div>}
-    <Dialog open={!!approving} onOpenChange={(o) => { if (!o) closeApprove(); }}>
-      <DialogContent className="max-w-md" data-testid="checkin-approve-dialog">
-        <DialogHeader>
-          <DialogTitle>Approve {approving ? name(approving) : ''}</DialogTitle>
-          <DialogDescription>Puts them back on this site's roster as checked in. The text below goes out only if you choose it.</DialogDescription>
-        </DialogHeader>
-        {preview.isLoading ? <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>
-          : preview.isError || !preview.data ? <p role="alert" className="text-sm font-medium text-destructive">{(preview.error as Error)?.message || 'Could not load the preview.'}</p>
-          : outcome?.approved ? <div role="status" className="space-y-1 rounded-md border border-success/40 bg-success/10 p-3 text-sm" data-testid="checkin-approve-outcome">
-              <p className="font-medium">Approved. They are back on the roster.</p>
-              <p>{outcome.text === 'scheduled' ? `The text will go out at ${new Intl.DateTimeFormat('en-US', { timeZone: outcome.zone || zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(outcome.send_at!))}.`
-                : outcome.text === 'skipped' ? `No text was sent: ${outcome.reason}` : outcome.text === 'failed' ? `The text was not sent: ${outcome.reason} Call or text them from the roster.` : outcome.text === 'sent' ? 'The text was sent.' : 'No text was sent.'}</p>
-            </div>
-          : <div className="space-y-3">
-              {!preview.data.allowed && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium">{preview.data.problem}</p>}
-              {outcome && !outcome.approved && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium">{outcome.problem}</p>}
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Text to {preview.data.name} ({preview.data.language === 'es' ? 'Spanish' : 'English'})</p>
-                <p className="whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-sm" data-testid="checkin-approve-text">{preview.data.text}</p>
-              </div>
-              {!preview.data.can_text ? <p className="text-sm font-medium text-warning" data-testid="checkin-approve-notext">{preview.data.no_text_reason}</p>
-                : preview.data.quiet ? <p className="text-sm text-muted-foreground">It is between 9 PM and 7 AM at the site, so the text waits until 7 AM.</p> : null}
-            </div>}
-        <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
-          {outcome?.approved || !preview.data?.allowed ? <Button variant="outline" className="min-h-11 w-full" onClick={closeApprove}>Close</Button> : <>
-            {preview.data.can_text && <Button className="min-h-11 w-full" disabled={approve.isPending} onClick={() => approve.mutate(true)} data-testid="checkin-approve-text-btn">
-              {approve.isPending && approve.variables === true && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{preview.data.quiet ? 'Approve and send at 7 AM' : 'Approve and text'}</Button>}
-            <Button variant={preview.data.can_text ? 'outline' : 'default'} className="min-h-11 w-full" disabled={approve.isPending} onClick={() => approve.mutate(false)} data-testid="checkin-approve-notext-btn">
-              {approve.isPending && approve.variables === false && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Approve without text</Button>
-            <Button variant="ghost" className="min-h-11 w-full" disabled={approve.isPending} onClick={closeApprove}>Cancel</Button>
-          </>}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <CheckinApproveDialog key={approving?.id ?? 'none'} row={approving} zone={zone} onClose={() => setApproving(null)} onChanged={refresh} />
   </section>;
 }

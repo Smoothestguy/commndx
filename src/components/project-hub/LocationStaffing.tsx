@@ -1,6 +1,3 @@
-import { LocationRoster } from "./LocationRoster";
-import { ShiftCrew } from "./ShiftCrew";
-import { SizeSummary } from '@/components/personnel/SizeSummary';
 import { LocationRosterBoard } from "./LocationRosterBoard";
 import { LocationDayAttendance, type CrewGear } from "./LocationDayAttendance";
 import { useLocationAuthorization } from '@/hooks/useLocationAuthorization';
@@ -26,7 +23,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ListChecks, Loader2, MessageSquare, Plus, Trash2, UserPlus, X } from "lucide-react";
-import { SendSiteTextDialog, TextedCaption, useLastSiteTexts } from "./SendSiteTextDialog";
+import { SendSiteTextDialog } from "./SendSiteTextDialog";
+import { SiteRoster } from "./SiteRoster";
+import { Fold } from "@/components/shared/Fold";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { autoMobilize, useInvalidateStatus } from "@/integrations/supabase/hooks/usePersonnelStatus";
 import { ROLE_TAGS } from "@/lib/roleTags";
 import { cn } from "@/lib/utils";
@@ -205,18 +205,14 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
 }) {
   const authorization = useLocationAuthorization([{id:locationId,timezone}]);
   const [params, setParams] = useSearchParams();
-  const [logFor,setLogFor] = useState<string>();
-  const [expenseFor,setExpenseFor] = useState<string>();
   const [replacementRole,setReplacementRole]=useState<string|undefined>();
   const invStatus = useInvalidateStatus();
   const agencies = useProjectAgencies(projectId || '');
   const { data: assignments = [] } = useLocationAssignments(locationId);
-  const unassign = useUnassignPersonnel();
   const reqRoles = Object.keys(summary?.byRole ?? {});
   const [reqOpen, setReqOpen] = useState(false);
   const [asgOpen, setAsgOpen] = useState(false);
   const [textIds, setTextIds] = useState<string[] | null>(null);
-  const { data: texted = {} } = useLastSiteTexts([locationId]);
   const roles = Object.entries(summary?.byRole ?? {}).filter(([, v]) => v.needed > 0);
   const assignedIds = useMemo(() => new Set(assignments.map((a) => a.personnel_id)), [assignments]);
   const { data: phones = {} } = useQuery({ queryKey: ['staffing-phones', locationId, [...assignedIds]], enabled: canWrite && assignedIds.size > 0, queryFn: async () => { const { data, error } = await supabase.from('personnel').select('id,phone').in('id', [...assignedIds]); if (error) throw error; return Object.fromEntries(data.map(p => [p.id, p.phone])); } });
@@ -233,26 +229,26 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
     else setTextIds(assignments.map(a => a.personnel_id));
     setParams(prev => { const next = new URLSearchParams(prev); next.delete('action'); return next; }, { replace: true });
   }, [params, canWrite, assignments, setParams]);
-  const removePerson = (a: (typeof assignments)[number]) => unassign.mutate({ id:a.id,location_id:locationId }, {onSuccess:async()=>{const result=await authorization.refetch();if(result.data?.[locationId]?.under)toast.success('Under authorized staffing',{action:{label:'Find replacement',onClick:()=>{setReplacementRole(a.role_label||undefined);setAsgOpen(true);}}});}});
+  const afterUnassign = async (a: (typeof assignments)[number]) => { const result = await authorization.refetch(); if (result.data?.[locationId]?.under) toast.success('Under authorized staffing', { action: { label: 'Find replacement', onClick: () => { setReplacementRole(a.role_label || undefined); setAsgOpen(true); } } }); };
   const tools = <>{projectId && <JoinRequests projectId={projectId} locationId={locationId} />}</>;
+  const openSlotsCount = Object.values(summary?.byRole ?? {}).reduce((n, v) => n + Math.max(0, v.needed - v.assigned), 0);
+  const rosterTools = <>
+    {projectId && <JoinRequests projectId={projectId} locationId={locationId} />}
+    {canWrite && <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" className="h-8"><Plus className="mr-1 h-4 w-4" />Add</Button></DropdownMenuTrigger><DropdownMenuContent align="end">
+      <DropdownMenuItem className="min-h-10" onSelect={() => setAsgOpen(true)}><UserPlus className="mr-2 h-4 w-4" />Assign to roster</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-10" onSelect={() => setReqOpen(true)}><ListChecks className="mr-2 h-4 w-4" />Site requirements</DropdownMenuItem>
+    </DropdownMenuContent></DropdownMenu>}
+  </>;
   return (
     <div className={crewMode ? "space-y-2" : "pt-2 border-t space-y-2"}>
-      {board && projectId && <LocationRosterBoard projectId={projectId} locationId={locationId} locationName={locationName ?? 'this site'} summary={summary} assignments={assignments} canWrite={canWrite} onAssign={(role) => { setReplacementRole(role); setAsgOpen(true); }} />}
-      {crewMode && <ShiftCrew locationId={locationId} canWrite={canWrite} />}
-      {board && <h2 className="font-semibold pt-2">Day list</h2>}
-      {crewMode ? <><SizeSummary className="mb-2" people={[...assignedIds].map(id => gear[id])} /><LocationDayAttendance projectId={projectId || ''} locationId={locationId} timezone={timezone} canWrite={canWrite} crew={{ agencies, phones, gear, assignments, onText: setTextIds, header: tools, onAssign: () => setAsgOpen(true), onRequirements: () => setReqOpen(true) }} /></> : <><div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium whitespace-nowrap">Staffed {assigned}/{needed}{(summary?.pending ?? 0) > 0 && <span className="ml-1 text-xs font-normal text-warning">· {summary?.pending} pending onboarding</span>}{assignments.some(a=>a.demobilized)&&<span className="ml-1 text-xs font-normal text-muted-foreground">· {assignments.filter(a=>a.demobilized).length} unassigned from project, not counted</span>}</span>
-        {projectId && <JoinRequests projectId={projectId} locationId={locationId} />}
-        {canWrite && (
-          <div className="flex gap-1">
-            <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setReqOpen(true)}><ListChecks className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Requirements</span></Button>
-            <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setAsgOpen(true)}><UserPlus className="h-4 w-4 mr-1" />Assign</Button>
-          </div>
-        )}
-      </div>
-      <ShiftCrew locationId={locationId} canWrite={canWrite} />
-      <LocationRoster locationId={locationId} projectId={projectId} timezone={timezone} mobeDate={mobeDate} canWrite={canWrite} assignments={assignments} reqRoles={reqRoles}
-        byRole={summary?.byRole ?? {}} agencies={agencies} phones={phones} texted={texted} onText={setTextIds} onLog={setLogFor} onExpense={setExpenseFor} onUnassign={removePerson} /></>}
+      <SiteRoster locationId={locationId} projectId={projectId} locationName={locationName} timezone={timezone} mobeDate={mobeDate} canWrite={canWrite} reqRoles={reqRoles} toolbar={rosterTools} onUnassigned={a => void afterUnassign(a)}
+        attention={<p className="px-1 text-xs text-muted-foreground">Staffed {assigned}/{needed}{openSlotsCount > 0 ? ` · ${openSlotsCount} open ${openSlotsCount === 1 ? 'slot' : 'slots'}` : ''}{(summary?.pending ?? 0) > 0 ? ` · ${summary?.pending} pending onboarding` : ''}{assignments.some(a => a.demobilized) ? ` · ${assignments.filter(a => a.demobilized).length} unassigned from project, not counted` : ''}{crewMode ? '. Positions, recruiting and the day list are below the table.' : ''}</p>} />
+      {crewMode && <div className="space-y-2 pt-2" aria-label="More for this site">
+        {board && projectId && <Fold title="Positions & recruiting" hint={`Staffed ${assigned}/${needed}${openSlotsCount > 0 ? ` · ${openSlotsCount} open` : ''}`}><LocationRosterBoard projectId={projectId} locationId={locationId} locationName={locationName ?? 'this site'} summary={summary} assignments={assignments} canWrite={canWrite} onAssign={(role) => { setReplacementRole(role); setAsgOpen(true); }} /></Fold>}
+        <Fold title="Day list, times & signatures" hint="Any day: mark on site, day off / no-show, signature links, edit times, export">
+          <LocationDayAttendance projectId={projectId || ''} locationId={locationId} timezone={timezone} canWrite={canWrite} crew={{ agencies, phones, gear, assignments, onText: setTextIds, header: tools, onAssign: () => setAsgOpen(true), onRequirements: () => setReqOpen(true) }} />
+        </Fold>
+      </div>}
       {canWrite && <RequirementsDialog locationId={locationId} open={reqOpen} onOpenChange={setReqOpen} />}
       {canWrite && (
         <AssignDialog locationId={locationId} open={asgOpen} onOpenChange={v=>{setAsgOpen(v);if(!v)setReplacementRole(undefined);}} assignedIds={assignedIds} defaultRole={replacementRole}
@@ -263,8 +259,6 @@ export function LocationStaffing({ locationId, summary, canWrite, projectId, loc
             if (projectId) autoMobilize(ids, projectId, `Assigned to ${locationName ?? "location"}`).then(invStatus).catch((e) => console.warn("auto-mobilize failed", e));
           }} />
       )}
-      <LogTimeDialog open={!!logFor} onOpenChange={v=>{if(!v)setLogFor(undefined);}} projectId={projectId || ''} personnelId={logFor} locationId={locationId}/>
-      <AddExpenseDialog open={!!expenseFor} onOpenChange={v=>{if(!v)setExpenseFor(undefined);}} projectId={projectId} personnelId={expenseFor} lockProject/>
       <SendSiteTextDialog open={!!textIds} onOpenChange={(o) => !o && setTextIds(null)} personnelIds={textIds ?? []} locationId={locationId} />
     </div>
   );

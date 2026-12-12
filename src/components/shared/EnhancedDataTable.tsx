@@ -70,8 +70,12 @@ export interface EnhancedColumn<T> {
   defaultHidden?: boolean;
   /** Let the cell wrap onto more lines instead of cutting text off. */
   wrap?: boolean;
-  /** Use the requested width even for a name column (normally capped). */
+  /** Use the requested width exactly (no name cap, header or action minimum). */
   wide?: boolean;
+  /** Takes the spare width instead of the last data column. */
+  flex?: boolean;
+  /** Right-align numbers and times. */
+  align?: 'right';
 }
 
 interface EnhancedDataTableProps<T> {
@@ -123,6 +127,12 @@ interface EnhancedDataTableProps<T> {
   fillViewport?: boolean;
   /** Taller rows (about 56px) with wider column spacing. */
   roomy?: boolean;
+  /** Compact rows (32px); the density button switches to 44px. */
+  snug?: boolean;
+  /** No inner scroll box: the grid grows with its rows and the header sticks under the page header while the page scrolls. */
+  pageScroll?: boolean;
+  /** Collapsible groups with counts. `order` lists group keys first to last; others follow A–Z. */
+  groupBy?: { key: (item: T) => string; label?: (key: string) => string; order?: string[] } | null;
   emptyText?: string;
   /** Quick filter pills above the grid (page owns the filter logic). */
   quickFilters?: { value: string; label: string; count?: number }[];
@@ -234,7 +244,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
   defaultPageSize = 50,
   maxHeight = "70vh",
   fillViewport = false,
-  roomy = false,
+  roomy = false, snug = false, pageScroll = false, groupBy = null,
   emptyText = "No results found",
   quickFilters, quickFilter, onQuickFilterChange,
 }: EnhancedDataTableProps<T>) {
@@ -422,23 +432,47 @@ export function EnhancedDataTable<T extends { id: string | number }>({
   const getResponsiveClass = (hideBelow?: 'sm' | 'md' | 'lg' | 'xl') =>
     hideBelow ? { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' }[hideBelow] : '';
 
-  const cellPad = dense ? "py-1 px-2 h-8" : roomy ? "py-2 px-4 h-14" : "py-2.5 px-3 h-12";
+  const cellPad = snug ? (dense ? "py-1 px-2.5 h-11" : "py-0.5 px-2.5 h-8") : dense ? "py-1 px-2 h-8" : roomy ? "py-2 px-4 h-14" : "py-2.5 px-3 h-12";
   const hasLead = selectable || !!attention;
   const leadWidth = (selectable ? 32 : 0) + (attention ? 16 : 0);
   const columnWidths = gridColumnWidths(visibleColumns.map(c => ({ ...c, key: String(c.key) })), widths, availableWidth, leadWidth);
   const activeFilters = Object.values(preferences.columnFilters).filter(Boolean).length;
+  // Page-scroll grids keep the header in view only while every column fits; a wider table falls back to a sideways scroll box.
+  const tableWidth = Math.max(availableWidth, leadWidth + columnWidths.reduce((n, w) => n + w, 0));
+  const flow = pageScroll && !fullscreen && !mobile && availableWidth > 0 && tableWidth <= availableWidth + 1;
+  const [stickyTop, setStickyTop] = useState(0);
+  useEffect(() => {
+    if (!pageScroll) return;
+    const measure = () => setStickyTop([...document.querySelectorAll<HTMLElement>('[data-page-sticky], header.sticky')].reduce((n, el) => { const r = el.getBoundingClientRect(); return getComputedStyle(el).position === 'sticky' && r.top <= 1 && r.height > 0 ? Math.max(n, r.bottom) : n; }, 0));
+    measure(); window.addEventListener('resize', measure); window.addEventListener('scroll', measure, { passive: true });
+    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure); };
+  }, [pageScroll]);
+  const [collapsed, setCollapsed] = useSessionState<string[]>(`grid:${tableId}:collapsed`, []);
+  type BodyRow = { group: string; items: T[] } | { item: T };
+  const bodyRows = useMemo<BodyRow[]>(() => {
+    if (!groupBy) return pageRows.map(item => ({ item }));
+    const by = new Map<string, T[]>();
+    for (const item of pageRows) { const k = groupBy.key(item); by.set(k, [...(by.get(k) ?? []), item]); }
+    const rank = (k: string) => { const i = groupBy.order?.indexOf(k) ?? -1; return i < 0 ? 999 : i; };
+    return [...by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).flatMap(([group, items]) => [{ group, items } as BodyRow, ...(collapsed.includes(group) ? [] : items.map(item => ({ item } as BodyRow)))]);
+  }, [pageRows, groupBy, collapsed]);
+  const toggleGroup = (g: string) => setCollapsed(c => c.includes(g) ? c.filter(x => x !== g) : [...c, g]);
+  const groupHeader = (g: { group: string; items: T[] }) => { const open = !collapsed.includes(g.group); const ids = g.items.map(i => String(i.id)); const all = ids.every(i => selectedIds.has(i)); return <div className="flex items-center gap-2">
+    {selectable && manager && <Checkbox className="h-3.5 w-3.5" aria-label={`Select all ${groupBy?.label?.(g.group) ?? g.group}`} checked={all} onCheckedChange={v => { const next = new Set(selectedIds); ids.forEach(i => v ? next.add(i) : next.delete(i)); onSelectionChange(next); }} />}
+    <button type="button" aria-expanded={open} onClick={() => toggleGroup(g.group)} className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide"><ChevronRight className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-90")} />{groupBy?.label?.(g.group) ?? g.group}<span className="font-normal tabular-nums text-muted-foreground">{g.items.length}</span></button>
+  </div>; };
   const from = total === 0 ? 0 : safePage * effectiveSize + 1;
   const to = Math.min(total, (safePage + 1) * effectiveSize);
 
   return (
     <div ref={viewportRef} data-viewport-grid={fillViewport} data-fullscreen={fullscreen} className={cn(
-      "flex flex-col bg-card border border-border rounded-md shadow-sm overflow-hidden",
+      "flex flex-col bg-card border border-border rounded-md shadow-sm", flow ? "overflow-clip" : "overflow-hidden",
       mobile && "[&_button:not([role=checkbox])]:min-h-11 [&_input]:min-h-11",
       fillViewport && "viewport-grid",
       fullscreen && "fixed inset-0 z-50 rounded-none"
     )}>
       {/* Top bar: quick filter pills, search, filters, columns */}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border bg-card">
+      <div className={cn("flex flex-wrap items-center gap-2 px-3 border-b border-border bg-card", snug ? "py-1" : "py-2")}>
         {latestSortKey && <Button variant={preferences.sortKey === latestSortKey && preferences.sortDirection === 'desc' ? 'secondary' : 'outline'} size="sm" onClick={() => { setSort(latestSortKey, 'desc'); setPage(0); }}>Latest</Button>}
         {quickFilters && quickFilters.length > 0 && (
           <div role="tablist" aria-label="Quick filters" className="inline-flex items-center gap-1 rounded-full bg-muted p-0.5">
@@ -493,19 +527,19 @@ export function EnhancedDataTable<T extends { id: string | number }>({
       </DropdownMenuContent></DropdownMenu>}
 
       {mobile ? <div aria-label="Phone card list" className="divide-y min-w-0">
-        {pageRows.map(item => <article key={String(item.id)} onContextMenu={e=>contextRow(e,item)} onPointerDown={e=>holdStart(e,item)} onPointerMove={e=>{if(cancelCardHold(origin.current,e.clientX,e.clientY))cancelHold();}} onPointerUp={cancelHold} onPointerCancel={cancelHold} onClickCapture={e=>{if(suppressClick.current){e.preventDefault();e.stopPropagation();suppressClick.current=false;}}} className={cn(mobileCard ? "px-3 py-1.5 min-w-0 transition-colors" : "p-3 space-y-3 min-w-0 transition-colors", selectedIds.has(String(item.id)) && 'bg-primary/5', highlight===String(item.id) && 'bg-accent')}>
+        {bodyRows.map(entry => 'group' in entry ? <div key={`group:${entry.group}`} className="bg-muted/60 px-3 py-1.5">{groupHeader(entry)}</div> : ((item: T) => <article key={String(item.id)} onContextMenu={e=>contextRow(e,item)} onPointerDown={e=>holdStart(e,item)} onPointerMove={e=>{if(cancelCardHold(origin.current,e.clientX,e.clientY))cancelHold();}} onPointerUp={cancelHold} onPointerCancel={cancelHold} onClickCapture={e=>{if(suppressClick.current){e.preventDefault();e.stopPropagation();suppressClick.current=false;}}} className={cn(mobileCard ? "px-3 py-1.5 min-w-0 transition-colors" : "p-3 space-y-3 min-w-0 transition-colors", selectedIds.has(String(item.id)) && 'bg-primary/5', highlight===String(item.id) && 'bg-accent')}>
           {mobileCard ? <div className="flex gap-3 items-center min-w-0">{selectable && <Checkbox className="h-5 w-5 shrink-0" aria-label="Select row" checked={selectedIds.has(String(item.id))} onCheckedChange={v=>handleSelectOne(String(item.id),!!v)}/>}<div className="min-w-0 flex-1">{mobileCard(item)}</div></div> : <>
           <div className="flex gap-3 items-start">{selectable && <Checkbox className="mt-1 h-5 w-5" aria-label="Select row" checked={selectedIds.has(String(item.id))} onCheckedChange={v=>handleSelectOne(String(item.id),!!v)}/>}<div className="min-w-0 flex-1">{visibleColumns.slice(0,1).map(c=><div key={String(c.key)} className="font-semibold break-words">{rowHref?<Link to={rowHref(item)}>{c.render?c.render(item):cellText(item,c)}</Link>:onRowClick?<Button variant="ghost" className="p-0 min-h-11 h-auto text-left whitespace-normal justify-start" onClick={()=>onRowClick(item)}>{c.render?c.render(item):cellText(item,c)}</Button>:c.render?c.render(item):cellText(item,c)}</div>)}{attention?.(item)&&<p className="text-xs text-warning">{attention(item)}</p>}</div></div>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-2 min-w-0">{visibleColumns.slice(1,5).filter(c=>!c.noExport).map(c=><div key={String(c.key)} className="min-w-0"><dt className="text-xs text-muted-foreground">{c.header}</dt><dd className="text-sm break-words [&_*]:max-w-full">{c.render?c.render(item):cellText(item,c)||'—'}</dd></div>)}</dl>
           {visibleColumns.length>5&&<details><summary className="min-h-11 flex items-center text-sm text-primary cursor-pointer">More details</summary><dl className="space-y-2">{visibleColumns.slice(5).filter(c=>!c.noExport).map(c=><div key={String(c.key)} className="min-w-0"><dt className="text-xs text-muted-foreground">{c.header}</dt><dd className="text-sm break-words [&_*]:max-w-full">{c.render?c.render(item):cellText(item,c)||'—'}</dd></div>)}</dl></details>}
           <div className="flex flex-wrap gap-2 [&_button]:min-h-11 [&_button]:min-w-11">{visibleColumns.filter(c=>c.noExport).map(c=><div className="min-w-0 max-w-full" key={String(c.key)}>{c.render?.(item)}</div>)}</div>
           </>}
-        </article>)}
+        </article>)(entry.item))}
         {!pageRows.length&&<p className="p-6 text-sm text-muted-foreground">{emptyText}</p>}
-      </div> : <div data-grid-scroll ref={scrollRef} onScroll={e => { try { sessionStorage.setItem(`${scope}:scroll`, JSON.stringify([e.currentTarget.scrollTop, e.currentTarget.scrollLeft])); } catch { /* unavailable storage */ } }} className={cn("overflow-auto min-h-0", fullscreen && "flex-1")} style={fullscreen ? undefined : { maxHeight }}>
+      </div> : <div data-grid-scroll ref={scrollRef} onScroll={e => { try { sessionStorage.setItem(`${scope}:scroll`, JSON.stringify([e.currentTarget.scrollTop, e.currentTarget.scrollLeft])); } catch { /* unavailable storage */ } }} className={cn(flow ? "overflow-visible" : "overflow-auto", "min-h-0", fullscreen && "flex-1")} style={fullscreen ? undefined : { maxHeight: pageScroll ? "none" : maxHeight }}>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <table style={{ width: Math.max(availableWidth, leadWidth + columnWidths.reduce((n, w) => n + w, 0)) }} className={cn("table-fixed caption-bottom border-separate border-spacing-0", dense ? "text-xs" : "text-sm")}>
-            <thead className="sticky top-0 z-20">
+          <table style={{ width: tableWidth }} className={cn("table-fixed caption-bottom border-separate border-spacing-0", dense ? "text-xs" : "text-sm")}>
+            <thead className="sticky z-20" style={{ top: flow ? stickyTop : 0 }}>
               <tr className="bg-table-header">
                 {hasLead && (
                   <th className={cn("sticky left-0 z-30 bg-table-header border-b border-table-border text-left", cellPad)} style={{ width: leadWidth, minWidth: leadWidth }}>
@@ -529,13 +563,13 @@ export function EnhancedDataTable<T extends { id: string | number }>({
                         onResize={(w) => setWidths(prev => ({ ...prev, [key]: w }))}
                         className={cn(
                           "bg-table-header text-table-header-foreground text-xs font-medium whitespace-nowrap border-b border-table-border",
-                          cellPad, column.className, getResponsiveClass(column.hideBelow),
+                          cellPad, column.className, getResponsiveClass(column.hideBelow), column.align === 'right' && "text-right [&>div]:justify-end",
                           ci === 0 && "sticky z-30 border-r border-table-border"
                         )}
                       >
                         <div className="flex flex-col flex-1 min-w-0" style={undefined}>
                           <div className={cn("flex items-center gap-0.5", column.sortable !== false && "cursor-pointer select-none")} onClick={() => column.sortable !== false && setSort(key)}>
-                            <span className="truncate">{column.header}</span>
+                            <span className="truncate" title={column.header}>{column.header}</span>
                             {column.sortable !== false && <SortIcon className={cn("h-3 w-3 shrink-0", isSorted ? "text-primary" : "text-table-header-foreground/40")} />}
                             {filterVal && <Filter className="h-3 w-3 text-primary shrink-0" />}
                           </div>
@@ -563,7 +597,9 @@ export function EnhancedDataTable<T extends { id: string | number }>({
               </tr>
             </thead>
             <tbody>
-              {pageRows.map((item, index) => {
+              {bodyRows.map((entry, index) => {
+                if ('group' in entry) return <tr key={`group:${entry.group}`} className="bg-muted/60"><td colSpan={visibleColumns.length + (hasLead ? 1 : 0)} className="border-b border-table-border px-2.5 py-1">{groupHeader(entry)}</td></tr>;
+                const item = entry.item;
                 const id = String(item.id);
                 const isSelected = selectedIds.has(id);
                 const warn = attention?.(item);
@@ -591,7 +627,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
                           style={{ width: w, minWidth: w, maxWidth: w, ...(ci === 0 ? { left: hasLead ? leadWidth : 0 } : {}) }}
                           className={cn(
                             "text-foreground border-b border-table-border group-hover/row:bg-muted align-middle",
-                            cellPad, column.className, getResponsiveClass(column.hideBelow),
+                            cellPad, column.className, getResponsiveClass(column.hideBelow), column.align === 'right' && "text-right tabular-nums",
                             ci === 0 && cn("sticky z-10 font-medium border-r", rowBg)
                           )}
                         >
@@ -619,7 +655,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
         <span className="font-medium text-foreground mr-2">{total.toLocaleString()} row{total === 1 ? "" : "s"}</span>
         {searchable && <Button variant="ghost" size="icon" className="h-7 w-7" title="Quick search" aria-label="Quick search" onClick={() => searchRef.current?.focus()}><Search className="h-3.5 w-3.5" /></Button>}
         <Button variant={showFilters ? "secondary" : "ghost"} size="icon" className="h-7 w-7" title="Column filters" aria-label="Column filters" onClick={() => setShowFilters(v => !v)}><Filter className="h-3.5 w-3.5" /></Button>
-        <Button variant="ghost" size="icon" className="h-7 w-7" title={dense ? "Comfortable rows" : "Dense rows"} aria-label="Toggle density" onClick={() => setDense(!dense)}>{dense ? <Rows3 className="h-3.5 w-3.5" /> : <Rows4 className="h-3.5 w-3.5" />}</Button>
+        <Button variant="ghost" size="icon" className="h-7 w-7" title={snug ? (dense ? "Compact rows" : "Taller rows") : dense ? "Comfortable rows" : "Dense rows"} aria-label="Toggle density" onClick={() => setDense(!dense)}>{dense ? <Rows3 className="h-3.5 w-3.5" /> : <Rows4 className="h-3.5 w-3.5" />}</Button>
         <Button variant="ghost" size="icon" className="h-7 w-7" title={fullscreen ? "Exit fullscreen" : "Fullscreen"} aria-label="Toggle fullscreen" onClick={() => setFullscreen(v => !v)}>{fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}</Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7" title="Columns" aria-label="Column settings"><Settings2 className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
