@@ -13,8 +13,13 @@ export type AgencyForm = {
 export const STEPS = ["you", "photo", "finish"] as const;
 export type Step = (typeof STEPS)[number];
 /** Always required. Anything about tax, banking, work eligibility or pay is deliberately absent. */
-export const REQUIRED = ["legal name", "mobile", "photo", "emergency contact", "location check-in answer", "employer acceptance"] as const;
+export const REQUIRED = ["legal name", "mobile", "face photo with its own biometric consent", "emergency contact", "location check-in answer", "employer acceptance"] as const;
 /** Asked only in some cases, or optional. */
+/**
+ * The required photo is the biometric face photo that identifies the person at check-in, arrival and the kiosk. It uses the
+ * same separate consent, wording, version and retention review as applicants (`BiometricPhotoStep`, `bio-v1-2026-12`); that consent names
+ * who collects and stores the image and is never folded into the employer acceptance. Agencies never receive the photo.
+ */
 export const CONDITIONAL = ["shirt size", "boot size", "certifications"] as const;
 export const OPTIONAL = ["home zip", "email", "project text consent"] as const;
 
@@ -56,7 +61,7 @@ export const FORM_TEXT = {
     emergency: "Emergency contact", emName: "Contact name", emPhone: "Contact phone",
     optional: "Optional", email: "Email (optional)", zip: "Home ZIP (optional)", gear: "Gear sizes",
     fix: "Please complete the highlighted items.", emailBad: "That email can't be used. Check it or leave it empty.", nameBad: "Enter your legal first and last name.", failed: "We couldn't save that. Please try again.",
-    photo: "Your photo", photoDone: "Your photo is on file.", photoNeed: "Add a photo of your face to continue.",
+    photo: "Identity photo", photoNote: "A photo of your face confirms it's you at check-in, arrival and the kiosk.", photoDone: "Your photo and consent are on file.", photoNeed: "Check the consent box and add a photo of your face to continue.",
     finish: "Last step", certsHelp: "Your assignment asks for a certification. Add it here, or later with the same link.",
     locHelp: "One location point when you tap Start route and one when you tap I've arrived, on your arrival link. Nothing in between, and never at any other time.",
     allow: "Allow", deny: "Don't allow", locNeed: "Choose Allow or Don't allow to continue.",
@@ -70,7 +75,7 @@ export const FORM_TEXT = {
     emergency: "Contacto de emergencia", emName: "Nombre del contacto", emPhone: "Teléfono del contacto",
     optional: "Opcional", email: "Correo electrónico (opcional)", zip: "Código postal (opcional)", gear: "Tallas de equipo",
     fix: "Complete los datos marcados.", emailBad: "Ese correo no se puede usar. Revíselo o déjelo vacío.", nameBad: "Escriba su nombre y apellido legales.", failed: "No pudimos guardar. Inténtelo de nuevo.",
-    photo: "Su foto", photoDone: "Su foto ya está registrada.", photoNeed: "Agregue una foto de su cara para continuar.",
+    photo: "Foto de identidad", photoNote: "Una foto de su cara confirma que es usted en el registro, la llegada y el quiosco.", photoDone: "Su foto y su consentimiento ya están registrados.", photoNeed: "Marque la casilla de consentimiento y agregue una foto de su cara para continuar.",
     finish: "Último paso", certsHelp: "Su asignación pide una certificación. Agréguela aquí, o después con el mismo enlace.",
     locHelp: "Un punto de ubicación cuando toca Iniciar ruta y otro cuando toca Ya llegué, en su enlace de llegada. Nada entre medio, y nunca en otro momento.",
     allow: "Permitir", deny: "No permitir", locNeed: "Elija Permitir o No permitir para continuar.",

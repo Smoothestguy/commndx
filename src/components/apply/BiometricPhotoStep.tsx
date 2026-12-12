@@ -31,10 +31,12 @@ interface Props {
   consentOnly?: boolean;
   /** Line shown instead of the default explanation (e.g. "We already have your photo…"). */
   note?: string;
+  /** Line under the locked buttons, for pages that are not a job application. */
+  lockedNote?: string;
 }
 
 /** Identity photo with its own, separate consent. Nothing can be captured until the box is checked. */
-export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, required, error, onUploadingChange, onError, upload, consentOnly, note }: Props) {
+export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, required, error, onUploadingChange, onError, upload, consentOnly, note, lockedNote }: Props) {
   const t = FLOW_TEXT[lang];
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -85,7 +87,7 @@ export function BiometricPhotoStep({ lang, consent, onConsent, value, onChange, 
       </div>
       <input ref={camRef} type="file" accept="image/*" capture="user" className="hidden" tabIndex={-1} aria-hidden onChange={(e) => handle(e.target.files?.[0])} data-testid="photo-camera-input" />
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" tabIndex={-1} aria-hidden onChange={(e) => handle(e.target.files?.[0])} data-testid="photo-file-input" />
-      <p className="text-xs text-muted-foreground">{!consent ? (required ? t.bioRequired : `${t.bioOptional} ${t.bioLocked}`) : t.photoHelp}</p>
+      <p className="text-xs text-muted-foreground">{!consent ? lockedNote ?? (required ? t.bioRequired : `${t.bioOptional} ${t.bioLocked}`) : t.photoHelp}</p>
       </>)}
       {failed && <p role="alert" className="text-sm font-medium text-destructive">{t.uploadFailed}</p>}
       {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}

@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { BiometricPhotoStep } from "@/components/apply/BiometricPhotoStep";
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { AgencyWorkerExtras } from "@/components/profile/AgencyWorkerExtras";
+import { FLOW_TEXT } from "@/lib/applyFlow";
 import { PROFILE_TEXT } from "@/lib/profileGaps";
 import { FORM_TEXT, STEPS, basicsProblems, employerAcceptance, firstOpenStep, locationQuestion, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
 import { profilePhotoUploader, saveAgencyBasics, saveProfileGaps, saveWorkerExtras, submitAgencyForm, type ProfileAuth, type WorkerExtras } from "@/lib/profileUpdateApi";
@@ -131,7 +132,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
         <Card><CardContent className="space-y-3 p-5">
           {form.has_photo && !photo.url && <p className="flex items-center gap-2 text-sm font-medium" data-testid="aw-photo-on-file"><CheckCircle2 aria-hidden className="h-4 w-4 text-emerald-500" />{t.photoDone}</p>}
           <BiometricPhotoStep lang={lang} consent={photo.consent} onConsent={(v) => { setPhoto({ consent: v, url: v ? photo.url : null }); clear(); }} value={photo.url} onChange={(url) => { setPhoto((ph) => ({ ...ph, url })); clear(); }}
-            required={!form.has_photo} upload={profilePhotoUploader(auth)} onUploadingChange={setUploading} />
+            required={!form.has_photo} note={t.photoNote} lockedNote={FLOW_TEXT[lang].bioLocked} upload={profilePhotoUploader(auth)} onUploadingChange={setUploading} />
         </CardContent></Card>
       )}
 

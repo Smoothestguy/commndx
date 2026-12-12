@@ -3596,6 +3596,7 @@ export type Database = {
           flagged_at: string
           id: string
           last_activity: string | null
+          reason: string | null
           resolution: string | null
           resolved_at: string | null
           resolved_by: string | null
@@ -3607,6 +3608,7 @@ export type Database = {
           flagged_at?: string
           id?: string
           last_activity?: string | null
+          reason?: string | null
           resolution?: string | null
           resolved_at?: string | null
           resolved_by?: string | null
@@ -3617,6 +3619,7 @@ export type Database = {
           flagged_at?: string
           id?: string
           last_activity?: string | null
+          reason?: string | null
           resolution?: string | null
           resolved_at?: string | null
           resolved_by?: string | null

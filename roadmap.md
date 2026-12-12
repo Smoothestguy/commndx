@@ -671,3 +671,4 @@
 - [ ] Waiting on owner: confirm which signing rule stands (21:09 "must be signed" vs 21:11 "does not block for now")
 - [x] Agency hours shared like the customer account: portal "Hours & timesheets" reusing Customer Ops Attendance / Missing signatures / export with agency-scoped hours-only functions; read-only roster. Server check on DOM data (rolled back), stubbed browser check at 1280/390.
 - [ ] Waiting on owner: should agencies see clock-in/out times like Patriot does (currently hidden per answer 9)?
+- [x] Owner addition (Dec 12): agency worker photo is the biometric face photo with its own separate consent (existing wording/version); agency exit lists the photo for admin review at once; agencies never see photos. Tested EN/ES at 390px with ZZ TEST records, all removed.

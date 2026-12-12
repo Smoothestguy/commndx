@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { BIOMETRIC_CONSENT_VERSION, FLOW_TEXT } from "./applyFlow";
 import { CONDITIONAL, EMPLOYER_ACK_VERSION, FORM_TEXT, LOCATION_VERSION, OPTIONAL, REQUIRED, STEPS, basicsProblems, employerAcceptance, finePrint, firstOpenStep, locationQuestion } from "./agencyWorkerForm";
 
 const full = { first_name: "Ana", last_name: "Lopez", email: null, zip: null, shirt_size: null, boot_size: null, phone_last4: "1234", has_photo: true, employer_ack: false, location: null, text_consent: false, completed_at: null, asks: { gear: false, certs: false } };
@@ -18,7 +20,7 @@ describe("agency worker form", () => {
     expect(LOCATION_VERSION).toBe("agency-mobe-v1-2026-12");
   });
   test("only the owner's short list is required, in three short steps", () => {
-    expect([...REQUIRED]).toEqual(["legal name", "mobile", "photo", "emergency contact", "location check-in answer", "employer acceptance"]);
+    expect([...REQUIRED]).toEqual(["legal name", "mobile", "face photo with its own biometric consent", "emergency contact", "location check-in answer", "employer acceptance"]);
     expect([...CONDITIONAL]).toEqual(["shirt size", "boot size", "certifications"]);
     expect([...OPTIONAL]).toEqual(["home zip", "email", "project text consent"]);
     expect(STEPS.length).toBe(3);
@@ -31,6 +33,22 @@ describe("agency worker form", () => {
   });
   test("form wording keeps Fairfield out of the body", () => {
     for (const lang of ["en", "es"]) expect(JSON.stringify([FORM_TEXT[lang], locationQuestion(lang)]).includes("Fairfield")).toBe(false);
+  });
+  test("the photo is the biometric face photo with the applicants' separate consent, not part of the employer acceptance", () => {
+    const step = readFileSync("src/components/profile/AgencyWorkerForm.tsx", "utf8");
+    expect(step).toContain("<BiometricPhotoStep");
+    expect(step).toContain("biometric_consent: true");
+    expect(BIOMETRIC_CONSENT_VERSION).toBe("bio-v1-2026-12");
+    for (const lang of ["en", "es"]) {
+      expect(FLOW_TEXT[lang].bioConsent).toContain("Fairfield Response Group");
+      expect(employerAcceptance(lang, "DOM SOLUTIONS").toLowerCase()).not.toMatch(/biom|foto|photo|face|cara/);
+      expect(FORM_TEXT[lang].photoNote).toMatch(lang === "en" ? /check-in, arrival and the kiosk/ : /el registro, la llegada y el quiosco/);
+    }
+  });
+  test("agency screens never read a face photo or biometric data", () => {
+    const files = [...["pages/agency-portal", "components/agency-portal"].flatMap((d) => readdirSync(`src/${d}`).map((f) => `src/${d}/${f}`)), "src/hooks/useAgencyPortal.ts", "src/lib/agencyPortal.ts"];
+    expect(files.length).toBeGreaterThan(10);
+    for (const f of files) expect([f, /photo_url|photoUrl|biometric|face.?match|createSignedUrl|application-files|personnel-photos/i.test(readFileSync(f, "utf8"))]).toEqual([f, false]);
   });
   test("text consent is for project messages only", () => {
     expect(FORM_TEXT.en.textHelp).toContain("No job offers or recruiting messages");

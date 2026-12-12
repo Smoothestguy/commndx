@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useUserRole } from "@/hooks/useUserRole";
 
-type Item = { id: string; entity_type: "personnel" | "applicant"; entity_id: string; last_activity: string | null; flagged_at: string; name: string };
+type Item = { id: string; entity_type: "personnel" | "applicant"; entity_id: string; last_activity: string | null; flagged_at: string; reason: string | null; name: string };
 
 /**
  * Settings → Recruiting (admins): face photos flagged once a month for people with no work or applications in
@@ -17,7 +17,7 @@ export function BiometricReviewCard() {
   const q = useQuery({
     queryKey: ["biometric-review"], enabled: isAdmin,
     queryFn: async (): Promise<Item[]> => {
-      const { data, error } = await (supabase.from("biometric_review_items" as any) as any).select("id, entity_type, entity_id, last_activity, flagged_at").is("resolved_at", null).order("flagged_at").limit(200);
+      const { data, error } = await (supabase.from("biometric_review_items" as any) as any).select("id, entity_type, entity_id, last_activity, flagged_at, reason").is("resolved_at", null).order("flagged_at").limit(200);
       if (error) throw error;
       const rows = (data ?? []) as Omit<Item, "name">[];
       const names: Record<string, string> = {};
@@ -45,7 +45,7 @@ export function BiometricReviewCard() {
   return (
     <section className="space-y-2 border-t pt-4" data-testid="biometric-review">
       <h3 className="text-sm font-medium">Face photos to review</h3>
-      <p className="text-xs text-muted-foreground">On the 1st of each month, photos of people with no work or applications in 12 months are listed here. Nothing is deleted until you choose.</p>
+      <p className="text-xs text-muted-foreground">On the 1st of each month, photos of people with no work or applications in 12 months are listed here. An agency worker who leaves or is removed from their agency is listed right away. Nothing is deleted until you choose.</p>
       {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : q.error ? <p role="alert" className="text-sm text-destructive">The list could not be loaded.</p>
         : items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing to review.</p> : (
           <ul className="divide-y rounded-md border">
@@ -53,7 +53,7 @@ export function BiometricReviewCard() {
               <li key={it.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span className="min-w-0">
                   {it.entity_type === "personnel" ? <Link className="font-medium underline-offset-2 hover:underline" to={`/personnel/${it.entity_id}`}>{it.name}</Link> : <span className="font-medium">{it.name}</span>}
-                  <span className="text-muted-foreground"> · {it.entity_type === "personnel" ? "worker" : "applicant"} · last activity {it.last_activity ?? "none on file"}</span>
+                  <span className="text-muted-foreground"> · {it.entity_type === "personnel" ? "worker" : "applicant"} · {it.reason === "left_agency" ? "left or was removed from their agency · " : ""}last activity {it.last_activity ?? "none on file"}</span>
                 </span>
                 <span className="flex gap-2">
                   <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ item: it, action: "keep" })}>Keep</Button>
