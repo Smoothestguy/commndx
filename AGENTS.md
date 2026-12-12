@@ -44,4 +44,4 @@
 
 - Location tabs: Task orders, Crew (one day grid, inline times via existing savers), Lodging, Assets, Documents (sheets, uploads, service logs if any); legacy ?tab redirects.
 - RLS auth checks use (SELECT ...) initplans.
-- Outbound text photos (MMS): the send window uploads through `send-site-assignment-sms` (`next_step_media`) to private `sms-media/outbound/<staff id>/`; send accepts only the caller's own path, signs it for ~24h as Twilio MediaUrl and logs `media_path`. Why: no browser storage writes, no re-sending of inbound media.
+- Text photos (MMS): upload via `send-site-assignment-sms` `next_step_media` to private `sms-media/outbound/<staff id>/`; send takes only the caller's own path, signs ~24h, logs `media_path`.
