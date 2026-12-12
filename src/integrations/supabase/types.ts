@@ -1227,6 +1227,7 @@ export type Database = {
           completed_at: string | null
           created_at: string
           employer_ack_at: string | null
+          employer_ack_version: string | null
           language: string | null
           personnel_id: string
           site_terms_accepted_at: string | null
@@ -1241,6 +1242,7 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           employer_ack_at?: string | null
+          employer_ack_version?: string | null
           language?: string | null
           personnel_id: string
           site_terms_accepted_at?: string | null
@@ -1254,6 +1256,7 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           employer_ack_at?: string | null
+          employer_ack_version?: string | null
           language?: string | null
           personnel_id?: string
           site_terms_accepted_at?: string | null

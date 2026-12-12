@@ -10,14 +10,9 @@ import { BiometricPhotoStep } from "@/components/apply/BiometricPhotoStep";
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { AgencyWorkerExtras } from "@/components/profile/AgencyWorkerExtras";
 import { PROFILE_TEXT } from "@/lib/profileGaps";
-import { FORM_TEXT, STEPS, basicsProblems, employerStatement, firstOpenStep, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
+import { FORM_TEXT, STEPS, basicsProblems, employerAcceptance, firstOpenStep, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
 import { profilePhotoUploader, saveAgencyBasics, saveProfileGaps, submitAgencyForm, type ProfileAuth, type WorkerExtras } from "@/lib/profileUpdateApi";
 import { BOOT_SIZES, SHIRT_SIZES } from "../../../supabase/functions/_shared/assignmentConfirm";
-
-/** The employer statement, shown at the top of the form and again on the final confirm step. */
-function EmployerNote({ lang, agency }: { lang: FormLang; agency: string }) {
-  return <p className="rounded-md border border-primary/50 bg-primary/10 p-3 text-sm font-medium leading-relaxed" data-testid="employer-statement">{employerStatement(lang, agency)}</p>;
-}
 
 /**
  * Agency worker onboarding: five short steps, saved as the worker goes. Only the agency's name appears here;
@@ -95,7 +90,6 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
         <h1 className="text-xl font-semibold leading-tight">{heading}</h1>
         <div className="mt-2 flex gap-1" aria-hidden>{STEPS.map((s, i) => <span key={s} className={`h-1 flex-1 rounded ${i <= index ? "bg-primary" : "bg-muted"}`} />)}</div>
       </div>
-      {(step === "you" || step === "confirm") && <EmployerNote lang={lang} agency={agency} />}
 
       {step === "you" && (
         <Card><CardContent className="space-y-4 p-5">
@@ -133,11 +127,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
 
       {step === "confirm" && (
         <Card><CardContent className="space-y-4 p-5">
-          <div className="flex items-start gap-3">
-            <Checkbox id="aw-ack" checked={confirm.ack} onCheckedChange={(c) => { setConfirm({ ...confirm, ack: c === true }); clear(); }} className="mt-0.5 h-6 w-6" />
-            <Label htmlFor="aw-ack" className="cursor-pointer text-sm font-medium leading-relaxed">{t.ack} *</Label>
-          </div>
-          <div className="space-y-2 border-t pt-4">
+          <div className="space-y-2">
             <h2 className="text-base font-semibold">{t.termsTitle}</h2>
             <dl className="space-y-2 text-sm" data-testid="aw-site-terms">{t.terms.map(([k, v]) => <div key={k}><dt className="font-medium">{k}</dt><dd className="text-muted-foreground">{v}</dd></div>)}</dl>
             <div className="flex items-start gap-3 pt-1">
@@ -151,6 +141,11 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
               <Label htmlFor="aw-text" className="cursor-pointer text-sm font-medium leading-relaxed">{t.textTitle}</Label>
               <p className="text-xs leading-relaxed text-muted-foreground">{t.textHelp}</p>
             </div>
+          </div>
+          {/* The only employment wording on the form: one required fine-print acceptance, directly above Submit. */}
+          <div className="flex items-start gap-3 border-t pt-4" data-testid="employer-acceptance">
+            <Checkbox id="aw-ack" required aria-required checked={confirm.ack} onCheckedChange={(c) => { setConfirm({ ...confirm, ack: c === true }); clear(); }} className="mt-0.5 h-6 w-6" />
+            <Label htmlFor="aw-ack" className="cursor-pointer text-xs font-normal leading-relaxed text-muted-foreground">{employerAcceptance(lang, agency)} *</Label>
           </div>
         </CardContent></Card>
       )}

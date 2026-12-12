@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { COLLECTED, FORM_TEXT, basicsProblems, employerStatement, finePrint, firstOpenStep } from "./agencyWorkerForm";
+import { COLLECTED, FORM_TEXT, EMPLOYER_ACK_VERSION, basicsProblems, employerAcceptance, finePrint, firstOpenStep } from "./agencyWorkerForm";
 
 const full = { first_name: "Ana", last_name: "Lopez", email: "ana@example.com", zip: "33401", gender: "female", shirt_size: "M", boot_size: "8", phone_last4: "1234", has_photo: true, employer_ack: false, site_terms: false, text_consent: false, completed_at: null };
 
 describe("agency worker form", () => {
-  test("the employer statement is the owner's wording in both languages", () => {
-    expect(employerStatement("en", "DOM SOLUTIONS")).toBe("You are employed by DOM SOLUTIONS, not by Fairfield Response Group. Your pay, taxes and employment are handled by DOM SOLUTIONS.");
-    expect(employerStatement("es", "DOM SOLUTIONS")).toBe("Usted es empleado de DOM SOLUTIONS, no de Fairfield Response Group. Su pago, impuestos y empleo los maneja DOM SOLUTIONS.");
+  test("the employer acceptance is the owner's wording in both languages, with a version", () => {
+    expect(employerAcceptance("en", "DOM SOLUTIONS")).toBe("I understand I am employed by DOM SOLUTIONS, not Fairfield Response Group, and am contracted to work on Fairfield Response Group projects.");
+    expect(employerAcceptance("es", "DOM SOLUTIONS")).toBe("Entiendo que soy empleado de DOM SOLUTIONS, no de Fairfield Response Group, y que estoy contratado para trabajar en proyectos de Fairfield Response Group.");
+    expect(EMPLOYER_ACK_VERSION).toBe("agency-employer-v1-2026-12");
     expect(finePrint("en")).toBe("Contracted by Fairfield Response Group");
     expect(finePrint("es")).toBe("Contratado por Fairfield Response Group");
   });
