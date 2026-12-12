@@ -44,4 +44,3 @@
 
 - Location tabs: Task orders, Crew (one day grid, inline times via existing savers), Lodging, Assets, Documents (sheets, uploads, service logs if any); legacy ?tab redirects.
 - RLS auth checks use (SELECT ...) initplans.
-- Text photos (MMS): upload via `send-site-assignment-sms` `next_step_media` to private `sms-media/outbound/<staff id>/`; send takes only the caller's own path, signs ~24h, logs `media_path`.
