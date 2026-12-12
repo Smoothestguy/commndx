@@ -63,11 +63,16 @@ function useProjectPeople(projectId: string, siteIds: string[], withRecruiting: 
 }
 
 /** One compact line for the Locations tab and Event overview; opens People → Recruiting. Same query and rules as the tab, so the numbers agree. */
-export function PostingsLine({ projectId, locations, onOpen }: { projectId: string; locations: ProjectLocation[]; onOpen: () => void }) {
+export function PostingsLine({ projectId, locations, onOpen, compact }: { projectId: string; locations: ProjectLocation[]; onOpen: () => void; compact?: boolean }) {
   const siteIds = useMemo(() => locations.map((l) => l.id).sort(), [locations]);
   const q = useProjectPeople(projectId, siteIds, true);
   const totals = useMemo(() => recruitingView(q.data?.postings ?? [], q.data?.apps ?? [], q.data?.assignments ?? [], []).totals, [q.data]);
   if (!q.data || totals.open + totals.fresh + totals.approved === 0) return null;
+  if (compact) return (
+    <button type="button" onClick={onOpen} data-testid="staffing-line" title="Open People" className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap hover:bg-muted/50">
+      <Briefcase className="h-3.5 w-3.5 shrink-0 text-primary" />{staffingLine(totals)}<ArrowRight className="h-3 w-3 text-primary" />
+    </button>
+  );
   return (
     <button type="button" onClick={onOpen} data-testid="staffing-line" className="flex min-h-11 w-full items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm hover:bg-muted/50">
       <Briefcase className="h-4 w-4 shrink-0 text-primary" />

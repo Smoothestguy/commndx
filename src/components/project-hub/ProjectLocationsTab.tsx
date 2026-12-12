@@ -17,7 +17,7 @@ import { useProjectDocuments } from "@/integrations/supabase/hooks/useProjectDoc
 import { useDocumentSignatures } from "@/integrations/supabase/hooks/useDocumentSignatures";
 import { LocationDocumentsLine } from "@/components/documents/LocationDocumentsLine";
 import { LocationKioskActions } from '@/components/signin/LocationKioskActions';
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LayoutGrid, Rows3 } from "lucide-react";
 import { LocationsGrid } from "./LocationsGrid";
 import { LocationsCommandCenter } from "./LocationsCommandCenter";
@@ -88,7 +88,9 @@ function ScopeText({ text }: { text: string }) {
   );
 }
 
-export function ProjectLocationsTab({ projectId, projectName, deploymentMode = false, editTargetId, onEditClosed }: { projectId: string; projectName?: string; deploymentMode?: boolean; editTargetId?: string; onEditClosed?: () => void }) {
+export function ProjectLocationsTab({ projectId, projectName, deploymentMode = false, editTargetId, onEditClosed, postingsLine, alerts }: { projectId: string; projectName?: string; deploymentMode?: boolean; editTargetId?: string; onEditClosed?: () => void;
+  /** Project-level summary pieces: the list view folds them into its one summary row, other views show them as bars. */
+  postingsLine?: (compact: boolean) => ReactNode; alerts?: (plain: boolean) => ReactNode }) {
   const navigate = useNavigate();
   const { isAdmin, isManager } = useUserRole();
   const canWrite = isAdmin || isManager;
@@ -260,28 +262,34 @@ export function ProjectLocationsTab({ projectId, projectName, deploymentMode = f
   const setRow = (key: string, patch: Partial<ReqRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const roleOptions = [...ROLE_TAGS] as string[];
 
+  // The list view carries these controls in its table toolbar and the summary in one row; other views keep the header and bars.
+  const listOnly = !isLoading && locations.length > 0 && effectiveView === "list";
+  const viewControls = (
+    <div className="flex items-center gap-2">
+      {locations.length > 0 && (
+        <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="View">
+          <Button size="sm" variant={effectiveView === "list" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => chooseView("list")}><List className="h-3.5 w-3.5 mr-1" />List</Button>
+          <Button size="sm" variant={effectiveView === "cards" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => chooseView("cards")}><LayoutGrid className="h-3.5 w-3.5 mr-1" />Cards</Button>
+        </div>
+      )}
+      {canWrite && <Button size="sm" onClick={openNew}><Plus className="h-4 w-4 mr-1" />Add location</Button>}
+    </div>
+  );
+
   return (
     <div className="space-y-3 min-[1180px]:space-y-2">
-      {!editTargetId && <><div className="flex flex-wrap items-center justify-between gap-2">
+      {!editTargetId && <>{!listOnly && <div className="space-y-2">{postingsLine?.(false)}{alerts?.(false)}</div>}
+      {!listOnly && <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-muted-foreground whitespace-nowrap">Sites / Locations</h3>
-        <div className="flex items-center gap-2">
-          {locations.length > 0 && (
-            <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="View">
-              <Button size="sm" variant={effectiveView === "list" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => chooseView("list")}><List className="h-3.5 w-3.5 mr-1" />List</Button>
-              <Button size="sm" variant={effectiveView === "cards" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => chooseView("cards")}><LayoutGrid className="h-3.5 w-3.5 mr-1" />Cards</Button>
-              
-            </div>
-          )}
-          {canWrite && <Button size="sm" onClick={openNew}><Plus className="h-4 w-4 mr-1" />Add location</Button>}
-        </div>
-      </div>
+        {viewControls}
+      </div>}
 
       {isLoading ? (
         <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>
       ) : locations.length === 0 ? (
         <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No locations yet.</CardContent></Card>
       ) : effectiveView === "list" ? (
-        <LocationsCommandCenter projectId={projectId} locations={locations} staffing={staffing} canWrite={canWrite} />
+        <LocationsCommandCenter projectId={projectId} locations={locations} staffing={staffing} canWrite={canWrite} toolbar={viewControls} postings={postingsLine?.(true)} alerts={alerts?.(true)} />
       ) : effectiveView === "grid" ? (
         <LocationsGrid projectId={projectId} projectName={projectName} locations={locations} staffing={staffing} lastServiced={lastServiced}
           deploymentMode={deploymentMode} canWrite={canWrite} onOpenCard={(id) => navigate(locationHref(projectId,id))} onEditLocation={openEdit} />

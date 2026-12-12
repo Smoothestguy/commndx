@@ -68,6 +68,10 @@ export interface EnhancedColumn<T> {
   width?: number;
   /** Off on first load; still listed in the Columns menu so users can turn it on. */
   defaultHidden?: boolean;
+  /** Let the cell wrap onto more lines instead of cutting text off. */
+  wrap?: boolean;
+  /** Use the requested width even for a name column (normally capped). */
+  wide?: boolean;
 }
 
 interface EnhancedDataTableProps<T> {
@@ -117,6 +121,8 @@ interface EnhancedDataTableProps<T> {
   /** Max height of the scroll area (sticky header). */
   maxHeight?: string;
   fillViewport?: boolean;
+  /** Taller rows (about 56px) with wider column spacing. */
+  roomy?: boolean;
   emptyText?: string;
   /** Quick filter pills above the grid (page owns the filter logic). */
   quickFilters?: { value: string; label: string; count?: number }[];
@@ -228,6 +234,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
   defaultPageSize = 50,
   maxHeight = "70vh",
   fillViewport = false,
+  roomy = false,
   emptyText = "No results found",
   quickFilters, quickFilter, onQuickFilterChange,
 }: EnhancedDataTableProps<T>) {
@@ -415,7 +422,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
   const getResponsiveClass = (hideBelow?: 'sm' | 'md' | 'lg' | 'xl') =>
     hideBelow ? { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' }[hideBelow] : '';
 
-  const cellPad = dense ? "py-1 px-2 h-8" : "py-2.5 px-3 h-12";
+  const cellPad = dense ? "py-1 px-2 h-8" : roomy ? "py-2 px-4 h-14" : "py-2.5 px-3 h-12";
   const hasLead = selectable || !!attention;
   const leadWidth = (selectable ? 32 : 0) + (attention ? 16 : 0);
   const columnWidths = gridColumnWidths(visibleColumns.map(c => ({ ...c, key: String(c.key) })), widths, availableWidth, leadWidth);
@@ -588,7 +595,7 @@ export function EnhancedDataTable<T extends { id: string | number }>({
                             ci === 0 && cn("sticky z-10 font-medium border-r", rowBg)
                           )}
                         >
-                          <div className="truncate" title={cellText(item, column) || undefined}>
+                          <div className={column.wrap ? "whitespace-normal break-words" : "truncate"} title={column.wrap ? undefined : cellText(item, column) || undefined}>
                             {rowHref && ci === 0
                               ? <Link to={rowHref(item)} className="hover:text-primary hover:underline">{column.render ? column.render(item) : cellText(item, column)}</Link>
                               : column.render ? column.render(item) : cellText(item, column)}

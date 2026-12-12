@@ -322,8 +322,9 @@ const ProjectDetail = () => {
 
         <TabsContent value="event" className="space-y-4">{canArchive && <PostingsLine projectId={id} locations={locations} onOpen={openRecruiting}/>}<EventOverview project={project} locations={locations}/></TabsContent>
         <TabsContent value="locations">
-          <div className="mb-2 space-y-2">{canArchive && <PostingsLine projectId={id} locations={locations} onOpen={openRecruiting}/>}<LocationAuthorizationAlerts projectId={id} locations={locations}/><CustomerProjectAlerts projectId={id} locations={locations}/></div>
-          <ProjectLocationsTab projectId={id} projectName={project.name} deploymentMode={deploymentMode} />
+          <ProjectLocationsTab projectId={id} projectName={project.name} deploymentMode={deploymentMode}
+            postingsLine={compact => canArchive ? <PostingsLine compact={compact} projectId={id} locations={locations} onOpen={openRecruiting}/> : null}
+            alerts={plain => <><LocationAuthorizationAlerts plain={plain} projectId={id} locations={locations}/><CustomerProjectAlerts plain={plain} projectId={id} locations={locations}/></>} />
         </TabsContent>
         <TabsContent value="people">
           <ProjectPeopleTab projectId={id} locations={locations} canManage={canArchive} start={peopleStart}>
