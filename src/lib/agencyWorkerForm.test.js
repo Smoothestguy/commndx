@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { COLLECTED, FORM_TEXT, EMPLOYER_ACK_VERSION, basicsProblems, employerAcceptance, finePrint, firstOpenStep } from "./agencyWorkerForm";
+import { CONDITIONAL, EMPLOYER_ACK_VERSION, FORM_TEXT, LOCATION_VERSION, OPTIONAL, REQUIRED, STEPS, basicsProblems, employerAcceptance, finePrint, firstOpenStep, locationQuestion } from "./agencyWorkerForm";
 
-const full = { first_name: "Ana", last_name: "Lopez", email: "ana@example.com", zip: "33401", gender: "female", shirt_size: "M", boot_size: "8", phone_last4: "1234", has_photo: true, employer_ack: false, site_terms: false, text_consent: false, completed_at: null };
+const full = { first_name: "Ana", last_name: "Lopez", email: null, zip: null, shirt_size: null, boot_size: null, phone_last4: "1234", has_photo: true, employer_ack: false, location: null, text_consent: false, completed_at: null, asks: { gear: false, certs: false } };
+const basics = { first_name: "Ana", last_name: "Lopez", em_name: "Luis Lopez", em_phone: "(555) 010-0199", email: "", zip: "", shirt_size: "", boot_size: "" };
 
 describe("agency worker form", () => {
   test("the employer acceptance is the owner's wording in both languages, with a version", () => {
@@ -11,26 +12,45 @@ describe("agency worker form", () => {
     expect(finePrint("en")).toBe("Contracted by Fairfield Response Group");
     expect(finePrint("es")).toBe("Contratado por Fairfield Response Group");
   });
-  test("it never asks for tax, bank, work-eligibility or pay details", () => {
-    const wording = JSON.stringify([COLLECTED, FORM_TEXT, Object.keys(full)]).toLowerCase();
-    for (const banned of ["ssn", "social security", "seguro social", "tax id", "itin", "w-?9", "w-?4", "direct deposit", "depósito", "bank", "banco", "routing", "i-9", "handbook", "pay rate", "tarifa de pago"])
-      expect(new RegExp(`(^|[^a-z])${banned}([^a-z]|$)`).test(wording)).toBe(false);
+  test("the location question is the owner's neutral wording, with a version", () => {
+    expect(locationQuestion("en")).toBe("Allow location check-in for mobilization and arrival?");
+    expect(locationQuestion("es")).toBe("¿Permitir registro de ubicación para movilización y llegada?");
+    expect(LOCATION_VERSION).toBe("agency-mobe-v1-2026-12");
+  });
+  test("only the owner's short list is required, in three short steps", () => {
+    expect([...REQUIRED]).toEqual(["legal name", "mobile", "photo", "emergency contact", "location check-in answer", "employer acceptance"]);
+    expect([...CONDITIONAL]).toEqual(["shirt size", "boot size", "certifications"]);
+    expect([...OPTIONAL]).toEqual(["home zip", "email", "project text consent"]);
+    expect(STEPS.length).toBe(3);
+  });
+  test("it never asks for tax, bank, work-eligibility or pay details, nor sex, languages, a photo ID or site rules", () => {
+    const wording = JSON.stringify([REQUIRED, CONDITIONAL, OPTIONAL, FORM_TEXT, Object.keys(full), Object.keys(basics)]).toLowerCase();
+    for (const banned of ["ssn", "social security", "seguro social", "tax id", "itin", "w-?9", "w-?4", "direct deposit", "depósito", "bank", "banco", "routing", "i-9", "handbook", "pay", "pago", "paid", "compensation", "compensación", "pay rate", "tarifa de pago",
+      "sex", "sexo", "gender", "languages?", "idiomas?", "passport", "pasaporte", "license", "licencia", "site terms", "reglas del sitio"])
+      expect([banned, new RegExp(`(^|[^a-z])${banned}([^a-z]|$)`).test(wording)]).toEqual([banned, false]);
   });
   test("form wording keeps Fairfield out of the body", () => {
-    for (const lang of ["en", "es"]) expect(JSON.stringify(FORM_TEXT[lang]).includes("Fairfield")).toBe(false);
+    for (const lang of ["en", "es"]) expect(JSON.stringify([FORM_TEXT[lang], locationQuestion(lang)]).includes("Fairfield")).toBe(false);
   });
   test("text consent is for project messages only", () => {
     expect(FORM_TEXT.en.textHelp).toContain("No job offers or recruiting messages");
     expect(FORM_TEXT.es.textHelp).toContain("Sin ofertas de trabajo ni mensajes de reclutamiento");
   });
-  test("the first step needs legal name, email, ZIP, sex and both sizes", () => {
-    expect(basicsProblems({ first_name: "Ana", last_name: "Lopez", email: "ana@example.com", zip: "33401", gender: "female", shirt_size: "M", boot_size: "8" })).toEqual([]);
-    expect(basicsProblems({ first_name: "", last_name: "L0pez", email: "ana@", zip: "3340", gender: "", shirt_size: "", boot_size: "" })).toEqual(["first_name", "last_name", "email", "zip", "gender", "shirt_size", "boot_size"]);
+  test("the first step needs legal name and an emergency contact; email and ZIP are optional", () => {
+    expect(basicsProblems(basics, false)).toEqual([]);
+    expect(basicsProblems({ ...basics, email: "ana@example.com", zip: "33401" }, false)).toEqual([]);
+    expect(basicsProblems({ first_name: "", last_name: "L0pez", em_name: "L", em_phone: "555", email: "ana@", zip: "3340", shirt_size: "", boot_size: "" }, false)).toEqual(["first_name", "last_name", "em_name", "em_phone", "email", "zip"]);
   });
-  test("a returning worker lands on the first unfinished step; certifications and ID never block", () => {
-    expect(firstOpenStep({ ...full, email: null }, null)).toBe("you");
-    expect(firstOpenStep({ ...full, has_photo: false }, null)).toBe("photo");
-    expect(firstOpenStep(full, { emergency: null, languages: ["English"] })).toBe("contact");
-    expect(firstOpenStep(full, { emergency: { name: "x" }, languages: ["English"] })).toBe("confirm");
+  test("sizes are asked only when Fairfield issues gear", () => {
+    expect(basicsProblems(basics, true)).toEqual(["shirt_size", "boot_size"]);
+    expect(basicsProblems({ ...basics, shirt_size: "M", boot_size: "9" }, true)).toEqual([]);
+    expect(firstOpenStep(full, { emergency: { name: "x" } })).toBe("finish");
+    expect(firstOpenStep({ ...full, asks: { gear: true, certs: false } }, { emergency: { name: "x" } })).toBe("you");
+  });
+  test("a returning worker lands on the first unfinished step; certifications never block", () => {
+    expect(firstOpenStep({ ...full, last_name: null }, { emergency: { name: "x" } })).toBe("you");
+    expect(firstOpenStep(full, { emergency: null })).toBe("you");
+    expect(firstOpenStep({ ...full, has_photo: false }, { emergency: { name: "x" } })).toBe("photo");
+    expect(firstOpenStep({ ...full, asks: { gear: false, certs: true } }, { emergency: { name: "x" } })).toBe("finish");
   });
 });

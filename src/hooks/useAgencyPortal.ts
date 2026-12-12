@@ -62,6 +62,7 @@ export type TaskOrderDraft = {
   id?: string; vendor_id: string; location_id: string; title: string; start_date: string; end_date: string; shifts: Shift[];
   per_diem_rate: string; lodging: string; lodging_rate: string; lodging_note: string; mob_demob: string; mob_demob_amount: string; mob_demob_note: string;
   payment_terms: string; net_days: string; timesheet_cadence: string; terms_text: string; ot_basis: string; ot_after_hours: string;
+  /** Fairfield issues gear on this task order: the agency worker form then asks for shirt and boot size. */ frg_issues_gear: boolean;
   positions: AgencyPosition[]; company: Requirement[]; worker: Requirement[];
 };
 export type TaskOrderVersion = { id: string; version: number; sha256: string; issued_at: string; snapshot: AgencyTerms; acceptance: { signer_name: string; signer_title: string; accepted_at: string; signature_png: string } | null };

@@ -10,12 +10,9 @@ import { Label } from '@/components/ui/label';
 import { useAddAgencyWorker, useAgencyMe, useAgencyProfileLink, useAgencyTeam, useAgencyWorkerContact, type TeamPerson } from '@/hooks/useAgencyPortal';
 import { profileLinkMessage, smsHref } from '@/lib/agencyPortal';
 
-const GAP: Record<string, string> = { photo: 'Photo', biometric_consent: 'Photo consent', terms: 'Terms', zip: 'Home ZIP', sms_consent: 'Text consent', sex: 'Sex', shirt_size: 'Shirt size', boot_size: 'Boot size' };
-const missingText = (p: TeamPerson) => [
-  ...p.missing.filter((g) => g.gap !== 'sms_consent' && g.gap !== 'terms').map((g) => GAP[g.gap] ?? g.gap),
-  ...(p.onboarding?.completed_at ? [] : ['Site terms and final confirmation']),
-  ...(p.extras ? [!p.extras.emergency && 'Emergency contact', !p.extras.languages.length && 'Languages', !p.extras.id_on_file && 'Government ID'].filter(Boolean) as string[] : []),
-];
+// The worker form's short list: legal name, photo, emergency contact, sizes only when Fairfield issues gear, then the final step.
+const GAP: Record<string, string> = { name: 'Legal name', photo: 'Photo', emergency: 'Emergency contact', shirt_size: 'Shirt size', boot_size: 'Boot size', confirm: 'Final step (location answer and confirmation)' };
+const missingText = (p: TeamPerson) => p.missing.map((g) => GAP[g.gap] ?? g.gap);
 const phoneText = (p: string) => (p.length === 10 ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : p);
 
 /** The agency's own people: add a worker, see what each profile still needs, and copy a personal profile link to send them. */

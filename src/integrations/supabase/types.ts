@@ -816,6 +816,7 @@ export type Database = {
           created_by: string | null
           current_version: number
           end_date: string | null
+          frg_issues_gear: boolean
           id: string
           issued_at: string | null
           location_id: string
@@ -848,6 +849,7 @@ export type Database = {
           created_by?: string | null
           current_version?: number
           end_date?: string | null
+          frg_issues_gear?: boolean
           id?: string
           issued_at?: string | null
           location_id: string
@@ -879,6 +881,7 @@ export type Database = {
           created_by?: string | null
           current_version?: number
           end_date?: string | null
+          frg_issues_gear?: boolean
           id?: string
           issued_at?: string | null
           location_id?: string
@@ -1229,6 +1232,9 @@ export type Database = {
           employer_ack_at: string | null
           employer_ack_version: string | null
           language: string | null
+          location_consent: boolean | null
+          location_consent_at: string | null
+          location_consent_version: string | null
           personnel_id: string
           site_terms_accepted_at: string | null
           site_terms_version: string | null
@@ -1244,6 +1250,9 @@ export type Database = {
           employer_ack_at?: string | null
           employer_ack_version?: string | null
           language?: string | null
+          location_consent?: boolean | null
+          location_consent_at?: string | null
+          location_consent_version?: string | null
           personnel_id: string
           site_terms_accepted_at?: string | null
           site_terms_version?: string | null
@@ -1258,6 +1267,9 @@ export type Database = {
           employer_ack_at?: string | null
           employer_ack_version?: string | null
           language?: string | null
+          location_consent?: boolean | null
+          location_consent_at?: string | null
+          location_consent_version?: string | null
           personnel_id?: string
           site_terms_accepted_at?: string | null
           site_terms_version?: string | null
@@ -11882,6 +11894,7 @@ export type Database = {
           day_shift_end: string | null
           day_shift_start: string | null
           demobe_date: string | null
+          frg_issues_gear: boolean
           geofence_radius_m: number
           housing_provided_by: string
           id: string
@@ -11933,6 +11946,7 @@ export type Database = {
           day_shift_end?: string | null
           day_shift_start?: string | null
           demobe_date?: string | null
+          frg_issues_gear?: boolean
           geofence_radius_m?: number
           housing_provided_by?: string
           id?: string
@@ -11983,6 +11997,7 @@ export type Database = {
           day_shift_end?: string | null
           day_shift_start?: string | null
           demobe_date?: string | null
+          frg_issues_gear?: boolean
           geofence_radius_m?: number
           housing_provided_by?: string
           id?: string
@@ -17883,6 +17898,11 @@ export type Database = {
         Returns: Json
       }
       agency_worker_form: { Args: { p_personnel: string }; Returns: Json }
+      agency_worker_form_asks: { Args: { p_personnel: string }; Returns: Json }
+      agency_worker_form_missing: {
+        Args: { p_personnel: string }
+        Returns: string[]
+      }
       agency_worker_form_save: {
         Args: { p: Json; p_personnel: string }
         Returns: Json

@@ -39,10 +39,10 @@ export const uploadWorkerId = async (auth: ProfileAuth, file: File) =>
 /** Optional copy of a certification the worker listed. */
 export const uploadWorkerCert = async (auth: ProfileAuth, certId: string, file: File) =>
   call<{ ok: true; extras: WorkerExtras }>({ action: "cert_upload", ...auth, cert_id: certId, type: file.type, bytes: await fileBase64(file) });
-/** Agency worker form: legal name, email and home ZIP. */
-export const saveAgencyBasics = (auth: ProfileAuth, basics: { first_name: string; last_name: string; email: string; zip: string }) =>
+/** Agency worker form: legal name, plus email and home ZIP when the worker typed them (both optional). */
+export const saveAgencyBasics = (auth: ProfileAuth, basics: { first_name: string; last_name: string; email?: string; zip?: string }) =>
   call<{ ok: true; errors: string[]; form: AgencyForm | null }>({ action: "agency_save", ...auth, basics });
-export const submitAgencyForm = (auth: ProfileAuth, v: { employer_ack: boolean; site_terms: boolean; text_consent: boolean; language: "en" | "es" }) =>
+export const submitAgencyForm = (auth: ProfileAuth, v: { employer_ack: boolean; /** Answer to the location check-in question. */ location: boolean; text_consent: boolean; language: "en" | "es" }) =>
   call<{ ok: boolean; missing: string[]; form: AgencyForm | null }>({ action: "agency_submit", ...auth, ...v });
 export const saveProfileGaps = (auth: ProfileAuth, patch: ProfilePatch) => call<{ ok: true; gaps: Gap[]; errors: string[] }>({ action: "save", ...auth, patch });
 

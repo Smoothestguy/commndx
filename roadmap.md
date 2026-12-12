@@ -12,7 +12,8 @@
 - Open, waits on the owner: whether agency workers must also give home address / date of birth (the 8-step FF onboarding form was not reused); master agreement (two owner messages disagree; the later "no master agreement" is in force); whether mob/demob should be added to statements automatically; whether hours should count as project cost before the invoice is approved.
 - [x] Agency admin invite with preview, status and Resend; agency-branded worker form (five steps, employer statement, site terms, project-only text consent); Team page "Copy profile link" and "Text it to them" from the agency's own phone.
 - Not built: agency uploading its own COI/W-9, PDF copy of a signed task order, switching off the old hours-only link.
-- Open, waits on the owner: review of the drafted agency site terms wording; whether the photo consent (names Fairfield as the holder) may stay as is on the agency form; whether email should stay required for agency workers.
+- [x] Agency worker form trimmed (owner, Dec 12): three steps, required = legal name, mobile, photo, emergency contact, location check-in answer, fine-print acceptance; sizes only with "Fairfield issues gear" (task order or site switch), certifications only when the task order requires one; ZIP and email optional; sex, languages, photo ID and site terms removed.
+- Open, waits on the owner: whether the photo consent (names Fairfield as the holder) may stay as is on the agency form; whether "Don't allow" on the location question should stay possible; certifications follow the task order only (positions have no requirement field).
 
 # Phase 4 — apply friction, positions, sources, metrics, carry-overs
 - [x] 1 Form friction: auto-normalised phone/email/ZIP/names, error toast + scroll, editable empty locked fields, optional work-auth/start/transport, one-tap consent, phone-first confirmed live.

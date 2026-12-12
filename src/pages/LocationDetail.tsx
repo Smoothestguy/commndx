@@ -28,6 +28,7 @@ import { LocationTaskOrders } from '@/components/project-hub/LocationTaskOrders'
 import { LocationAgencyTaskOrders } from '@/components/project-hub/LocationAgencyTaskOrders';
 import { LocationStaffing } from '@/components/project-hub/LocationStaffing';
 import { CheckinPanel } from '@/components/project-hub/CheckinPanel';
+import { SiteGearSwitch } from '@/components/project-hub/SiteGearSwitch';
 import { ArrivalPanel } from '@/components/project-hub/ArrivalPanel';
 import { TravelPanel } from '@/components/travel/TravelPanel';
 import { ProjectLocationsTab } from '@/components/project-hub/ProjectLocationsTab';
@@ -128,6 +129,7 @@ export default function LocationDetail() {
       {tab==='roster' && <>{crew}<div className="mt-2 space-y-2 [&>section]:mb-0"><CheckinPanel locationId={location.id}/><ArrivalPanel collapsed locationId={location.id} timezone={location.timezone}/><TravelPanel collapsed locationId={location.id} timezone={location.timezone}/></div></>}
       {tab==='positions' && <div className="space-y-6">
         <LocationTaskOrders inline projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>
+        <SiteGearSwitch locationId={location.id} canManage={canWrite}/>
         <LocationAgencyTaskOrders locationId={location.id}/>
         <section aria-label="Authorization and demobilization" className="space-y-2"><h2 className="font-semibold">Authorization &amp; demobe</h2><LocationAuthorizationPanel projectId={projectId} locationId={location.id} locationName={location.name} timezone={location.timezone}/>{location.demobe_date&&<p className="text-sm">Demobe {formatLocalDate(location.demobe_date)}</p>}</section>
         {mobile&&canWrite&&location.status!=='closed'&&<Button variant="outline" onClick={()=>setCloseOpen(true)}><Lock className="h-4 w-4 mr-1"/>Close out location</Button>}
