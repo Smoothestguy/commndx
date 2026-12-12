@@ -19,6 +19,8 @@ import { CHECKIN_TEXT, CantMakeIt, CheckinCards, type WorkerCheckin } from "@/co
 import { clockLabel, type MapApp } from "../../supabase/functions/_shared/arrival";
 import { StartRouteCard, type RouteArrival } from "@/components/checkin/StartRouteCard";
 import { CommuteLinkCard, type LinkCommute } from "@/components/commute/CommuteLinkCard";
+import { LocationHelp } from "@/components/checkin/LocationHelp";
+import { FORM_TEXT, locationQuestion } from "@/lib/agencyWorkerForm";
 
 // Arrival page behind the personal link in the assignment message. The link alone shows the site, city and report
 // time. After the code on this phone: POC, "Start route" (leaving now: the time, one optional location point, an ETA
@@ -27,7 +29,8 @@ import { CommuteLinkCard, type LinkCommute } from "@/components/commute/CommuteL
 // An arrival is not a clock-in.
 type Arrival = RouteArrival & { in_geofence: boolean | null; needs_review: boolean; has_fence: boolean };
 type Base = { ok: true; location: { name: string; city?: string }; report_at: string | null; zone: string };
-type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null; travel?: LinkCommute; punch_path?: string | null };
+type Info = Base & { first_name: string; role: string | null; poc: { name: string | null; phone: string | null } | null; route: Record<MapApp, string> | null; map_app: MapApp | null; arrival: Arrival; checkin: WorkerCheckin | null; travel?: LinkCommute; punch_path?: string | null;
+  /** Subcontractor/agency workers: location check-in is required (Allow, then a GPS point on Start route and I've arrived). */ location_checkin?: { required: boolean; allowed: boolean } };
 type Locked = Base & LinkLock;
 
 const TEXT = {
@@ -70,6 +73,13 @@ export default function ArrivalLink() {
 
   const a = info?.arrival;
   const [declined, setDeclined] = useState(false);
+  const mustLocate = !!info?.location_checkin?.required;
+  const mustAnswer = mustLocate && !info?.location_checkin?.allowed;
+  const [blocked, setBlocked] = useState(false);
+  const allow = useMutation({
+    mutationFn: () => call({ action: "arrival_allow_location", token }),
+    onSuccess: (d: any) => { if (d?.location_checkin) qc.setQueryData(key, (old: any) => (old && !isLocked(old) ? { ...old, location_checkin: d.location_checkin } : old)); },
+  });
 
   // "I've arrived": one GPS reading, the reason when off site, and a signature.
   const [step, setStep] = useState<"idle" | "reading" | "sign">("idle");
@@ -83,6 +93,8 @@ export default function ArrivalLink() {
     const p = await readPosition();
     const here = p ? { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy } : null;
     setPos(here);
+    if (mustLocate && !here) { setBlocked(true); setStep("idle"); return; } // required: no "no location" path, show how to turn it on
+    setBlocked(false);
     let why: "" | "off" | "nogps" = here ? "" : "nogps";
     if (here) { try { const d: any = await call({ action: "arrival_check", token, ...here }); if (d?.in_geofence === false) why = "off"; } catch { /* the server decides again on submit */ } }
     setNeedReason(why); setStep("sign");
@@ -90,7 +102,7 @@ export default function ArrivalLink() {
   const arrive = useMutation({
     mutationFn: () => call({ action: "arrived", token, ...(pos ?? {}), reason: reason.trim() || undefined, signature_png_base64: pad.current?.toDataURL() ?? "" }),
     onSuccess: (d: any) => { setArrival(d?.arrival); setTravel(d?.travel); setStep("idle"); },
-    onError: (e: any) => { if (e?.message === "reason_required") setNeedReason(e.payload?.has_gps ? "off" : "nogps"); },
+    onError: (e: any) => { if (e?.message === "reason_required") setNeedReason(e.payload?.has_gps ? "off" : "nogps"); if (e?.message === "location_required") { setBlocked(true); setStep("idle"); } },
   });
 
   const shell = (children: React.ReactNode) => (
@@ -141,7 +153,13 @@ export default function ArrivalLink() {
           {info.role && <><dt className="text-muted-foreground">{t.role}</dt><dd className="font-medium">{info.role}</dd></>}
           {info.poc && <><dt className="text-muted-foreground">{t.poc}</dt><dd className="font-medium break-words">{info.poc.name}{info.poc.phone && <a className="ml-2 inline-flex items-center gap-1 text-primary underline" href={`tel:${info.poc.phone.replace(/[^\d+]/g, "")}`}><Phone aria-hidden className="h-3.5 w-3.5" />{info.poc.phone}</a>}</dd></>}
         </dl>
-        {!declined && <StartRouteCard usePoint={!!info.travel?.on} token={token} lang={lang} zone={info.zone} reportAt={info.report_at} route={info.route} mapApp={info.map_app} arrival={a} onArrival={setArrival} />}
+        {!declined && mustAnswer && <div className="space-y-2" data-testid="location-question">
+          <p className="font-medium">{locationQuestion(lang)}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{FORM_TEXT[lang].locHelp}</p>
+          <Button size="lg" className="h-12 w-full text-base font-semibold" disabled={allow.isPending} onClick={() => allow.mutate()} data-testid="location-allow">{allow.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{FORM_TEXT[lang].allow}</Button>
+          {allow.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
+        </div>}
+        {!declined && !mustAnswer && <StartRouteCard requirePoint={mustLocate} usePoint={!!info.travel?.on} token={token} lang={lang} zone={info.zone} reportAt={info.report_at} route={info.route} mapApp={info.map_app} arrival={a} onArrival={setArrival} />}
       </CardContent></Card>
 
       {declined ? (
@@ -175,17 +193,18 @@ export default function ArrivalLink() {
                     <SignatureCanvas ref={pad} onInkChange={setHasInk} className="h-36 w-full rounded-md border bg-white" />
                     <Button variant="link" className="h-9 px-0 text-xs" onClick={() => pad.current?.clear()}>{t.clear}</Button>
                   </div>
-                  {arrive.isError && (arrive.error as Error).message !== "reason_required" && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
+                  {arrive.isError && !["reason_required", "location_required"].includes((arrive.error as Error).message) && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
                   <div className="flex gap-2">
                     <Button variant="outline" className="h-12 flex-1" disabled={arrive.isPending} onClick={() => setStep("idle")}>{t.cancel}</Button>
                     <Button className="h-12 flex-1 font-semibold" disabled={!hasInk || arrive.isPending || (!!needReason && reason.trim().length < 3)} onClick={() => arrive.mutate()} data-testid="confirm-arrival">{arrive.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t.confirm}</Button>
                   </div>
                 </>
               : <>
-                  <Button size="lg" className="h-12 w-full text-base font-semibold" disabled={step === "reading"} onClick={() => void begin()} data-testid="arrived-button">
+                  <Button size="lg" className="h-12 w-full text-base font-semibold" disabled={step === "reading" || mustAnswer} onClick={() => void begin()} data-testid="arrived-button">
                     {step === "reading" ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t.reading}</> : t.arrive}
                   </Button>
                   <p className="text-center text-sm text-muted-foreground" data-testid="arrive-hint">{t.arriveHint}</p>
+                  {blocked && <LocationHelp lang={lang} busy={step === "reading"} onRetry={() => void begin()} />}
                 </>}
           </CardContent></Card>
           <CantMakeIt token={token} lang={lang} onDone={() => setDeclined(true)} />

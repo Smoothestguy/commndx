@@ -1,7 +1,8 @@
+import { locationGate, locationRequired } from "../../supabase/functions/_shared/arrival";
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { BIOMETRIC_CONSENT_VERSION, FLOW_TEXT } from "./applyFlow";
-import { CONDITIONAL, EMAIL_CONSENT_VERSION, EMPLOYER_ACK_VERSION, FORM_TEXT, LOCATION_VERSION, OPTIONAL, REQUIRED, REQUIRED_WHEN, STEPS, TEXT_CONSENT_VERSION, basicsProblems, emailConsent, employerAcceptance, finePrint, finishProblems, firstOpenStep, locationQuestion, textConsent } from "./agencyWorkerForm";
+import { CONDITIONAL, EMAIL_CONSENT_VERSION, EMPLOYER_ACK_VERSION, FORM_TEXT, LOCATION_VERSION, OPTIONAL, REQUIRED, REQUIRED_WHEN, STEPS, TEXT_CONSENT_VERSION, basicsProblems, emailConsent, employerAcceptance, finePrint, finishProblems, firstOpenStep, formFinished, locationQuestion, textConsent } from "./agencyWorkerForm";
 
 const full = { first_name: "Ana", last_name: "Lopez", email: null, zip: null, shirt_size: null, boot_size: null, phone_last4: "1234", has_photo: true, employer_ack: false, location: null, text_consent: false, completed_at: null, asks: { gear: false, certs: false } };
 const basics = { first_name: "Ana", last_name: "Lopez", em_name: "Luis Lopez", em_phone: "(555) 010-0199", email: "", zip: "", shirt_size: "", boot_size: "" };
@@ -20,7 +21,7 @@ describe("agency worker form", () => {
     expect(LOCATION_VERSION).toBe("agency-mobe-v1-2026-12");
   });
   test("only the owner's short list is required, in three short steps", () => {
-    expect([...REQUIRED]).toEqual(["legal name", "mobile", "face photo with its own biometric consent", "emergency contact", "location check-in answer", "project text consent", "employer acceptance"]);
+    expect([...REQUIRED]).toEqual(["legal name", "mobile", "face photo with its own biometric consent", "emergency contact", "location check-in allowed", "project text consent", "employer acceptance"]);
     expect([...REQUIRED_WHEN]).toEqual(["project email consent (when an email is given)"]);
     expect([...CONDITIONAL]).toEqual(["shirt size", "boot size", "certifications"]);
     expect([...OPTIONAL]).toEqual(["home zip", "email"]);
@@ -69,6 +70,22 @@ describe("agency worker form", () => {
     expect(finishProblems({ ...ok, text: false }, false)).toEqual(["text"]);
     expect(finishProblems({ location: null, text: false, email: false, ack: false }, true)).toEqual(["location", "text", "email", "ack"]);
   });
+  test("location check-in is required: only Allow finishes, there is no Don't allow, and an old no is asked again", () => {
+    const ok = { location: true, text: true, email: true, ack: true };
+    expect(finishProblems({ ...ok, location: false }, false)).toEqual(["location"]);
+    expect(finishProblems({ ...ok, location: null }, false)).toEqual(["location"]);
+    for (const lang of ["en", "es"]) { expect(FORM_TEXT[lang].deny).toBeUndefined(); expect(JSON.stringify(FORM_TEXT[lang])).not.toMatch(/Don't allow|No permitir|pay|pago|\$/i); }
+    expect(formFinished({ ...full, completed_at: "2026-12-12T00:00:00Z", location: true })).toBe(true);
+    expect(formFinished({ ...full, completed_at: "2026-12-12T00:00:00Z", location: null })).toBe(false);
+    const sql = readFileSync("drizzle/migrations/0199_agency_location_checkin_required.sql", "utf8");
+    expect(sql).toContain("IF v_loc IS NOT TRUE THEN v_missing := array_append(v_missing, 'location')");
+    expect(sql).toContain("'location', CASE WHEN o.location_consent THEN true END");
+    expect(locationGate(true, false, true)).toBe("location_answer_required");
+    expect(locationGate(true, true, false)).toBe("location_required");
+    expect(locationGate(true, true, true)).toBe(null);
+    expect(locationGate(false, false, false)).toBe(null); // our own direct hires stay optional
+    expect([locationRequired("agency"), locationRequired("contract"), locationRequired("customer"), locationRequired(null)]).toEqual([true, false, false, false]);
+  });
   test("the first step needs legal name and an emergency contact; email and ZIP are optional", () => {
     expect(basicsProblems(basics, false)).toEqual([]);
     expect(basicsProblems({ ...basics, email: "ana@example.com", zip: "33401" }, false)).toEqual([]);
@@ -85,5 +102,16 @@ describe("agency worker form", () => {
     expect(firstOpenStep(full, { emergency: null })).toBe("you");
     expect(firstOpenStep({ ...full, has_photo: false }, { emergency: { name: "x" } })).toBe("photo");
     expect(firstOpenStep({ ...full, asks: { gear: false, certs: true } }, { emergency: { name: "x" } })).toBe("finish");
+  });
+});
+
+describe("required location on the arrival link", () => {
+  test("the help has iPhone and Android steps in both languages, a text-the-office link, and never mentions pay", async () => {
+    const help = readFileSync("src/components/checkin/LocationHelp.tsx", "utf8");
+    for (const w of ["iPhone", "Android", "Text the office", "Envíe un mensaje a la oficina", "<CompanyTextLink />"]) expect([w, help.includes(w)]).toEqual([w, true]);
+    expect(help).not.toMatch(/\bpay\b|paid|pago|compens/i);
+    const server = readFileSync("supabase/functions/assignment-confirm/arrival.ts", "utf8");
+    expect(server.match(/locationGate\(mustLocate/g)?.length).toBe(2); // Start route and I've arrived
+    expect(server).toContain("arrival_allow_location");
   });
 });

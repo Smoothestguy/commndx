@@ -7,7 +7,8 @@
 import { z } from 'npm:zod@3';
 import { json } from '../_shared/signinJobs.ts';
 import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
-import { MAP_APPS, arrivalAllowed, clampEta, commuteFromTrip, currentTrip, estimateCommute, fence, isLate, routeUrls } from '../_shared/arrival.ts';
+import { LOCATION_REQUIRED_VERSION, MAP_APPS, arrivalAllowed, clampEta, commuteFromTrip, currentTrip, estimateCommute, fence, isLate, locationGate, locationRequired, routeUrls } from '../_shared/arrival.ts';
+import { personKind } from '../_shared/recruitingGate.ts';
 import { shiftAt } from '../_shared/rosterRules.ts';
 import { addDay, dayAt } from '../_shared/reconciliation.ts';
 import { savedCommute } from '../_shared/arrivalTrip.ts';
@@ -19,6 +20,8 @@ const gps = { lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(18
 export const arrivalActions = [
   z.object({ action: z.literal('arrival_get'), token, devices: Devices }),
   z.object({ action: z.literal('arrival_map_app'), token, devices: Devices, app: z.enum(MAP_APPS) }),
+  // Subcontractor/agency workers only: the required "Allow" to the location check-in question (there is no "Don't allow").
+  z.object({ action: z.literal('arrival_allow_location'), token, devices: Devices }),
   z.object({ action: z.literal('arrival_depart'), token, devices: Devices, lat: gps.lat.optional(), lng: gps.lng.optional(), accuracy: gps.accuracy }),
   z.object({ action: z.literal('arrival_eta'), token, devices: Devices, eta_at: z.string().datetime() }),
   z.object({ action: z.literal('arrival_check'), token, devices: Devices, ...gps }),
@@ -79,6 +82,9 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     if (rows.length) { const n = await db.from('admin_notifications').insert(rows); if (n.error) console.error('[arrival] late notice failed', n.error.code); }
   };
 
+  // Location check-in is required for subcontractor/agency workers, optional for our own direct hires.
+  const mustLocate = locationRequired(await personKind(db, x.person.id));
+  const locationState = () => ({ required: mustLocate, allowed: !!x.person.travel_tracking });
   const travel = (arrivedAt = row?.arrived_at ?? null) => travelState(db, { person: x.person, loc: x.loc, assignmentId: x.c.location_assignment_id, declinedAt: x.asg.commute_declined_at ?? null, arrivedAt, now });
   if (v.action === 'arrival_get') {
     // "Clock in now?" after arriving: the person's own existing punch link, when they have one. Nothing is minted here.
@@ -87,13 +93,29 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     return json({ ...base, first_name: x.person.first_name, role: x.asg.role_label,
       poc: x.loc.poc_name || x.loc.poc_phone ? { name: x.loc.poc_name ?? null, phone: x.loc.poc_phone ?? null } : null,
       route: routeUrls({ ...site, address }), map_app: (MAP_APPS as readonly string[]).includes(x.person.map_app) ? x.person.map_app : null, arrival: state(row),
-      checkin: x.checkinOut, travel: await travel(), punch_path: punch.data?.[0]?.id ? `/punch/${punch.data[0].id}` : null });
+      checkin: x.checkinOut, travel: await travel(), location_checkin: locationState(), punch_path: punch.data?.[0]?.id ? `/punch/${punch.data[0].id}` : null });
   }
 
   if (v.action === 'arrival_map_app') {
     const u = await db.from('personnel').update({ map_app: v.app }).eq('id', x.person.id);
     if (u.error) throw u.error;
     return json({ ok: true, map_app: v.app });
+  }
+
+  if (v.action === 'arrival_allow_location') {
+    if (!mustLocate) return json({ error: 'not_available' }, 409);
+    if (!x.person.travel_tracking) {
+      const u = await db.from('personnel').update({ travel_tracking: true, travel_tracking_at: nowIso, travel_consent_version: LOCATION_REQUIRED_VERSION }).eq('id', x.person.id);
+      if (u.error) throw u.error;
+      // Keeps the agency form's own record in step when the worker already has one.
+      const o = await db.from('agency_worker_onboarding').update({ location_consent: true, location_consent_at: nowIso, location_consent_version: LOCATION_REQUIRED_VERSION, updated_at: nowIso }).eq('personnel_id', x.person.id);
+      if (o.error) console.error('[arrival] agency form location update failed', o.error.code);
+      const log = await db.from('audit_logs').insert({ user_email: 'worker link', action_type: 'location_checkin_on', resource_type: 'personnel', resource_id: x.person.id,
+        changes_before: { location_checkin: false }, changes_after: { location_checkin: true }, metadata: { personnel_name: who, version: LOCATION_REQUIRED_VERSION }, success: true });
+      if (log.error) console.error('[arrival] audit failed', log.error.code);
+      x.person.travel_tracking = true;
+    }
+    return json({ ok: true, location_checkin: locationState() });
   }
 
   const pos = typeof v.lat === 'number' && typeof v.lng === 'number' ? { lat: v.lat, lng: v.lng } : null;
@@ -130,6 +152,8 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
     if (row?.arrived_at || row?.departed_at) return json({ ok: true, arrival: state(row) });
     const allowed = arrivalAllowed(reportAt, x.zone, now);
     if (allowed !== 'ok') return json({ error: allowed }, 409);
+    const gate = locationGate(mustLocate, !!x.person.travel_tracking, !!pos);
+    if (gate) return json({ error: gate }, 409);
     const est = estimateCommute({ saved: await savedCommute(db, x.person.id, x.loc.id), from: commutePoint(!!x.person.travel_tracking, pos), home: { lat: x.person.home_lat, lng: x.person.home_lng }, site });
     // Not allowed (or not answered yet): the time only, no point.
     const from = commutePoint(!!x.person.travel_tracking, pos);
@@ -157,6 +181,9 @@ export async function handleArrival(db: Db, v: any, x: Ctx): Promise<Response> {
   if (row?.arrived_at) return json({ ok: true, arrival: state(row) });
   const allowed = arrivalAllowed(reportAt, x.zone, now);
   if (allowed !== 'ok') return json({ error: allowed }, 409);
+  // No "no location" path for subcontractor/agency workers: staff use Mark on site on the roster instead.
+  const gate = locationGate(mustLocate, !!x.person.travel_tracking, !!pos);
+  if (gate) return json({ error: gate }, 409);
   const reason = (v.reason ?? '').trim();
   // Off site, or no GPS reading at all: a reason is required and staff review it, as with an off-site punch.
   const offSite = f.inside === false || !pos;

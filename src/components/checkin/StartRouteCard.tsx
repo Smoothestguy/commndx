@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Loader2, Minus, Navigation, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { callAssignmentLink } from "@/lib/assignmentLink";
+import { LocationHelp } from "@/components/checkin/LocationHelp";
 import { ETA_STEP_MIN, MAP_APPS, MAP_APP_LABEL, clockLabel, type MapApp } from "../../../supabase/functions/_shared/arrival";
 
 // "Start route" on the arrival page = leaving now. It records the time and, if the person allows it, ONE location
@@ -35,8 +36,8 @@ const readPosition = () => new Promise<GeolocationPosition | null>((resolve) => 
   navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
 });
 
-export function StartRouteCard({ usePoint, token, lang, zone, reportAt, route, mapApp, arrival, onArrival }: {
-  usePoint: boolean; token: string; lang: Lang; zone: string; reportAt: string | null; route: Record<MapApp, string> | null; mapApp: MapApp | null; arrival: RouteArrival; onArrival: (a: any) => void;
+export function StartRouteCard({ usePoint, requirePoint = false, token, lang, zone, reportAt, route, mapApp, arrival, onArrival }: {
+  usePoint: boolean; /** Subcontractor/agency workers: Start route needs a GPS point. */ requirePoint?: boolean; token: string; lang: Lang; zone: string; reportAt: string | null; route: Record<MapApp, string> | null; mapApp: MapApp | null; arrival: RouteArrival; onArrival: (a: any) => void;
 }) {
   const t = TEXT[lang];
   const deviceApp: MapApp = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "apple" : "google";
@@ -44,16 +45,19 @@ export function StartRouteCard({ usePoint, token, lang, zone, reportAt, route, m
   const [choosing, setChoosing] = useState<false | "leave" | "change">(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [etaLocal, setEtaLocal] = useState<number | null>(null);
   if (!route) return <p className="text-sm text-muted-foreground">{t.noRoute}</p>;
 
   const leave = async () => {
     setBusy(true); setError(false);
     try {
-      const p = usePoint ? await readPosition() : null; // one point only when they allowed commute logging; otherwise the time alone
+      const p = usePoint || requirePoint ? await readPosition() : null; // one point only when they allowed it; otherwise the time alone
+      if (requirePoint && !p) { setBlocked(true); return; } // required and the phone gave nothing: show how to turn it on
+      setBlocked(false);
       const d: any = await callAssignmentLink({ action: "arrival_depart", token, ...(p ? { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy } : {}) });
       onArrival(d?.arrival);
-    } catch { setError(true); } finally { setBusy(false); }
+    } catch (e: any) { if (e?.message === "location_required") setBlocked(true); else setError(true); } finally { setBusy(false); }
   };
   const pick = async (next: MapApp) => {
     const then = choosing; setApp(next); setChoosing(false);
@@ -113,6 +117,7 @@ export function StartRouteCard({ usePoint, token, lang, zone, reportAt, route, m
         {busy ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" />{t.leaving}</> : <><Navigation aria-hidden className="mr-2 h-5 w-5" />{t.route}</>}
       </Button>
       <p className="text-xs text-muted-foreground">{t.why}</p>
+      {blocked && <LocationHelp lang={lang} busy={busy} onRetry={() => void leave()} />}
       {error && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
       {app && changeApp}
     </div>

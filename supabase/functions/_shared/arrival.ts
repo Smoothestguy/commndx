@@ -124,3 +124,14 @@ export function nextReportAt(startAt: number | null, shiftToday: number, shiftTo
   if (startAt != null && startAt > now) return startAt;
   return shiftToday > now ? shiftToday : shiftTomorrow;
 }
+
+/** Subcontractor/agency workers (owner rule, Dec 12 2026): location check-in is required. They must have answered
+ *  "Allow", and "Start route" and "I've arrived" each need a GPS point. Our own direct hires stay optional. Staff
+ *  "Mark on site" on the roster is the fallback. Still one point per tap, never continuous. */
+export const LOCATION_REQUIRED_VERSION = 'agency-mobe-v1-2026-12';
+export const locationRequired = (kind: string | null | undefined) => kind === 'agency';
+export function locationGate(required: boolean, allowed: boolean, hasPoint: boolean): null | 'location_answer_required' | 'location_required' {
+  if (!required) return null;
+  if (!allowed) return 'location_answer_required';
+  return hasPoint ? null : 'location_required';
+}

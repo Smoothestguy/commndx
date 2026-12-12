@@ -11,7 +11,7 @@ import { ChipGroup } from "@/components/apply/ChipGroup";
 import { AgencyWorkerExtras } from "@/components/profile/AgencyWorkerExtras";
 import { FLOW_TEXT } from "@/lib/applyFlow";
 import { PROFILE_TEXT } from "@/lib/profileGaps";
-import { FORM_TEXT, STEPS, basicsProblems, emailConsent, employerAcceptance, finishProblems, firstOpenStep, locationQuestion, textConsent, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
+import { FORM_TEXT, STEPS, basicsProblems, emailConsent, employerAcceptance, finishProblems, firstOpenStep, formFinished, locationQuestion, textConsent, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
 import { profilePhotoUploader, saveAgencyBasics, saveProfileGaps, saveWorkerExtras, submitAgencyForm, type ProfileAuth, type WorkerExtras } from "@/lib/profileUpdateApi";
 import { BOOT_SIZES, SHIRT_SIZES } from "../../../supabase/functions/_shared/assignmentConfirm";
 
@@ -25,7 +25,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
   const [form, setForm] = useState(initial);
   const [extras, setExtras] = useState(initialExtras);
   const [step, setStep] = useState<Step>(() => firstOpenStep(initial, initialExtras));
-  const [done, setDone] = useState(!!initial.completed_at);
+  const [done, setDone] = useState(formFinished(initial));
   const [b, setB] = useState<Basics>({ first_name: initial.first_name ?? "", last_name: initial.last_name ?? "", em_name: initialExtras.emergency?.name ?? "", em_phone: initialExtras.emergency?.phone ?? "",
     email: initial.email ?? "", zip: initial.zip ?? "", shirt_size: initial.shirt_size ?? "", boot_size: initial.boot_size ?? "" });
   const [bad, setBad] = useState<string[]>([]);
@@ -145,8 +145,8 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
       {step === "finish" && (
         <Card><CardContent className="space-y-4 p-5">
           <div className="space-y-2" data-testid="aw-location">
-            <ChipGroup label={`${locationQuestion(lang)} *`} value={confirm.location === null ? "" : confirm.location ? "yes" : "no"}
-              onChange={(v) => { setConfirm({ ...confirm, location: v === "" ? null : v === "yes" }); clear(); }} options={[{ value: "yes", label: t.allow }, { value: "no", label: t.deny }]} />
+            <ChipGroup label={`${locationQuestion(lang)} *`} value={confirm.location === true ? "yes" : ""}
+              onChange={(v) => { setConfirm({ ...confirm, location: v === "yes" ? true : null }); clear(); }} options={[{ value: "yes", label: t.allow }]} />
             <p className="text-xs leading-relaxed text-muted-foreground">{t.locHelp}</p>
           </div>
           {/* Communication consents: each its own required box, project messages only. */}
