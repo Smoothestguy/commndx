@@ -82,7 +82,7 @@ export const PROFILE_TEXT: Record<ApplyLang, {
   hi: (name: string) => string; linkGone: string; linkGoneSub: string; pageTitle: string; doneTitle: string; doneSub: string; portalTitle: string;
 }> = {
   en: {
-    sex: "Sex", male: "Male", female: "Female", shirt: "Shirt size", boot: "Boot / shoe size (US)", bootHelp: "Used for boots and water shoes on flood assignments.", bootPick: "Select a size", sizesTitle: "My sizes", sizesEdit: "Change",
+    sex: "Gender", male: "Male", female: "Female", shirt: "Shirt size", boot: "Boot / shoe size (US)", bootHelp: "Used for boots and water shoes on flood assignments.", bootPick: "Select a size", sizesTitle: "My sizes", sizesEdit: "Change",
     title: "Finish your profile", sub: "A few things are missing. It takes about a minute.", subOptionalOnly: "Optional — these help us place you faster.",
     required: "Required", recommended: "Recommended", optional: "Optional", optionalHeading: "Optional",
     photoOnFile: "We already have your photo. We need your consent to keep using it.",
@@ -94,7 +94,7 @@ export const PROFILE_TEXT: Record<ApplyLang, {
     pageTitle: "Update your profile", doneTitle: "You're all set", doneSub: "Your profile is up to date. You can close this page.", portalTitle: "Finish your profile",
   },
   es: {
-    sex: "Sexo", male: "Masculino", female: "Femenino", shirt: "Talla de camisa", boot: "Talla de bota / zapato (EE. UU.)", bootHelp: "Se usa para botas y zapatos de agua en trabajos por inundación.", bootPick: "Elige una talla", sizesTitle: "Mis tallas", sizesEdit: "Cambiar",
+    sex: "Género", male: "Masculino", female: "Femenino", shirt: "Talla de camisa", boot: "Talla de bota / zapato (EE. UU.)", bootHelp: "Se usa para botas y zapatos de agua en trabajos por inundación.", bootPick: "Elige una talla", sizesTitle: "Mis tallas", sizesEdit: "Cambiar",
     title: "Completa tu perfil", sub: "Faltan algunos datos. Toma cerca de un minuto.", subOptionalOnly: "Opcional: esto nos ayuda a asignarte más rápido.",
     required: "Obligatorio", recommended: "Recomendado", optional: "Opcional", optionalHeading: "Opcional",
     photoOnFile: "Ya tenemos tu foto. Necesitamos tu consentimiento para seguir usándola.",

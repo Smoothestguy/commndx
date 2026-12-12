@@ -15,6 +15,7 @@ import { usePublicLang } from "@/lib/publicLang";
 import { LinkGate } from "@/components/link/LinkGate";
 import { isLocked, readDevices, type LinkLock } from "@/lib/linkGate";
 import { type ApplyLang } from "@/lib/applyPage";
+import { fetchProfileGaps } from "@/lib/profileUpdateApi";
 import { CompanyTextLink } from "@/components/contact/TextUs";
 import { cn } from "@/lib/utils";
 import { CantMakeIt, CheckinCards, type WorkerCheckin } from "@/components/checkin/WorkerCheckinCards";
@@ -94,6 +95,10 @@ export default function AssignmentConfirm() {
   const waiting = isWait(q.data) ? q.data : null;
   const locked = isLocked(q.data) ? q.data : null;
   const info = q.data && !isLocked(q.data) && !isWait(q.data) ? q.data : undefined;
+  // Terms come first (owner Dec 12 2026): while they are not accepted, the details card leads and the check-in waits.
+  const gapsQ = useQuery({ queryKey: ["profile-gaps", `confirm:${token}`], enabled: !!info, retry: false, staleTime: 60_000, queryFn: () => fetchProfileGaps({ confirm_token: token }) });
+  const termsOpen = !!gapsQ.data?.gaps?.some((g) => g.gap === "terms");
+  const holdCheckin = termsOpen || (!!info && gapsQ.isLoading);
   useEffect(() => {
     if (!info) return;
     setShift(info.shift_choice ?? "");
@@ -109,7 +114,7 @@ export default function AssignmentConfirm() {
       <SEO title={t.title} description={t.seoDescription} noIndex />
       <main lang={lang} className="min-h-screen bg-background px-4 py-6">
         <AutoSpanish />
-        <div className="mx-auto max-w-md space-y-4">
+        <div className="mx-auto max-w-md space-y-4 sm:max-w-xl">
           <header className="flex items-center justify-between gap-3">
             <p className="text-sm font-semibold">Fairfield Response Group</p>
             {toggle}
@@ -188,14 +193,16 @@ export default function AssignmentConfirm() {
         </CardContent>
       </Card>
 
-      {info.status !== "declined" && <CheckinCards token={token} lang={lang} zone={info.zone} checkin={ci} canOnMyWay={canOnMyWay} etaAt={ci?.eta_at ?? null} onChange={() => { void refresh(); }} />}
+      {info.status !== "declined" && termsOpen && <AssignmentDetailsCard gate token={token} lang={lang} profile={info.profile} onSaved={() => { void refresh(); }} />}
+
+      {info.status !== "declined" && !holdCheckin && <CheckinCards token={token} lang={lang} zone={info.zone} checkin={ci} canOnMyWay={canOnMyWay} etaAt={ci?.eta_at ?? null} onChange={() => { void refresh(); }} />}
 
       {info.status === "declined" ? (
         <Card><CardContent className="space-y-2 p-5" data-testid="confirm-declined">
           <p className="font-medium">{t.declined}</p>
           <p className="text-sm text-muted-foreground">{t.declinedCall} {phoneLink}</p>
         </CardContent></Card>
-      ) : (ci?.status === "booked" || ci?.status === "kept") && !askShift ? null : !confirmed ? (
+      ) : holdCheckin || ((ci?.status === "booked" || ci?.status === "kept") && !askShift) ? null : !confirmed ? (
         <Card><CardContent className="space-y-4 p-5">
           {askShift && (
             <div className={cn(shiftError && "rounded-lg border-2 border-destructive p-3")}>
@@ -217,7 +224,7 @@ export default function AssignmentConfirm() {
       ) : null}
 
       {/* One short form, only for what this worker's profile is still missing. Nothing missing = no card. */}
-      {info.status !== "declined" && <AssignmentDetailsCard token={token} lang={lang} profile={info.profile} onSaved={() => { void refresh(); }} />}
+      {info.status !== "declined" && !termsOpen && <AssignmentDetailsCard token={token} lang={lang} profile={info.profile} onSaved={() => { void refresh(); }} />}
 
       {info.status !== "declined" && <CantMakeIt token={token} lang={lang} onDone={() => { void refresh(); }} />}
     </>,

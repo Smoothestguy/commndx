@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, Loader2, Navigation } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,7 +19,7 @@ type Lang = "en" | "es";
 export const CHECKIN_TEXT = {
   en: {
     ciTitle: "Check in for your first day", ciBy: "Check in by", ciComing: "I'm coming", ciDone: "You're checked in. See you on site.", ciBack: "You're back on this site. Tap below to confirm you're coming.",
-    ciWarn: "If you don't check in by the deadline, you will be unassigned from the project.", ciOnboarding: "Finish your onboarding first. Use the onboarding link we sent you, then come back and check in.",
+    ciWarn: "If you don't check in by the deadline, you will be unassigned from the project.", ciOnboarding: "Finish your onboarding first. Use the onboarding link we sent you, then come back and check in.", ciTerms: "Accept the Terms first.", ciTermsLink: "Open my assignment page",
     omw: "On my way", omwAsk: "What time will you arrive?", omwTime: "Arrival time", omwSend: "Tell the site", omwQuick: "Or pick how long:", omwMin: "min", omwBad: "Enter a time within the next 10 hours.",
     omwSent: (time: string) => `Thanks. We told the site you'll arrive about ${time}.`, omwChange: "Change time",
     cant: "I can't make it", cantTitle: "Can't make it?", cantHelp: "Tell us so we can fill your spot. A reason helps but is optional.", reason: "Reason (optional)",
@@ -27,7 +28,7 @@ export const CHECKIN_TEXT = {
   },
   es: {
     ciTitle: "Confirma tu primer día", ciBy: "Confirma antes de", ciComing: "Voy a ir", ciDone: "Asistencia confirmada. Nos vemos en el sitio.", ciBack: "Regresaste a este sitio. Toca abajo para confirmar que vas a ir.",
-    ciWarn: "Si no confirmas antes de la hora límite, quedarás sin asignar del proyecto.", ciOnboarding: "Primero termina tu registro. Usa el enlace de registro que te enviamos y luego vuelve a confirmar.",
+    ciWarn: "Si no confirmas antes de la hora límite, quedarás sin asignar del proyecto.", ciOnboarding: "Primero termina tu registro. Usa el enlace de registro que te enviamos y luego vuelve a confirmar.", ciTerms: "Primero acepta los Términos.", ciTermsLink: "Abrir mi página de asignación",
     omw: "Voy en camino", omwAsk: "¿A qué hora vas a llegar?", omwTime: "Hora de llegada", omwSend: "Avisar al sitio", omwQuick: "O elige cuánto falta:", omwMin: "min", omwBad: "Escribe una hora dentro de las próximas 10 horas.",
     omwSent: (time: string) => `Gracias. Avisamos al sitio que llegas como a las ${time}.`, omwChange: "Cambiar hora",
     cant: "No puedo ir", cantTitle: "¿No puedes ir?", cantHelp: "Avísanos para cubrir tu lugar. El motivo ayuda, pero es opcional.", reason: "Motivo (opcional)",
@@ -68,7 +69,9 @@ export function CheckinCards({ token, lang, zone, checkin: ci, canOnMyWay, etaAt
           </Button>
         </>}
         {ci.status === "booked" && <p className="text-xs text-muted-foreground">{t.ciWarn}</p>}
-        {checkIn.isError && <p role="alert" className="text-sm font-medium text-destructive">{(checkIn.error as Error)?.message === "onboarding_required" ? t.ciOnboarding : t.problem}</p>}
+        {checkIn.isError && ((checkIn.error as Error)?.message === "terms_required"
+          ? <p role="alert" className="text-sm font-medium text-destructive" data-testid="checkin-terms">{t.ciTerms} <Link to={`/confirm/${token}`} className="underline underline-offset-2">{t.ciTermsLink}</Link></p>
+          : <p role="alert" className="text-sm font-medium text-destructive">{(checkIn.error as Error)?.message === "onboarding_required" ? t.ciOnboarding : t.problem}</p>)}
       </CardContent></Card>
     )}
     {ci?.status === "checked_in" && (

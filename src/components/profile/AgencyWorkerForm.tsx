@@ -3,12 +3,13 @@ import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BiometricPhotoStep } from "@/components/apply/BiometricPhotoStep";
 import { ChipGroup } from "@/components/apply/ChipGroup";
+import { Agreements } from "@/components/profile/Agreements";
 import { AgencyWorkerExtras } from "@/components/profile/AgencyWorkerExtras";
+import { AGREEMENT_TEXT } from "@/lib/agreements";
 import { FLOW_TEXT } from "@/lib/applyFlow";
 import { PROFILE_TEXT } from "@/lib/profileGaps";
 import { FORM_TEXT, STEPS, basicsProblems, emailConsent, employerAcceptance, finishProblems, firstOpenStep, formFinished, locationQuestion, textConsent, type AgencyForm, type Basics, type FormLang, type Step } from "@/lib/agencyWorkerForm";
@@ -21,7 +22,7 @@ import { BOOT_SIZES, SHIRT_SIZES } from "../../../supabase/functions/_shared/ass
  * Fairfield issues gear and certifications only when a task order requires one.
  */
 export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }: { auth: ProfileAuth; lang: FormLang; agency: string; initial: AgencyForm; initialExtras: WorkerExtras }) {
-  const t = FORM_TEXT[lang], pt = PROFILE_TEXT[lang];
+  const t = FORM_TEXT[lang], pt = PROFILE_TEXT[lang], ag = AGREEMENT_TEXT[lang];
   const [form, setForm] = useState(initial);
   const [extras, setExtras] = useState(initialExtras);
   const [step, setStep] = useState<Step>(() => firstOpenStep(initial, initialExtras));
@@ -30,6 +31,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
     email: initial.email ?? "", zip: initial.zip ?? "", shirt_size: initial.shirt_size ?? "", boot_size: initial.boot_size ?? "" });
   const [bad, setBad] = useState<string[]>([]);
   const [note, setNote] = useState<string | null>(null);
+  const [rowErr, setRowErr] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ url: string | null; consent: boolean }>({ url: null, consent: false });
   const [uploading, setUploading] = useState(false);
   const [confirm, setConfirm] = useState<{ ack: boolean; location: boolean | null; text: boolean; email: boolean }>({ ack: initial.employer_ack, location: initial.location, text: initial.text_consent, email: !!initial.email_consent });
@@ -38,7 +40,7 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
   const hasEmail = !!(form.email ?? "").trim();
   const gear = form.asks.gear;
   // A warning belongs to the last attempt: it goes away as soon as the worker changes something.
-  const clear = () => { setNote(null); setBad([]); };
+  const clear = () => { setNote(null); setBad([]); setRowErr(null); };
   const upd = (patch: Partial<Basics>) => { setB((old) => ({ ...old, ...patch })); clear(); };
   const index = STEPS.indexOf(step);
   const go = (s: Step) => { setNote(null); setBad([]); setStep(s); window.scrollTo({ top: 0 }); };
@@ -84,10 +86,10 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
     );
   }
 
-  const nav = (onNext: () => void, busy: boolean, nextLabel = t.next, disabled = false) => (
+  const nav = (onNext: () => void, busy: boolean, nextLabel = t.next, soft = false) => (
     <div className="flex gap-2">
       {index > 0 && <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={() => go(STEPS[index - 1])}>{t.back}</Button>}
-      <Button type="button" className="h-12 flex-1 text-base font-semibold" disabled={busy || disabled} onClick={onNext} data-testid="agency-form-next">
+      <Button type="button" className={`h-12 flex-1 text-base font-semibold ${soft ? "opacity-50" : ""}`} disabled={busy} aria-disabled={soft || undefined} onClick={onNext} data-testid="agency-form-next">
         {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{busy ? t.saving : nextLabel}
       </Button>
     </div>
@@ -145,36 +147,26 @@ export function AgencyWorkerForm({ auth, lang, agency, initial, initialExtras }:
         <AgencyWorkerExtras auth={auth} lang={lang} initial={extras} sections={["certs"]} onChange={setExtras} />
       </>}
       {step === "finish" && (
-        <Card><CardContent className="space-y-4 p-5">
-          <div className="space-y-2" data-testid="aw-location">
-            <ChipGroup label={`${locationQuestion(lang)} *`} value={confirm.location === true ? "yes" : ""}
-              onChange={(v) => { setConfirm({ ...confirm, location: v === "yes" ? true : null }); clear(); }} options={[{ value: "yes", label: t.allow }]} />
-            <p className="text-xs leading-relaxed text-muted-foreground">{t.locHelp}</p>
-          </div>
-          {/* Communication consents: each its own required box, project messages only. */}
-          <div className="space-y-3 border-t pt-4" data-testid="aw-consents">
-            <div className="flex items-start gap-3" data-testid="aw-text-consent">
-              <Checkbox id="aw-text" required aria-required checked={confirm.text} onCheckedChange={(c) => { setConfirm({ ...confirm, text: c === true }); clear(); }} className="mt-0.5 h-6 w-6" />
-              <Label htmlFor="aw-text" className="cursor-pointer text-sm font-normal leading-relaxed">{textConsent(lang)} *</Label>
-            </div>
-            {hasEmail && <div className="flex items-start gap-3" data-testid="aw-email-consent">
-              <Checkbox id="aw-email-consent" required aria-required checked={confirm.email} onCheckedChange={(c) => { setConfirm({ ...confirm, email: c === true }); clear(); }} className="mt-0.5 h-6 w-6" />
-              <Label htmlFor="aw-email-consent" className="cursor-pointer text-sm font-normal leading-relaxed">{emailConsent(lang)} *</Label>
-            </div>}
-            <p className="text-xs leading-relaxed text-muted-foreground">{t.scope}</p>
-          </div>
-          {/* The only employment wording on the form: one required fine-print acceptance, directly above Submit. */}
-          <div className="flex items-start gap-3 border-t pt-4" data-testid="employer-acceptance">
-            <Checkbox id="aw-ack" required aria-required checked={confirm.ack} onCheckedChange={(c) => { setConfirm({ ...confirm, ack: c === true }); clear(); }} className="mt-0.5 h-6 w-6" />
-            <Label htmlFor="aw-ack" className="cursor-pointer text-xs font-normal leading-relaxed text-muted-foreground">{employerAcceptance(lang, agency)} *</Label>
-          </div>
+        <Card><CardContent className="p-5 sm:p-6" data-testid="aw-consents">
+          {/* One box, one row per consent; the full wording is behind "View". The employer acceptance stays last, in fine print. */}
+          <Agreements lang={lang} idPrefix="aw" onAll={(v) => { setConfirm({ ack: v, location: v ? true : null, text: v, email: v }); clear(); }} rows={[
+            { key: "location", testId: "aw-location", title: locationQuestion(lang), required: true, checked: confirm.location === true, onChange: (v) => { setConfirm({ ...confirm, location: v ? true : null }); clear(); },
+              view: <p>{t.locHelp}</p>, error: rowErr === "location" ? t.locNeed : null },
+            { key: "text", testId: "aw-text-consent", title: ag.projectText, required: true, checked: confirm.text, onChange: (v) => { setConfirm({ ...confirm, text: v }); clear(); },
+              view: <><p>{textConsent(lang)}</p><p className="mt-2">{t.scope}</p></>, error: rowErr === "text" ? t.consentNeed : null },
+            ...(hasEmail ? [{ key: "email", testId: "aw-email-consent", title: ag.projectEmail, required: true, checked: confirm.email, onChange: (v: boolean) => { setConfirm({ ...confirm, email: v }); clear(); },
+              view: <><p>{emailConsent(lang)}</p><p className="mt-2">{t.scope}</p></>, error: rowErr === "email" ? t.consentNeed : null }] : []),
+            { key: "ack", testId: "employer-acceptance", title: employerAcceptance(lang, agency), required: true, small: true, checked: confirm.ack, onChange: (v) => { setConfirm({ ...confirm, ack: v }); clear(); },
+              error: rowErr === "ack" ? t.consentNeed : null },
+          ]} />
         </CardContent></Card>
       )}
 
       {note && <p role="alert" className="text-sm font-medium text-destructive" data-testid="agency-form-note">{note}</p>}
       {step === "you" && nav(() => { const p = basicsProblems(b, gear); setBad(p); if (p.length) { setNote(t.fix); return; } setNote(null); saveYou.mutate(); }, saveYou.isPending)}
       {step === "photo" && nav(() => { if (consentOnly) { if (photo.consent) savePhoto.mutate(); else setNote(t.photoConsentNeed); return; } if (photo.url && photo.consent) { savePhoto.mutate(); return; } if (form.has_photo) { go("finish"); return; } setNote(t.photoNeed); }, savePhoto.isPending || uploading)}
-      {step === "finish" && nav(() => { const bad = finishProblems(confirm, hasEmail); if (bad[0] === "location") { setNote(t.locNeed); return; } if (bad.length) { setNote(t.consentNeed); return; } setNote(null); submit.mutate(); }, submit.isPending, t.submit, !confirm.ack)}
+      {/* Not a disabled button: a tap while a required row is unticked points at the first one. */}
+      {step === "finish" && nav(() => { const bad = finishProblems(confirm, hasEmail); if (bad.length) { setNote(null); setRowErr(bad[0]); requestAnimationFrame(() => document.querySelector(`[data-item="${bad[0]}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })); return; } setNote(null); submit.mutate(); }, submit.isPending, t.submit, finishProblems(confirm, hasEmail).length > 0)}
     </div>
   );
 }

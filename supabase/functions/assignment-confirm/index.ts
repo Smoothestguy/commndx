@@ -145,6 +145,12 @@ Deno.serve(async (req) => {
       if (asg.data.status === 'pending') return json({ error: 'onboarding_required' }, 409);
       // Someone staff approved back onto the roster ("kept") presses the same "I'm coming".
       if (!['booked', 'checked_in', 'kept'].includes(checkin.status)) return json({ error: 'not_available' }, 409);
+      // Terms come first (owner Dec 12 2026): no check-in is recorded until the worker accepted the current Terms on their assignment page.
+      if (checkin.status !== 'checked_in') {
+        const g = await db.rpc('_profile_gaps_core', { p_type: 'personnel', p_id: c.personnel_id, p_posting_id: null });
+        if (g.error) throw g.error;
+        if (((g.data ?? []) as { gap: string }[]).some((x) => x.gap === 'terms')) return json({ error: 'terms_required' }, 409);
+      }
       const u = await db.from('assignment_checkins').update({ status: 'checked_in', checked_in_at: checkin.status === 'checked_in' ? undefined : now, checked_in_via: 'link',
         updated_at: now }) /* ride and lodging are no longer asked: past answers stay, nothing new is stored */.eq('id', checkin.id).in('status', ['booked', 'checked_in', 'kept']);
       if (u.error) throw u.error;
