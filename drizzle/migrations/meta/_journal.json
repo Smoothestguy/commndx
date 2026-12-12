@@ -1303,6 +1303,13 @@
       "when": 1797026305634,
       "tag": "0185_agency_team_roster_status",
       "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1797035075045,
+      "tag": "0186_checkin_approve",
+      "breakpoints": true
     }
   ]
 }

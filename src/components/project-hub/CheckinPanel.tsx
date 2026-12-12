@@ -10,17 +10,21 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useUserRole } from '@/hooks/useUserRole';
-import { CHECKIN_LABEL, canKeepAnyway } from '@/lib/checkin';
+import { CHECKIN_LABEL, canApprove } from '@/lib/checkin';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { clockLabel } from '../../../supabase/functions/_shared/arrival';
 
 // Site roster: first-day check-in. Off until a manager switches it on for the site. Shows who is Booked, Checked in,
-// Can't make it or Unassigned (no check-in), with "Confirmed by phone" and a 2-hour "Keep anyway".
+// Can't make it or Unassigned (no check-in), with "Confirmed by phone" and "Approve" (puts the person back on the roster;
+// 2 hours, or any time once they asked to be put back). The approval text is a staff choice in the confirm box.
 type Row = {
   id: string; personnel_id: string; status: string; start_at: string; deadline_at: string; late_add: boolean; needs_ride: boolean | null; needs_lodging: boolean | null;
   on_my_way_at: string | null; eta_minutes: number | null; call_list_at: string | null; unassigned_at: string | null; reinstate_requested_at: string | null; checked_in_via: string | null;
   personnel: { first_name: string | null; last_name: string | null } | null;
 };
 type Settings = { checkin_enabled: boolean; checkin_open_hours: number; checkin_remind_hours: number; checkin_final_hours: number; checkin_deadline_hours: number; standby_auto_offer: boolean; leave_by_quiet_text: boolean; timezone: string | null; mobe_date: string | null };
+type ApprovePreview = { name: string; language: 'en' | 'es'; allowed: boolean; problem: string | null; text: string; can_text: boolean; no_text_reason: string | null; quiet: boolean; send_at: string | null; zone: string };
+type ApproveResult = { approved: boolean; problem?: string; text?: 'none' | 'sent' | 'failed' | 'skipped' | 'scheduled'; reason?: string; send_at?: string; zone?: string };
 const HOURS = [['checkin_open_hours', 'Opens'], ['checkin_remind_hours', 'Reminder'], ['checkin_final_hours', 'Final warning'], ['checkin_deadline_hours', 'Deadline']] as const;
 const tone: Record<string, string> = { booked: '', checked_in: 'text-success border-success/40', cant_make_it: 'text-destructive border-destructive/40', unassigned_no_checkin: 'text-destructive border-destructive/40', kept: 'text-success border-success/40' };
 
@@ -62,15 +66,30 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
     onSuccess: refresh, onError: (e: Error) => toast.error(e.message.includes('checkin_hours') ? 'Hours must go down in order: opens, reminder, final warning, deadline.' : 'Could not save the check-in settings'),
   });
   const act = useMutation({
-    mutationFn: async ({ fn, id }: { fn: 'checkin_keep_anyway' | 'checkin_confirm_by_phone'; id: string }) => {
+    mutationFn: async ({ fn, id }: { fn: 'checkin_confirm_by_phone'; id: string }) => {
       const { data, error } = await (supabase as any).rpc(fn, { p_checkin: id });
       if (error) throw error;
-      if (!data?.ok) throw new Error(data?.reason === 'too_late' ? 'The 2 hours to keep this person have passed. Assign them again from the roster.' : 'This check-in changed. Refresh and try again.');
+      if (!data?.ok) throw new Error('This check-in changed. Refresh and try again.');
       return fn;
     },
-    onSuccess: (fn) => { toast.success(fn === 'checkin_keep_anyway' ? 'Kept on the roster' : 'Marked as confirmed by phone'); refresh(); },
+    onSuccess: () => { toast.success('Marked as confirmed by phone'); refresh(); },
     onError: (e: Error) => { toast.error(e.message); refresh(); },
   });
+  // Approve: the confirm box shows the exact text first; nothing is sent until staff press a button.
+  const [approving, setApproving] = useState<Row | null>(null);
+  const [outcome, setOutcome] = useState<ApproveResult | null>(null);
+  const approveCall = async (body: Record<string, unknown>) => {
+    const { data, error } = await supabase.functions.invoke('send-site-assignment-sms', { body: { action: 'checkin_approve', checkin_id: approving!.id, ...body } });
+    if (error) { let msg = 'Could not reach the server. Nothing was changed.'; try { msg = (await (error as any).context?.json?.())?.error ?? msg; } catch { /* keep */ } throw new Error(msg); }
+    return data;
+  };
+  const preview = useQuery({ queryKey: ['checkin-approve-preview', approving?.id], enabled: !!approving, retry: false, staleTime: 0, gcTime: 0, queryFn: () => approveCall({ mode: 'preview' }) as Promise<ApprovePreview> });
+  const approve = useMutation({
+    mutationFn: (text: boolean) => approveCall({ mode: 'approve', text }) as Promise<ApproveResult>,
+    onSuccess: (r) => { setOutcome(r); refresh(); if (r.approved && (r.text === 'none' || r.text === 'sent')) { toast.success(r.text === 'sent' ? 'Approved and texted' : 'Approved'); setApproving(null); } },
+    onError: (e: Error) => { setOutcome({ approved: false, problem: e.message }); refresh(); },
+  });
+  const closeApprove = () => { if (approve.isPending) return; setApproving(null); setOutcome(null); };
   if (!settings.data) return null;
   const s = settings.data, list = rows.data ?? [], zone = s.timezone || 'America/Chicago';
   const count = (st: string[]) => list.filter(r => st.includes(r.status)).length;
@@ -122,12 +141,46 @@ export function CheckinPanel({ locationId }: { locationId: string }) {
               </div>
               <p className="text-xs text-muted-foreground">Starts {fmt(r.start_at)}{r.status === 'booked' ? ` · check in by ${fmt(r.deadline_at)}` : ''}</p>
               {canManage && r.status === 'booked' && <Button size="sm" variant="outline" className="min-h-10" disabled={act.isPending} onClick={() => act.mutate({ fn: 'checkin_confirm_by_phone', id: r.id })}>Confirmed by phone</Button>}
-              {canManage && r.status === 'unassigned_no_checkin' && (canKeepAnyway(r.unassigned_at ? Date.parse(r.unassigned_at) : null, Date.now())
-                ? <Button size="sm" variant="outline" className="min-h-10" disabled={act.isPending} onClick={() => act.mutate({ fn: 'checkin_keep_anyway', id: r.id })}>Keep anyway</Button>
-                : <p className="text-xs text-muted-foreground">The 2 hours to keep them have passed; assign them again from the roster if needed.</p>)}
+              {canManage && r.status === 'unassigned_no_checkin' && (canApprove({ unassignedAt: r.unassigned_at ? Date.parse(r.unassigned_at) : null, requestedBack: !!r.reinstate_requested_at }, Date.now())
+                ? <Button size="sm" className="min-h-10" onClick={() => { setOutcome(null); setApproving(r); }} data-testid="checkin-approve">Approve</Button>
+                : <p className="text-xs text-muted-foreground">The 2 hours to approve have passed and they did not ask to be put back; assign them again from the roster if needed.</p>)}
             </li>)}
           </ul>}
       </>}
     </div>}
+    <Dialog open={!!approving} onOpenChange={(o) => { if (!o) closeApprove(); }}>
+      <DialogContent className="max-w-md" data-testid="checkin-approve-dialog">
+        <DialogHeader>
+          <DialogTitle>Approve {approving ? name(approving) : ''}</DialogTitle>
+          <DialogDescription>Puts them back on this site's roster as checked in. The text below goes out only if you choose it.</DialogDescription>
+        </DialogHeader>
+        {preview.isLoading ? <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>
+          : preview.isError || !preview.data ? <p role="alert" className="text-sm font-medium text-destructive">{(preview.error as Error)?.message || 'Could not load the preview.'}</p>
+          : outcome?.approved ? <div role="status" className="space-y-1 rounded-md border border-success/40 bg-success/10 p-3 text-sm" data-testid="checkin-approve-outcome">
+              <p className="font-medium">Approved. They are back on the roster.</p>
+              <p>{outcome.text === 'scheduled' ? `The text will go out at ${new Intl.DateTimeFormat('en-US', { timeZone: outcome.zone || zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(outcome.send_at!))}.`
+                : outcome.text === 'skipped' ? `No text was sent: ${outcome.reason}` : outcome.text === 'failed' ? `The text was not sent: ${outcome.reason} Call or text them from the roster.` : outcome.text === 'sent' ? 'The text was sent.' : 'No text was sent.'}</p>
+            </div>
+          : <div className="space-y-3">
+              {!preview.data.allowed && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium">{preview.data.problem}</p>}
+              {outcome && !outcome.approved && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium">{outcome.problem}</p>}
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Text to {preview.data.name} ({preview.data.language === 'es' ? 'Spanish' : 'English'})</p>
+                <p className="whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-sm" data-testid="checkin-approve-text">{preview.data.text}</p>
+              </div>
+              {!preview.data.can_text ? <p className="text-sm font-medium text-warning" data-testid="checkin-approve-notext">{preview.data.no_text_reason}</p>
+                : preview.data.quiet ? <p className="text-sm text-muted-foreground">It is between 9 PM and 7 AM at the site, so the text waits until 7 AM.</p> : null}
+            </div>}
+        <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+          {outcome?.approved || !preview.data?.allowed ? <Button variant="outline" className="min-h-11 w-full" onClick={closeApprove}>Close</Button> : <>
+            {preview.data.can_text && <Button className="min-h-11 w-full" disabled={approve.isPending} onClick={() => approve.mutate(true)} data-testid="checkin-approve-text-btn">
+              {approve.isPending && approve.variables === true && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{preview.data.quiet ? 'Approve and send at 7 AM' : 'Approve and text'}</Button>}
+            <Button variant={preview.data.can_text ? 'outline' : 'default'} className="min-h-11 w-full" disabled={approve.isPending} onClick={() => approve.mutate(false)} data-testid="checkin-approve-notext-btn">
+              {approve.isPending && approve.variables === false && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Approve without text</Button>
+            <Button variant="ghost" className="min-h-11 w-full" disabled={approve.isPending} onClick={closeApprove}>Cancel</Button>
+          </>}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </section>;
 }

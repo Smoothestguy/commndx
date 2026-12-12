@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert';
-import { canKeepAnyway, checkinTimeline, inQuietHours, mayGetSignInTexts, nextCheckinStep, type CheckinState } from './checkin.ts';
+import { approvalText, approveProblem, canApprove, quietEndsAt, canKeepAnyway, checkinTimeline, inQuietHours, mayGetSignInTexts, nextCheckinStep, type CheckinState } from './checkin.ts';
 import { SHORT_TEXTS, TEXT_KEYS, gsm7Length, renderShortText, shortTextProblems } from './shortTexts.ts';
 
 const H = 3600_000, start = Date.parse('2026-12-12T11:00:00Z'); // 0600 Eastern
@@ -89,4 +89,24 @@ Deno.test('leave-by text in quiet hours: off by default, site switch needs "I\'m
   // Exactly 3 hours before is allowed; evening quiet hours (2130 ET for a 2300 report) too.
   assertEquals(quietTextChoice({ ...base, siteOn: true, reportAt: t('2026-12-16T14:00:00Z'), windowEnd: t('2026-12-16T11:30:00Z'), now: t('2026-12-16T11:00:00Z') }).choice, 'text');
   assertEquals(quietTextChoice({ ...base, siteOn: true, reportAt: t('2026-12-17T04:00:00Z'), windowEnd: t('2026-12-17T03:00:00Z'), now: t('2026-12-17T02:30:00Z') }).choice, 'text');
+});
+
+Deno.test('Approve: 2 hours, unless the person asked to be put back', () => {
+  const un = Date.parse('2026-12-11T12:00:00Z');
+  assertEquals(canApprove({ unassignedAt: un, requestedBack: false }, un + 1 * H), true);
+  assertEquals(canApprove({ unassignedAt: un, requestedBack: false }, un + 3 * H), false);
+  assertEquals(canApprove({ unassignedAt: un, requestedBack: true }, un + 30 * H), true);
+  assertEquals(approveProblem('other_site', 'ZZ TEST B'), 'They are active on another site for the same dates (ZZ TEST B). Unassign them there first.');
+});
+Deno.test('approval text is the owner wording in both languages, with the personal link and no address or pay', () => {
+  assertEquals(approvalText('en', { site: 'ZZ TEST Site', when: 'Sat, Dec 12 at 7:00 AM ET' }),
+    "Fairfield Response Group: Your request has been approved. You're back on ZZ TEST Site, reporting Sat, Dec 12 at 7:00 AM ET. Confirm and finish your details here: {link}. Questions? Text (855) 501-5395.");
+  assertEquals(approvalText('es', { site: 'ZZ TEST Site', when: 'sáb, 12 dic a las 7:00 AM ET' }),
+    'Fairfield Response Group: Tu solicitud fue aprobada. Regresas a ZZ TEST Site, presentándote sáb, 12 dic a las 7:00 AM ET. Confirma y completa tus datos aquí: {link}. ¿Preguntas? Envía un mensaje al (855) 501-5395.');
+});
+Deno.test('a text held in quiet hours goes out at 7 AM at the site', () => {
+  const z = 'America/New_York';
+  assertEquals(new Date(quietEndsAt(Date.parse('2026-12-12T03:30:00Z'), z)).toISOString(), '2026-12-12T12:00:00.000Z'); // 10:30 PM -> 7 AM ET
+  assertEquals(new Date(quietEndsAt(Date.parse('2026-12-12T10:10:00Z'), z)).toISOString(), '2026-12-12T12:00:00.000Z'); // 5:10 AM -> 7 AM ET
+  assertEquals(inQuietHours(quietEndsAt(Date.parse('2026-12-12T03:30:00Z'), 'America/Chicago'), 'America/Chicago'), false);
 });

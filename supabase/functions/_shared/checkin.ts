@@ -70,7 +70,35 @@ export const canKeepAnyway = (unassignedAt: number | null, now: number) => unass
 
 export const CHECKIN_LABEL: Record<string, string> = {
   booked: 'Booked', checked_in: 'Checked in', cant_make_it: "Can't make it", unassigned_no_checkin: 'Unassigned (no check-in)',
-  kept: 'Kept on', not_required: 'No check-in needed', cancelled: 'Date changed',
+  kept: 'Approved - back on roster', not_required: 'No check-in needed', cancelled: 'Date changed',
 };
 /** Sign-in links and missed sign-in texts go only to people who checked in (or were kept on / needed no check-in). */
 export const mayGetSignInTexts = (status: string | null | undefined) => status == null || ['checked_in', 'kept', 'not_required'].includes(status);
+
+/** Staff "Approve" for someone unassigned for not checking in. Someone who pressed "Request to be put back" can be
+ *  approved at any time (the server also checks the site, the project and other sites); otherwise 2 hours. */
+export const canApprove = (o: { unassignedAt: number | null; requestedBack: boolean }, now: number) => o.requestedBack || canKeepAnyway(o.unassignedAt, now);
+/** Why an approval was refused, in staff words. */
+export function approveProblem(reason: string | null | undefined, site?: string | null, message?: string | null): string {
+  switch (reason) {
+    case 'too_late': return 'The 2 hours to approve have passed and they did not ask to be put back. Assign them again from the roster.';
+    case 'site_closed': return 'This site is closed.';
+    case 'project_closed': return 'This project is closed.';
+    case 'other_site': return `They are active on another site for the same dates${site ? ` (${site})` : ''}. Unassign them there first.`;
+    case 'blocked': return message || 'The roster would not take them back.';
+    default: return 'This check-in changed. Refresh and try again.';
+  }
+}
+/** The approval text (owner wording, Dec 11 2026). {link} is the person's own assignment link, filled in at send time. */
+export const APPROVAL_LINK = '{link}';
+export function approvalText(lang: 'en' | 'es', f: { site: string; when: string }): string {
+  return lang === 'es'
+    ? `Fairfield Response Group: Tu solicitud fue aprobada. Regresas a ${f.site}, presentándote ${f.when}. Confirma y completa tus datos aquí: ${APPROVAL_LINK}. ¿Preguntas? Envía un mensaje al (855) 501-5395.`
+    : `Fairfield Response Group: Your request has been approved. You're back on ${f.site}, reporting ${f.when}. Confirm and finish your details here: ${APPROVAL_LINK}. Questions? Text (855) 501-5395.`;
+}
+/** When quiet hours end at the site (7 AM): the first top of the hour from `at` that is outside them. */
+export function quietEndsAt(at: number, zone: string): number {
+  let t = Math.ceil(at / 3600_000) * 3600_000;
+  for (let i = 0; i < 14 && inQuietHours(t, zone); i++) t += 3600_000;
+  return t;
+}

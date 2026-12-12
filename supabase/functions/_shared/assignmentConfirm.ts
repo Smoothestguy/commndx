@@ -50,3 +50,18 @@ export function cleanGear(input: Record<string, unknown>) {
     own_ppe: ppe,
   };
 }
+
+/** What the worker's "A few details" card saves: only the answers that were given, so a size already on file is
+ *  never blanked by a form that did not ask for it. */
+export function gearPatch(input: Record<string, unknown>): Record<string, unknown> {
+  const g = cleanGear(input), out: Record<string, unknown> = {};
+  for (const k of ['shirt_size', 'pants_waist', 'pants_length', 'boot_size'] as const) if (input[k] !== undefined && g[k] != null) out[k] = g[k];
+  if (Array.isArray(input.own_ppe)) out.own_ppe = g.own_ppe;
+  return out;
+}
+export type DetailsProfile = { pants_waist?: string | null; pants_length?: string | null; emergency_name?: string | null; emergency_phone?: string | null };
+/** What the details card still has to ask besides the shared profile items (shirt and boot size come from those). */
+export function missingDetails(p: DetailsProfile) {
+  const has = (v?: string | null) => !!String(v ?? '').trim();
+  return { waist: !has(p.pants_waist), length: !has(p.pants_length), emergency: !has(p.emergency_name) || String(p.emergency_phone ?? '').replace(/\D/g, '').length < 10 };
+}

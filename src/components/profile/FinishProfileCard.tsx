@@ -22,6 +22,8 @@ interface Props {
   upload?: (file: File) => Promise<string>;
   onUploadingChange?: (busy: boolean) => void;
   showHeader?: boolean;
+  /** Inside another card (the assignment page's "A few details"): no frame of its own. */
+  bare?: boolean;
 }
 
 const START = ["Today", "Within 3 days", "Within a week", "Later"];
@@ -33,7 +35,7 @@ const qLabel = (id: string, lang: ApplyLang) => standardQuestion(id)?.[lang] ?? 
  * page, on the worker portal home, after an assignment confirmation and on the texted profile link.
  * Required items block; recommended and optional ones can be left empty.
  */
-export function FinishProfileCard({ gaps, lang, value, onChange, hide = [], hideQuestions = [], invalid = [], upload, onUploadingChange, showHeader = true }: Props) {
+export function FinishProfileCard({ gaps, lang, value, onChange, hide = [], hideQuestions = [], invalid = [], upload, onUploadingChange, showHeader = true, bare = false }: Props) {
   const t = PROFILE_TEXT[lang], f = FLOW_TEXT[lang];
   const shown = gaps.filter((g) => !hide.includes(g.gap));
   const has = (k: GapKey) => shown.find((g) => g.gap === k);
@@ -54,7 +56,7 @@ export function FinishProfileCard({ gaps, lang, value, onChange, hide = [], hide
   const photo = has("photo"), bio = has("biometric_consent"), terms = has("terms"), zip = has("zip"), sms = has("sms_consent"), email = has("email");
 
   return (
-    <section className="space-y-4 rounded-lg border border-primary/40 bg-primary/5 p-4" data-testid="finish-profile" data-field-id="finish-profile" aria-label={t.title}>
+    <section className={bare ? "space-y-4" : "space-y-4 rounded-lg border border-primary/40 bg-primary/5 p-4"} data-testid="finish-profile" data-field-id="finish-profile" aria-label={bare ? undefined : t.title}>
       {showHeader && (
         <div>
           <h3 className="text-base font-semibold leading-tight">{t.title}</h3>

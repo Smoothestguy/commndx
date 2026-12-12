@@ -2938,6 +2938,8 @@ export type Database = {
       }
       assignment_checkins: {
         Row: {
+          approval_text_due_at: string | null
+          approval_text_sent_at: string | null
           call_list_at: string | null
           cant_reason: string | null
           checked_in_at: string | null
@@ -2973,6 +2975,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          approval_text_due_at?: string | null
+          approval_text_sent_at?: string | null
           call_list_at?: string | null
           cant_reason?: string | null
           checked_in_at?: string | null
@@ -3007,6 +3011,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          approval_text_due_at?: string | null
+          approval_text_sent_at?: string | null
           call_list_at?: string | null
           cant_reason?: string | null
           checked_in_at?: string | null
@@ -18068,6 +18074,10 @@ export type Database = {
       check_returning_contact: {
         Args: { _contact: string; _device?: string }
         Returns: boolean
+      }
+      checkin_approve: {
+        Args: { p_check_only?: boolean; p_checkin: string }
+        Returns: Json
       }
       checkin_confirm_by_phone: { Args: { p_checkin: string }; Returns: Json }
       checkin_keep_anyway: { Args: { p_checkin: string }; Returns: Json }

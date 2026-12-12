@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { cleanGear, confirmStatus, confirmationExpiry, shiftOptions } from './assignmentConfirm.ts';
+import { gearPatch, missingDetails, cleanGear, confirmStatus, confirmationExpiry, shiftOptions } from './assignmentConfirm.ts';
 
 Deno.test('one shift unless a night start is set', () => {
   assertEquals(shiftOptions({}, {}).map((s) => s.key), ['day']);
@@ -27,4 +27,15 @@ Deno.test('gear keeps only known sizes and items', () => {
     { shirt_size: 'XL', pants_waist: '34', pants_length: '32', boot_size: '10.5', own_ppe: ['vest'] });
   assertEquals(cleanGear({ shirt_size: 'huge', pants_waist: '900', boot_size: '10.3' }),
     { shirt_size: null, pants_waist: null, pants_length: null, boot_size: null, own_ppe: [] });
+});
+
+Deno.test('details save writes only what was answered; sizes on file are never blanked', () => {
+  assertEquals(gearPatch({ pants_waist: '34' }), { pants_waist: '34' });
+  assertEquals(gearPatch({ shirt_size: '', boot_size: 'abc', pants_length: '32' }), { pants_length: '32' });
+  assertEquals(gearPatch({ own_ppe: ['vest', 'nope'] }), { own_ppe: ['vest'] });
+  assertEquals(gearPatch({}), {});
+});
+Deno.test('details card asks only for what is missing', () => {
+  assertEquals(missingDetails({ pants_waist: '34', pants_length: '32', emergency_name: 'Ana', emergency_phone: '5615550100' }), { waist: false, length: false, emergency: false });
+  assertEquals(missingDetails({ pants_waist: '34', emergency_name: 'Ana', emergency_phone: '' }), { waist: false, length: true, emergency: true });
 });

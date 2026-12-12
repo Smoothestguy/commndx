@@ -8,18 +8,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { SEO } from "@/components/SEO";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { ChipGroup } from "@/components/apply/ChipGroup";
 import { ApplyLanguageToggle } from "@/components/apply/ApplyLanguageToggle";
-import { FinishProfilePanel } from "@/components/profile/FinishProfilePanel";
-import { FormattedPhoneInput } from "@/components/form-builder/FormattedPhoneInput";
+import { AssignmentDetailsCard } from "@/components/checkin/AssignmentDetailsCard";
 import { usePublicLang } from "@/lib/publicLang";
 import { LinkGate } from "@/components/link/LinkGate";
 import { isLocked, readDevices, type LinkLock } from "@/lib/linkGate";
 import { type ApplyLang } from "@/lib/applyPage";
 import { CompanyTextLink } from "@/components/contact/TextUs";
-import { PPE_ITEMS, SHIRT_SIZES } from "../../supabase/functions/_shared/assignmentConfirm";
 import { cn } from "@/lib/utils";
 import { CantMakeIt, CheckinCards, type WorkerCheckin } from "@/components/checkin/WorkerCheckinCards";
 import { onMyWayAllowed } from "../../supabase/functions/_shared/arrival";
@@ -43,10 +39,7 @@ const TEXT = {
   en: {
     title: "Your assignment", lockedTitle: "Assignment", seoDescription: "Confirm your Fairfield Response Group assignment.", hi: (n: string) => `Hi ${n}, you're assigned to`, report: "Report", role: "Role", shift: "Shift", day: "Day", night: "Night", pickShift: "Which shift will you work?",
     confirm: "Confirm I received this", confirmed: "Confirmed — thank you", errShift: "Pick your shift first.",
-    infoTitle: "Quick info", infoHelp: "Optional, and saved for next time.", shirt: "Shirt size", waist: "Pants waist", length: "Pants length", boot: "Boot size",
-    ppe: "Safety gear you already have", ppeItems: { hard_hat: "Hard hat", vest: "Vest", gloves: "Gloves", safety_glasses: "Safety glasses", steel_toes: "Steel toes" } as Record<string, string>,
-    ride: "Do you need a ride to the site?", yes: "Yes", no: "No", emergency: "Emergency contact", emergencyName: "Their name", emergencyPhone: "Their phone",
-    save: "Save", saved: "Saved. See you on site.", cant: "I can't make it", cantTitle: "Can't make it?", cantHelp: "Tell us so we can fill your spot. A reason helps but is optional.", reason: "Reason (optional)",
+    ride: "I need a ride", cant: "I can't make it", cantTitle: "Can't make it?", cantHelp: "Tell us so we can fill your spot. A reason helps but is optional.", reason: "Reason (optional)",
     cantSend: "Tell the office I can't make it", cancel: "Never mind", declined: "Thanks for telling us. The office has been notified that you can't make it.", declinedCall: "Changed your mind? Call",
     ciTitle: "Check in for your first day", ciBy: "Check in by", ciComing: "I'm coming", ciDone: "You're checked in. See you on site.", ciRide: "I need a ride", ciLodging: "I need lodging",
     ciWarn: "If you don't check in by the deadline, you will be unassigned from the project.", ciOnboarding: "Finish your onboarding first. Use the onboarding link we sent you, then come back and check in.",
@@ -57,10 +50,7 @@ const TEXT = {
   es: {
     title: "Tu asignación", lockedTitle: "Asignación", seoDescription: "Confirma tu asignación con Fairfield Response Group.", hi: (n: string) => `Hola ${n}, estás asignado a`, report: "Preséntate", role: "Puesto", shift: "Turno", day: "Día", night: "Noche", pickShift: "¿Qué turno vas a trabajar?",
     confirm: "Confirmo que lo recibí", confirmed: "Confirmado — gracias", errShift: "Elige tu turno primero.",
-    infoTitle: "Datos rápidos", infoHelp: "Opcional; se guarda para la próxima vez.", shirt: "Talla de camisa", waist: "Cintura del pantalón", length: "Largo del pantalón", boot: "Talla de botas",
-    ppe: "Equipo de seguridad que ya tienes", ppeItems: { hard_hat: "Casco", vest: "Chaleco", gloves: "Guantes", safety_glasses: "Lentes de seguridad", steel_toes: "Botas con casquillo" } as Record<string, string>,
-    ride: "¿Necesitas transporte al sitio?", yes: "Sí", no: "No", emergency: "Contacto de emergencia", emergencyName: "Su nombre", emergencyPhone: "Su teléfono",
-    save: "Guardar", saved: "Guardado. Nos vemos en el sitio.", cant: "No puedo ir", cantTitle: "¿No puedes ir?", cantHelp: "Avísanos para cubrir tu lugar. El motivo ayuda, pero es opcional.", reason: "Motivo (opcional)",
+    ride: "Necesito transporte", cant: "No puedo ir", cantTitle: "¿No puedes ir?", cantHelp: "Avísanos para cubrir tu lugar. El motivo ayuda, pero es opcional.", reason: "Motivo (opcional)",
     cantSend: "Avisar a la oficina que no puedo ir", cancel: "Mejor no", declined: "Gracias por avisar. La oficina ya sabe que no puedes ir.", declinedCall: "¿Cambiaste de opinión? Llama al",
     ciTitle: "Confirma tu primer día", ciBy: "Confirma antes de", ciComing: "Voy a ir", ciDone: "Asistencia confirmada. Nos vemos en el sitio.", ciRide: "Necesito transporte", ciLodging: "Necesito hospedaje",
     ciWarn: "Si no confirmas antes de la hora límite, quedarás sin asignar del proyecto.", ciOnboarding: "Primero termina tu registro. Usa el enlace de registro que te enviamos y luego vuelve a confirmar.",
@@ -101,20 +91,18 @@ export default function AssignmentConfirm() {
   const q = useQuery({ queryKey: ["assignment-confirm", token], enabled: token.length >= 20, retry: false, queryFn: () => call({ action: "get", token }) as Promise<Info | Locked> });
   const [shift, setShift] = useState<"day" | "night" | "">("");
   const [shiftError, setShiftError] = useState(false);
-  const [gear, setGear] = useState({ shirt_size: "", pants_waist: "", pants_length: "", boot_size: "", own_ppe: [] as string[], needs_ride: null as boolean | null, emergency_name: "", emergency_phone: "" });
-  const [savedInfo, setSavedInfo] = useState(false);
+  const [ride, setRide] = useState(false);
   const waiting = isWait(q.data) ? q.data : null;
   const locked = isLocked(q.data) ? q.data : null;
   const info = q.data && !isLocked(q.data) && !isWait(q.data) ? q.data : undefined;
   useEffect(() => {
     if (!info) return;
     setShift(info.shift_choice ?? "");
-    setGear({ shirt_size: info.profile.shirt_size ?? "", pants_waist: info.profile.pants_waist ?? "", pants_length: info.profile.pants_length ?? "", boot_size: info.profile.boot_size ?? "",
-      own_ppe: info.profile.own_ppe ?? [], needs_ride: info.needs_ride, emergency_name: info.profile.emergency_name ?? "", emergency_phone: (info.profile.emergency_phone ?? "").replace(/\D/g, "").slice(-10) });
+    setRide(info.needs_ride === true);
   }, [info]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["assignment-confirm", token] });
-  const receive = useMutation({ mutationFn: () => call({ action: "receive", token, shift: shift || undefined }), onSuccess: refresh });
-  const save = useMutation({ mutationFn: () => call({ action: "save", token, ...gear }), onSuccess: () => { setSavedInfo(true); void refresh(); } });
+  // Ride is asked once: in the check-in card when the site uses first-day check-in, otherwise here with the confirmation.
+  const receive = useMutation({ mutationFn: () => call({ action: "receive", token, shift: shift || undefined, ...(info?.checkin ? {} : { needs_ride: ride }) }), onSuccess: refresh });
   const askBack = useMutation({ mutationFn: () => call({ action: "request_back", token }), onSuccess: refresh });
 
   const toggle = <ApplyLanguageToggle lang={lang} onChange={setLang} />;
@@ -209,7 +197,7 @@ export default function AssignmentConfirm() {
           <p className="font-medium">{t.declined}</p>
           <p className="text-sm text-muted-foreground">{t.declinedCall} {phoneLink}</p>
         </CardContent></Card>
-      ) : ci?.status === "booked" && info.shifts.length < 2 ? null : !confirmed ? (
+      ) : (ci?.status === "booked" || ci?.status === "kept") && info.shifts.length < 2 ? null : !confirmed ? (
         <Card><CardContent className="space-y-4 p-5">
           {info.shifts.length > 1 && (
             <div className={cn(shiftError && "rounded-lg border-2 border-destructive p-3")}>
@@ -218,53 +206,24 @@ export default function AssignmentConfirm() {
               {shiftError && <p role="alert" className="mt-2 text-sm font-medium text-destructive">{t.errShift}</p>}
             </div>
           )}
+          {!ci && (
+            <button type="button" aria-pressed={ride} onClick={() => setRide(!ride)} data-testid="confirm-ride"
+              className={cn("min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", ride ? "border-primary bg-primary text-black" : "border-input")}>{t.ride}</button>
+          )}
           <Button size="lg" className="h-14 w-full text-lg font-semibold text-black" disabled={receive.isPending} data-testid="confirm-received"
             onClick={() => { if (info.shifts.length > 1 && !shift) { setShiftError(true); return; } receive.mutate(); }}>
             {receive.isPending && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}{t.confirm}
           </Button>
           {receive.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
         </CardContent></Card>
-      ) : (
-        <>
-          {!ci || !["booked", "checked_in"].includes(ci.status) ? <p className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 font-medium" data-testid="confirm-done">
-            <CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-400" />{t.confirmed}
-          </p> : null}
-          {/* After confirming receipt: only what this worker's profile is still missing (same card as everywhere else). */}
-          <FinishProfilePanel auth={{ confirm_token: token }} cacheKey={`confirm:${token}`} lang={lang} />
-          <Card><CardContent className="space-y-5 p-5">
-            <div><h2 className="text-lg font-semibold">{t.infoTitle}</h2><p className="text-sm text-muted-foreground">{t.infoHelp}</p></div>
-            <ChipGroup label={t.shirt} value={gear.shirt_size} onChange={(v) => setGear({ ...gear, shirt_size: v })} options={SHIRT_SIZES.map((s) => ({ value: s, label: s }))} />
-            <div className="grid grid-cols-3 gap-3">
-              <div className="space-y-1"><Label htmlFor="gear-waist">{t.waist}</Label><Input id="gear-waist" inputMode="numeric" maxLength={2} placeholder="34" className="h-11" value={gear.pants_waist} onChange={(e) => setGear({ ...gear, pants_waist: e.target.value.replace(/\D/g, "") })} /></div>
-              <div className="space-y-1"><Label htmlFor="gear-length">{t.length}</Label><Input id="gear-length" inputMode="numeric" maxLength={2} placeholder="32" className="h-11" value={gear.pants_length} onChange={(e) => setGear({ ...gear, pants_length: e.target.value.replace(/\D/g, "") })} /></div>
-              <div className="space-y-1"><Label htmlFor="gear-boot">{t.boot}</Label><Input id="gear-boot" inputMode="decimal" maxLength={4} placeholder="10.5" className="h-11" value={gear.boot_size} onChange={(e) => setGear({ ...gear, boot_size: e.target.value.replace(/[^0-9.]/g, "") })} /></div>
-            </div>
-            <div role="group" aria-label={t.ppe} className="space-y-2">
-              <p className="text-sm font-medium">{t.ppe}</p>
-              <div className="flex flex-wrap gap-2">
-                {PPE_ITEMS.map((item) => { const on = gear.own_ppe.includes(item); return (
-                  <button key={item} type="button" aria-pressed={on} onClick={() => setGear({ ...gear, own_ppe: on ? gear.own_ppe.filter((x) => x !== item) : [...gear.own_ppe, item] })}
-                    className={cn("min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", on ? "border-primary bg-primary text-black" : "border-input")}>
-                    {t.ppeItems[item]}
-                  </button>
-                ); })}
-              </div>
-            </div>
-            <ChipGroup label={t.ride} value={gear.needs_ride == null ? "" : gear.needs_ride ? "yes" : "no"} onChange={(v) => setGear({ ...gear, needs_ride: v === "" ? null : v === "yes" })}
-              options={[{ value: "yes", label: t.yes }, { value: "no", label: t.no }]} />
-            <fieldset className="space-y-3">
-              <legend className="text-sm font-medium">{t.emergency}</legend>
-              <div className="space-y-1"><Label htmlFor="gear-ec-name">{t.emergencyName}</Label><Input id="gear-ec-name" autoComplete="off" maxLength={120} className="h-11" value={gear.emergency_name} onChange={(e) => setGear({ ...gear, emergency_name: e.target.value })} /></div>
-              <FormattedPhoneInput id="gear-ec-phone" label={t.emergencyPhone} value={gear.emergency_phone} onChange={(v) => setGear({ ...gear, emergency_phone: v })} />
-            </fieldset>
-            <Button size="lg" className="h-12 w-full text-base font-semibold text-black" disabled={save.isPending} onClick={() => { setSavedInfo(false); save.mutate(); }} data-testid="confirm-save">
-              {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t.save}
-            </Button>
-            {savedInfo && <p role="status" className="text-sm font-medium text-emerald-400" data-testid="confirm-saved">{t.saved}</p>}
-            {save.isError && <p role="alert" className="text-sm font-medium text-destructive">{t.problem}</p>}
-          </CardContent></Card>
-        </>
-      )}
+      ) : !ci || !["booked", "checked_in", "kept"].includes(ci.status) ? (
+        <p className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 font-medium" data-testid="confirm-done">
+          <CheckCircle2 aria-hidden className="h-5 w-5 text-emerald-400" />{t.confirmed}
+        </p>
+      ) : null}
+
+      {/* One short form, only for what this worker's profile is still missing. Nothing missing = no card. */}
+      {info.status !== "declined" && <AssignmentDetailsCard token={token} lang={lang} profile={info.profile} onSaved={() => { void refresh(); }} />}
 
       {info.status !== "declined" && <CantMakeIt token={token} lang={lang} onDone={() => { void refresh(); }} />}
     </>,

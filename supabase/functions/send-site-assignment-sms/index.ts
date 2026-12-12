@@ -3,6 +3,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
 import { sendJoinApproval } from '../_shared/joinApproval.ts';
 import { handleNextStep } from '../_shared/nextStepSend.ts';
+import { handleCheckinApprove } from '../_shared/checkinApprove.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,6 +27,14 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     if (body?.action === 'join_approval') return sendJoinApproval(service, user.id, body);
+    // Approve someone unassigned for not checking in (admins and managers): preview, then approve with or without the text.
+    if (body?.action === 'checkin_approve') {
+      if (!roles?.some((r: any) => ["admin", "manager"].includes(r.role))) return json({ error: "Forbidden" }, 403);
+      const anon = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY');
+      if (!anon) return json({ error: 'Service unavailable' }, 503);
+      const userDb = createClient(url, anon, { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } });
+      return handleCheckinApprove(service, userDb, { id: user.id, email: user.email ?? "" }, body);
+    }
     // Send next step (after "Assign to site") and Text site details share one path: preview first, nothing goes out until
     // staff press Send. Admins and managers always; project staff only for site details on a project they belong to.
     if (body?.action === 'next_step') {

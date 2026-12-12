@@ -6,7 +6,7 @@ import { z } from 'npm:zod@3';
 import { service, json } from '../_shared/signinJobs.ts';
 import { sha256Hex } from '../_shared/applyShortcuts.ts';
 import { locationZone, localStamp } from '../_shared/locationTime.ts';
-import { cleanGear, confirmStatus, shiftOptions } from '../_shared/assignmentConfirm.ts';
+import { gearPatch, confirmStatus, shiftOptions } from '../_shared/assignmentConfirm.ts';
 import { Devices, contactsOf, deviceOk, lockedInfo } from '../_shared/linkGate.ts';
 import { arrivalActions, handleArrival, isArrivalAction } from './arrival.ts';
 import { onMyWayAllowed } from '../_shared/arrival.ts';
@@ -16,7 +16,7 @@ import { clientIp, linkSubject, openWait, staffExempt, waitMinutes } from '../_s
 const token = z.string().min(20).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('get'), token, devices: Devices }),
-  z.object({ action: z.literal('receive'), token, devices: Devices, shift: z.enum(['day', 'night']).optional() }),
+  z.object({ action: z.literal('receive'), token, devices: Devices, shift: z.enum(['day', 'night']).optional(), needs_ride: z.boolean().optional() }),
   z.object({
     action: z.literal('save'), token, devices: Devices,
     shirt_size: z.string().max(5).optional(), pants_waist: z.union([z.string().max(6), z.number()]).optional(),
@@ -141,9 +141,10 @@ Deno.serve(async (req) => {
       if (!checkin) return json({ error: 'not_available' }, 409);
       // Check-in also needs onboarding finished.
       if (asg.data.status === 'pending') return json({ error: 'onboarding_required' }, 409);
-      if (checkin.status !== 'booked' && checkin.status !== 'checked_in') return json({ error: 'not_available' }, 409);
+      // Someone staff approved back onto the roster ("kept") presses the same "I'm coming".
+      if (!['booked', 'checked_in', 'kept'].includes(checkin.status)) return json({ error: 'not_available' }, 409);
       const u = await db.from('assignment_checkins').update({ status: 'checked_in', checked_in_at: checkin.status === 'checked_in' ? undefined : now, checked_in_via: 'link',
-        needs_ride: v.needs_ride ?? checkin.needs_ride ?? null, needs_lodging: v.needs_lodging ?? checkin.needs_lodging ?? null, updated_at: now }).eq('id', checkin.id).in('status', ['booked', 'checked_in']);
+        needs_ride: v.needs_ride ?? checkin.needs_ride ?? null, needs_lodging: v.needs_lodging ?? checkin.needs_lodging ?? null, updated_at: now }).eq('id', checkin.id).in('status', ['booked', 'checked_in', 'kept']);
       if (u.error) throw u.error;
       const r = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, needs_ride: v.needs_ride ?? c.needs_ride ?? null, updated_at: now }).eq('id', c.id);
       if (r.error) throw r.error;
@@ -166,7 +167,7 @@ Deno.serve(async (req) => {
     if (v.action === 'receive') {
       const shift = shifts.length > 1 ? v.shift : 'day';
       if (!shift) return json({ error: 'shift_required' }, 400);
-      const u = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, shift_choice: shift, updated_at: now }).eq('id', c.id);
+      const u = await db.from('assignment_confirmations').update({ received_at: c.received_at ?? now, opened_at: c.opened_at ?? now, shift_choice: shift, ...(v.needs_ride !== undefined ? { needs_ride: v.needs_ride } : {}), updated_at: now }).eq('id', c.id);
       if (u.error) throw u.error;
       const a = await db.from('location_assignments').update({ shift_choice: shift }).eq('id', asg.data.id);
       if (a.error) throw a.error;
@@ -174,10 +175,10 @@ Deno.serve(async (req) => {
     }
 
     if (v.action === 'save') {
-      const gear = cleanGear(v as Record<string, unknown>);
-      const p = await db.from('personnel').update({ ...gear, gear_updated_at: now }).eq('id', c.personnel_id);
-      if (p.error) throw p.error;
-      const u = await db.from('assignment_confirmations').update({ needs_ride: v.needs_ride ?? null, info_saved_at: now, updated_at: now }).eq('id', c.id);
+      // Only what was answered is written: the card asks just for what is missing, so nothing on file is blanked.
+      const gear = gearPatch(v as Record<string, unknown>);
+      if (Object.keys(gear).length) { const p = await db.from('personnel').update({ ...gear, gear_updated_at: now }).eq('id', c.personnel_id); if (p.error) throw p.error; }
+      const u = await db.from('assignment_confirmations').update({ ...(v.needs_ride !== undefined ? { needs_ride: v.needs_ride } : {}), info_saved_at: now, updated_at: now }).eq('id', c.id);
       if (u.error) throw u.error;
       const name = (v.emergency_name ?? '').trim(), digits = (v.emergency_phone ?? '').replace(/\D/g, '');
       const phone = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
