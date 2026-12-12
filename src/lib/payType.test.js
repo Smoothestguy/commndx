@@ -21,7 +21,7 @@ describe("pay type", () => {
     expect(matchesPayType("Agency: A", FF_PAYROLL)).toBe(false);
     expect(matchesPayType(FF_PAYROLL, FF_PAYROLL)).toBe(true);
   });
-  test("the block message names the agency", () => {
-    expect(agencyPayBlock("Ana Lopez", "DOM SOLUTIONS")).toBe("Ana Lopez works for the agency DOM SOLUTIONS and is paid only through that agency's weekly invoice, not Fairfield payroll.");
+  test("the block message names the subcontractor", () => {
+    expect(agencyPayBlock("Ana Lopez", "DOM SOLUTIONS")).toBe("Ana Lopez works for the subcontractor DOM SOLUTIONS and is paid only through that subcontractor's invoice, not Fairfield payroll.");
   });
 });

@@ -64,8 +64,8 @@ export function AgencyTab({ vendorId, vendorName, isAgency }: { vendorId: string
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="min-w-0">
-            <Label htmlFor="is-agency" className="text-base font-medium">Staffing agency</Label>
-            <p className="text-sm text-muted-foreground">People linked to a staffing agency count as agency personnel, and the agency can be given portal access and task orders.</p>
+            <Label htmlFor="is-agency" className="text-base font-medium">Agency portal enabled</Label>
+            <p className="text-sm text-muted-foreground">Turns on the agency portal for this subcontractor: portal sign-ins, task orders and the worker form. Its workers are paid through its invoice either way.</p>
           </div>
           <Switch id="is-agency" checked={isAgency} disabled={setAgency.isPending} onCheckedChange={(on) => setAgency.mutate(on, { onError: (e) => toast.error((e as Error).message) })} />
         </CardContent>

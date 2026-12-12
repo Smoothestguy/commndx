@@ -23,10 +23,19 @@ describe("agency badge", () => {
     const payroll = src("supabase/functions/generate-weekly-payroll/index.ts");
     expect(payroll).toContain('rpc("agency_personnel_among"');
     expect(payroll).toContain("agencySkipped");
-    expect(src("supabase/functions/sync-personnel-to-quickbooks/index.ts")).toContain("works for the agency ${agencyName}");
+    expect(src("supabase/functions/sync-personnel-to-quickbooks/index.ts")).toContain("works for the subcontractor ${agencyName}");
     expect(src("src/components/time-tracking/CreateVendorBillFromTimeDialog.tsx")).toContain("agencyPayBlock(b.name, b.agency");
     const sql = src("drizzle/migrations/0194_agency_comm_consents_and_pay_separation.sql");
     for (const t of ["personnel_payments", "personnel_expenses", "travel_trip_pay", "vendor_bills", "time_entries", "public.personnel "]) expect([t, sql.includes(`ON public.${t.replace("public.", "")}`)]).toEqual([t, true]);
     expect(sql).toContain("USING ERRCODE = 'AG001'");
+  });
+  test("a subcontractor worker is defined by the employer link, not a head count, and reimbursements are blocked too", () => {
+    const sql = src("drizzle/migrations/0198_subcontractor_definition.sql");
+    expect(sql).not.toMatch(/count\(\*\)\s*>\s*1/i);
+    expect(sql).not.toMatch(/HAVING count/i);
+    for (const f of ["personnel_kind(", "personnel_kinds(", "recruiting_blocked(", "vendors_page("]) expect([f, sql.split(`FUNCTION public.${f}`)[1]?.split("$function$;")[0].includes("_is_subcontractor_link(")]).toEqual([f, true]);
+    expect(sql).toContain("BEFORE INSERT ON public.reimbursements");
+    expect(sql).toContain("'A Fairfield reimbursement for them'");
+    expect(sql).toContain("works for the subcontractor %");
   });
 });

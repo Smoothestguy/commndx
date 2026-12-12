@@ -79,7 +79,7 @@ export const VENDOR_LIST_COLUMNS = "id,name,email,phone,company,specialty,status
 
 export type VendorTab = "agency" | "individual" | "supplier" | "other";
 export const VENDOR_TABS: { value: VendorTab; label: string }[] = [
-  { value: "agency", label: "Staffing agencies" },
+  { value: "agency", label: "Subcontractors" },
   { value: "individual", label: "Individual contractors" },
   { value: "supplier", label: "Stores & suppliers" },
   { value: "other", label: "Other" },

@@ -418,7 +418,7 @@ Deno.serve(async (req) => {
       JSON.stringify({ 
         success: true, 
         message: `Payroll generated for ${startDate} to ${endDate}` + (skippedAgency.size
-          ? `. Left out ${skippedAgency.size} agency worker${skippedAgency.size === 1 ? "" : "s"} (${[...new Set([...skippedAgency.values()].map((s) => s.agency))].join(", ")}): their hours go on the agency's weekly invoice, not FF payroll.`
+          ? `. Left out ${skippedAgency.size} subcontractor worker${skippedAgency.size === 1 ? "" : "s"} (${[...new Set([...skippedAgency.values()].map((s) => s.agency))].join(", ")}): their hours go on the subcontractor's invoice, not FF payroll.`
           : ""),
         paymentsCreated,
         agencySkipped: [...skippedAgency.values()],

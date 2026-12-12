@@ -18,6 +18,6 @@ export function splitByPayType<T>(rows: T[], labelOf: (r: T) => string, hoursOf:
   }
   return [...m.values()].sort((a, b) => payTypeSort(a.payType, b.payType));
 }
-/** The message shown when someone tries to pay an agency worker directly. Always names the agency. */
+/** The message shown when someone tries to pay a subcontractor's worker directly (an agency is a subcontractor with the portal on). Always names the subcontractor. */
 export const agencyPayBlock = (name: string, agency: string, what = "Fairfield payroll") =>
-  `${name || "This person"} works for the agency ${agency} and is paid only through that agency's weekly invoice, not ${what}.`;
+  `${name || "This person"} works for the subcontractor ${agency} and is paid only through that subcontractor's invoice, not ${what}.`;

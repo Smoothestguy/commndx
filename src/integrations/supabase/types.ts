@@ -17530,6 +17530,18 @@ export type Database = {
         }[]
       }
       _is_staff_manager: { Args: Record<PropertyKey, never>; Returns: boolean }
+      _is_subcontractor_link: {
+        Args: {
+          p_first: string
+          p_last: string
+          p_linked: string
+          v_id: string
+          v_name: string
+          v_portal: boolean
+          v_type: string
+        }
+        Returns: boolean
+      }
       _link_device_ok: {
         Args: { p_contacts: string[]; p_devices: string[] }
         Returns: boolean
@@ -17538,6 +17550,7 @@ export type Database = {
         Args: { p_contacts: string[]; p_devices: string[] }
         Returns: boolean
       }
+      _name_tokens_shared: { Args: { a: string; b: string }; Returns: number }
       _names_similar: {
         Args: { f1: string; f2: string; l1: string; l2: string }
         Returns: boolean

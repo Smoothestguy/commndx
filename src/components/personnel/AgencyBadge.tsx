@@ -13,5 +13,5 @@ export function AgencyBadge({ personId, name, className }: { personId?: string |
   const kinds = usePersonKinds(!name && !!personId).data;
   const agency = name ?? (personId ? agencyOf(kinds?.[personId]) : null);
   if (!agency) return null;
-  return <Badge variant="outline" title={`Agency: ${agency}. Paid through the agency's weekly invoice, not Fairfield payroll.`} data-testid="agency-badge" className={cn(AGENCY_BADGE_CLASS, className)}>{agency}</Badge>;
+  return <Badge variant="outline" title={`Subcontractor: ${agency}. Paid through the subcontractor's invoice, not Fairfield payroll.`} data-testid="agency-badge" className={cn(AGENCY_BADGE_CLASS, className)}>{agency}</Badge>;
 }

@@ -90,7 +90,7 @@ serve(async (req) => {
     }
     if (agencyName) {
       return new Response(
-        JSON.stringify({ success: false, agency: agencyName, error: `${personnel.first_name} ${personnel.last_name} works for the agency ${agencyName} and is paid only through that agency's weekly invoice. An individual QuickBooks vendor or bill is not allowed.` }),
+        JSON.stringify({ success: false, agency: agencyName, error: `${personnel.first_name} ${personnel.last_name} works for the subcontractor ${agencyName} and is paid only through that subcontractor's invoice. An individual QuickBooks vendor or bill is not allowed.` }),
         // 200 so the screen can show the message naming the agency.
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
