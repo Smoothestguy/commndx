@@ -7,15 +7,13 @@ import { Popover,PopoverContent,PopoverTrigger } from '@/components/ui/popover';
 import { useAppTabs } from '@/hooks/useAppTabs';
 import { useRecentPages } from '@/hooks/useRecentPages';
 import { useBreadcrumbs } from '@/hooks/useBreadcrumbs';
+import { wantedIds,watchLabels } from '@/lib/crumbLabels';
 export function WorkspaceHeader(){
  const tabs=useAppTabs(),location=useLocation(),query=useQueryClient(),crumbs=useBreadcrumbs(),recent=useRecentPages(),[open,setOpen]=useState(false);
  const [labels,setLabels]=useState<Record<string,string>>({});
- useEffect(()=>{
-  const collect=()=>{const next:Record<string,string>={};
-   const visit=(data:unknown,depth=0)=>{if(!data||depth>3)return;if(Array.isArray(data)){data.forEach(v=>visit(v,depth+1));return;}if(typeof data==='object'){const r=data as Record<string,unknown>;if(typeof r.id==='string'){const title=typeof r.name==='string'?r.name:typeof r.title==='string'?r.title:typeof r.first_name==='string'?`${r.first_name} ${r.last_name||''}`.trim():null;if(title)next[r.id]=title;}Object.values(r).forEach(v=>{if(v&&typeof v==='object')visit(v,depth+1);});}};
-   query.getQueryCache().getAll().forEach(q=>visit(q.state.data));setLabels(next);
-  };collect();return query.getQueryCache().subscribe(collect);
- },[query,location.pathname]);
+ // Names are looked up only for the ids shown here, and only in answers that just arrived (see crumbLabels).
+ const wanted=wantedIds(crumbs.map(c=>c.path),recent.map(r=>r.path)).join('|');
+ useEffect(()=>watchLabels(query.getQueryCache() as any,wanted?wanted.split('|'):[],setLabels),[query,wanted]);
  const label=(path:string,fallback:string)=>labels[path.split('/').at(-1)||'']||fallback;
  return <div data-workspace-header className="flex min-h-11 items-center gap-2 border-b border-border bg-background px-3 py-1">
   <Button variant="ghost" size="icon" className="h-11 w-11 md:h-10 md:w-10 shrink-0" aria-label="Back" title="Back" disabled={!tabs.canGoBack} onClick={tabs.goBack}><ArrowLeft className="h-4 w-4"/></Button>

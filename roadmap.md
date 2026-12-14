@@ -1,6 +1,9 @@
-# Staffing Map rebuild (owner, Dec 14 2026) — not published, NOT FINISHED (credits ran out)
-- [x] Written: shared map (`OpsMap`) used by the Event map and the Staffing Map, layer chips, clustered people, paged loading, on-site rule, project filter, Nearby workers panel with Text / Invite to posting, details panel, Backfill button and counts, rule tests.
-- [ ] Not done yet: read the build result and fix any errors, run all tests, open the Staffing Map and the Event map in a browser, measure open time and requests after (before: 55 requests, 1.81 s, 3,085 KB of code), record the rules in src/AGENTS.md and memory.
+# Staffing Map rebuild (owner, Dec 14 2026) — PAUSED by the owner, do not continue until asked
+- Paused Dec 14: the Event map (`EventOverview.tsx`), the Staffing Map page and `PersonnelApplicantMap.tsx` are back to the published version. The rebuild is kept, unused, in `paused/staffing-map-rebuild/` (also in commit 4cc2ebf8); see its README for how to resume.
+- [ ] When resumed: move the files back, confirm the build, run all tests, open both maps in a browser, measure after (before: 55 requests, 1.81 s, 3,085 KB of code), record the rules in src/AGENTS.md and memory.
+
+# Slow location opening from inside a project (owner, Dec 14 2026) — fixed, not published
+- [x] Cause: the page header re-read every loaded answer on every data event (`WorkspaceHeader`); fixed with `src/lib/crumbLabels.ts` (+test). Project → location 3.1–7.3 s → 0.6–0.7 s on the built app (26 s → 0.8 s on the development copy); direct load unchanged (~1.1 s).
 
 # Onboarding Review queue (owner, Dec 14 2026) — not published
 - [x] Workforce → Onboarding Review below Personnel with a count badge; queue, switch for inactive / do not hire, side panel, Complete I-9 & Next, Skip, J/K/arrows/Enter; tests pass. Checked signed in with saves blocked: list, badge, panel, keys, skip, instant removal and return after a failed save.
