@@ -1,3 +1,7 @@
+# Staffing Map rebuild (owner, Dec 14 2026) — not published, NOT FINISHED (credits ran out)
+- [x] Written: shared map (`OpsMap`) used by the Event map and the Staffing Map, layer chips, clustered people, paged loading, on-site rule, project filter, Nearby workers panel with Text / Invite to posting, details panel, Backfill button and counts, rule tests.
+- [ ] Not done yet: read the build result and fix any errors, run all tests, open the Staffing Map and the Event map in a browser, measure open time and requests after (before: 55 requests, 1.81 s, 3,085 KB of code), record the rules in src/AGENTS.md and memory.
+
 # Onboarding Review queue (owner, Dec 14 2026) — not published
 - [x] Workforce → Onboarding Review below Personnel with a count badge; queue, switch for inactive / do not hire, side panel, Complete I-9 & Next, Skip, J/K/arrows/Enter; tests pass. Checked signed in with saves blocked: list, badge, panel, keys, skip, instant removal and return after a failed save.
 - Not exercised: a real "Complete" save and the notification marking on live data (would change a real worker), a phone.

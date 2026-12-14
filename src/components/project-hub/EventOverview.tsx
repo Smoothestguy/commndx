@@ -1,8 +1,5 @@
-import { useEffect,useRef,useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type mapboxgl from 'mapbox-gl';
+import { useEffect,useMemo,useState } from 'react';
 import { Link } from 'react-router-dom';
-import { supabase } from '@/integrations/supabase/client';
 import { useProjectTypes } from '@/hooks/useProjectEvent';
 import { useCustomers } from '@/integrations/supabase/hooks/useCustomers';
 import { useUpdateProject,type Project } from '@/integrations/supabase/hooks/useProjects';
@@ -20,24 +17,11 @@ import { useUserRole } from '@/hooks/useUserRole';
 import { EventRollups } from './EventRollups';
 import { EventVendorsTable } from './EventVendorsTable';
 import { EventOnSite } from './EventOnSite';
+import { OpsMap } from '@/components/maps/OpsMap';
 
 function EventMap({locations,projectId}:{locations:ProjectLocation[];projectId:string}) {
-  const ref=useRef<HTMLDivElement>(null),[error,setError]=useState('');
-  const token=useQuery({queryKey:['event-map-token'],staleTime:3600000,queryFn:async()=>{const {data,error}=await supabase.functions.invoke('get-mapbox-token');if(error||!data?.token?.startsWith('pk.'))throw new Error('Map unavailable');return data.token as string;}});
-  const pins=locations.filter(l=>l.lat!=null&&l.lng!=null);
-  useEffect(()=>{const box=ref.current;if(!box||!token.data)return;let cancelled=false,cleanup=()=>{};
-    // The map library is fetched here, when a map is about to be drawn, not with the page.
-    void (async()=>{let mapboxgl:typeof import('mapbox-gl').default;try {[{default:mapboxgl}]=await Promise.all([import('mapbox-gl'),import('mapbox-gl/dist/mapbox-gl.css')]);}catch{if(!cancelled)setError('Map unavailable');return;}
-    if(cancelled)return;let map:mapboxgl.Map;try {map=new mapboxgl.Map({container:box,accessToken:token.data,style:'mapbox://styles/mapbox/streets-v12',center:[-81,28],zoom:7});}catch{setError('Map unavailable');return;}
-    map.addControl(new mapboxgl.NavigationControl());
-    const bounds=new mapboxgl.LngLatBounds();
-    for(const l of pins){if(l.lat==null||l.lng==null)continue;const el=document.createElement('a');el.href=locationHref(projectId,l.id);el.setAttribute('aria-label',`Open location ${l.name}`);el.title=l.name;el.className=`event-map-pin event-map-pin-${l.status}`;el.textContent='●';new mapboxgl.Marker({element:el}).setLngLat([l.lng,l.lat]).addTo(map);bounds.extend([l.lng,l.lat]);}
-    if(pins.length)map.fitBounds(bounds,{padding:60,maxZoom:12,duration:0});
-    map.on('error',()=>setError('Map tiles unavailable'));
-    const resize=new ResizeObserver(()=>map.resize());resize.observe(box);cleanup=()=>{resize.disconnect();map.remove();};})();
-    return()=>{cancelled=true;cleanup();};
-  },[locations,token.data,projectId]);
-  return <section className="space-y-2"><div className="flex justify-between items-center"><h2 className="font-semibold">Event locations</h2><span className="text-sm text-muted-foreground">{pins.length} mapped · {locations.length} total</span></div><div ref={ref} className="event-location-map" aria-label="Event location map"/>{(error||token.error)&&<p role="alert" className="text-destructive">{error||'Map unavailable'}</p>}<div className="flex flex-wrap gap-x-4 gap-y-2">{locations.map(l=><Link className="text-sm text-primary hover:underline" key={l.id} to={locationHref(projectId,l.id)}>{l.name} · {l.status}{l.lat==null||l.lng==null?' · No coordinates':''}</Link>)}</div><div className="flex gap-3 text-xs text-muted-foreground"><span className="text-success">● Active</span><span className="text-warning">● On hold</span><span className="text-info">● Complete</span><span>● Closed</span></div></section>;
+  const pins=useMemo(()=>locations.filter(l=>l.lat!=null&&l.lng!=null).map(l=>({id:l.id,name:l.name,status:l.status,lat:l.lat as number,lng:l.lng as number,href:locationHref(projectId,l.id)})),[locations,projectId]);
+  return <section className="space-y-2"><div className="flex justify-between items-center"><h2 className="font-semibold">Event locations</h2><span className="text-sm text-muted-foreground">{pins.length} mapped · {locations.length} total</span></div><OpsMap sites={pins} ariaLabel="Event location map"/><div className="flex flex-wrap gap-x-4 gap-y-2">{locations.map(l=><Link className="text-sm text-primary hover:underline" key={l.id} to={locationHref(projectId,l.id)}>{l.name} · {l.status}{l.lat==null||l.lng==null?' · No coordinates':''}</Link>)}</div><div className="flex gap-3 text-xs text-muted-foreground"><span className="text-success">● Active</span><span className="text-warning">● On hold</span><span className="text-info">● Complete</span><span>● Closed</span></div></section>;
 }
 export function EventOverview({project,locations}:{project:Project;locations:ProjectLocation[]}) {
   const {isAdmin,isManager}=useUserRole(),canWrite=isAdmin||isManager,types=useProjectTypes(),customers=useCustomers(),update=useUpdateProject();
