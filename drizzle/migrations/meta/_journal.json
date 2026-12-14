@@ -1436,6 +1436,13 @@
       "when": 1797075755601,
       "tag": "0204_message_media_path",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1797255147541,
+      "tag": "0205_personnel_portal_required_default_false",
+      "breakpoints": true
     }
   ]
 }

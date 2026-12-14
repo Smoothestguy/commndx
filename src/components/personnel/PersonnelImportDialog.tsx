@@ -111,7 +111,9 @@ export const PersonnelImportDialog = ({ open, onOpenChange }: PersonnelImportDia
       for (const r of attached) { const m = rowMatches[r.rowNumber][0]; report.push({ rowNumber: r.rowNumber, name: `${r.first_name} ${r.last_name}`, outcome: `Kept existing ${m.ref_number ?? m.full_name}`, ok: true }); }
       for (let i = 0; i < toImport.length; i++) {
         const r = toImport[i];
-        const { rowNumber, errors, ...rest } = r;
+        const { rowNumber, errors, ...fields } = r;
+        // New workers start without required portal access unless the file says otherwise.
+        const rest = { portal_required: false, ...fields };
         const name = `${r.first_name} ${r.last_name}`;
         const forced = !!createRows[rowNumber] && matchesBlock(rowMatches[rowNumber] ?? []);
         try {

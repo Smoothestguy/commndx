@@ -1,0 +1,1 @@
+ALTER TABLE public.personnel ALTER COLUMN portal_required SET DEFAULT false;

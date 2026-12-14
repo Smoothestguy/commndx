@@ -127,7 +127,7 @@ export const PersonnelForm = ({ personnel, onSuccess, onCancel, defaultVendorId,
       notes: personnel?.notes || "",
       vendor_id: personnel?.employer_customer_id ? "" : personnel?.vendor_id || defaultVendorId || "",
       employer_customer_id: personnel?.employer_customer_id || "",
-      portal_required: personnel ? ((personnel as any).portal_required ?? true) : false,
+      portal_required: (personnel as any)?.portal_required ?? false,
       non_billable: personnel?.non_billable ?? false,
     },
   });

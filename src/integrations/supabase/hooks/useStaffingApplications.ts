@@ -1200,6 +1200,7 @@ async function hirePersonnel(applicant: Applicant, decision: HireDecisionResolve
     applicant_id: applicant.id,
     vendor_id: applicant.vendor_id || null,
     status: 'active' as const,
+    portal_required: false,
   };
   const { data: personnel, error } = await supabase.from("personnel").insert(payload as any).select(PERSONNEL_SAFE_COLUMNS).single();
   const dup = parseDuplicateError(error);

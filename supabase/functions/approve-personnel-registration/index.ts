@@ -229,6 +229,7 @@ Deno.serve(async (req) => {
 
       if (!linkPersonnelId && (recordType === 'personnel' || recordType === 'personnel_vendor')) {
         const insertPayload = {
+            portal_required: false,
             first_name: registration.first_name,
             last_name: registration.last_name,
             email: registration.email,
