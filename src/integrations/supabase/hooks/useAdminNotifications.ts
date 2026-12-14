@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { applyCategory, NOTIFICATIONS_PAGE_SIZE, type NotificationCategoryFilter } from "@/lib/notificationCategories";
 
 export interface AdminNotification {
   id: string;
@@ -27,21 +28,28 @@ const NOTIFICATION_REFRESH = { refetchInterval: 60_000, refetchOnWindowFocus: tr
 export const UNREAD_BADGE_CAP = 99;
 export const unreadBadge = (n: number) => (n > UNREAD_BADGE_CAP ? `${UNREAD_BADGE_CAP}+` : String(n));
 
-export function useAdminNotifications() {
+/**
+ * The newest notifications in a view (the bell uses the default: everything).
+ * The category is filtered by the server, so a category view is never limited to what the
+ * latest notifications of every kind happen to contain. The page loads further pages with useNotificationPages.
+ */
+export function useAdminNotifications({ category = "all", unreadOnly = false }: { category?: NotificationCategoryFilter; unreadOnly?: boolean } = {}) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
   const query = useQuery({
-    queryKey: ["admin-notifications", user?.id],
+    queryKey: ["admin-notifications", user?.id, "latest", category, unreadOnly],
     queryFn: async () => {
       if (!user) return [];
       
-      const { data, error } = await supabase
+      let q = supabase
         .from("admin_notifications")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", user.id);
+      if (unreadOnly) q = q.eq("is_read", false);
+      const { data, error } = await applyCategory(q, category)
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(NOTIFICATIONS_PAGE_SIZE);
 
       if (error) throw error;
       return data as AdminNotification[];
@@ -107,14 +115,18 @@ export function useMarkAllNotificationsRead() {
   const { user } = useAuth();
 
   return useMutation({
-    mutationFn: async () => {
+    // With a category, only that category's unread notifications are marked; without one, all of them (as before).
+    mutationFn: async (category: NotificationCategoryFilter | void) => {
       if (!user) return;
       
-      const { error } = await supabase
-        .from("admin_notifications")
-        .update({ is_read: true })
-        .eq("user_id", user.id)
-        .eq("is_read", false);
+      const { error } = await applyCategory(
+        supabase
+          .from("admin_notifications")
+          .update({ is_read: true })
+          .eq("user_id", user.id)
+          .eq("is_read", false),
+        category || "all",
+      );
 
       if (error) throw error;
     },

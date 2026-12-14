@@ -694,3 +694,7 @@
 - [x] Owner decisions (Dec 12, 06:38): agencies keep "Request signature"; "A few details" card redesigned (Your details + Agreements box, no pants/gear/boot, Gender label, Save and continue, Terms required before check-in); agency form last step uses the same Agreements box. Checked with made-up data at 390 and 1280, EN/ES, light and dark.
 - [ ] Not checked: the details card and check-in refusal against a live made-up assignment end to end (stubbed data only); photo capture row on the new card
 - [x] Owner feedback (Dec 12, 10:01): consents made lighter and quieter on the assignment page and the agency form's last step (no tags, no Agree to all, no box, 12px rows, Terms as one line above the button and recorded on tap). Checked with made-up data at 390 and 1280, EN/ES, light and dark.
+
+# Notification categories (owner, Dec 14 2026)
+- [x] Category chips with unread counts, server-side filtering, address-bar view, scoped "Mark … read", Load more (50), per-category empty state, bell "Onboarding (n)" shortcut.
+- Not checked: pressing "Mark onboarding read" or Delete on real notifications (the check was read-only); "Select all" covers the rows loaded so far.

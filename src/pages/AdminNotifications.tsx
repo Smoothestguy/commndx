@@ -1,5 +1,5 @@
 import { OnboardingNotificationActions } from "@/components/personnel/OnboardingDeliveryAlerts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bell, Check, CheckCheck, Trash2, ArrowLeft, Square, CheckSquare, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,15 +7,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow, format } from "date-fns";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  useAdminNotifications,
   useMarkNotificationRead,
   useMarkAllNotificationsRead,
   useDeleteNotification,
   useBulkDeleteNotifications,
   AdminNotification,
 } from "@/integrations/supabase/hooks/useAdminNotifications";
+import { useCategoryTotal, useCategoryUnreadCounts, useNotificationPages } from "@/integrations/supabase/hooks/useNotificationCategories";
+import { NOTIFICATION_CATEGORIES, categoryLabel, isCategory, type NotificationCategoryFilter } from "@/lib/notificationCategories";
 import { PageLayout } from "@/components/layout/PageLayout";
 
 function getNotificationIcon(type: string) {
@@ -146,24 +147,43 @@ function NotificationCard({
 
 export default function AdminNotifications() {
   const navigate = useNavigate();
-  const { data: notifications = [], isLoading } = useAdminNotifications();
+  // The view lives in the address (?cat=onboarding&tab=unread) so it can be bookmarked and Back restores it.
+  const [params, setParams] = useSearchParams();
+  const catParam = params.get("cat");
+  const category: NotificationCategoryFilter = isCategory(catParam) ? catParam : "all";
+  const activeTab: "all" | "unread" = params.get("tab") === "unread" ? "unread" : "all";
+  const setView = (key: "cat" | "tab", value: string) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value === "all") next.delete(key); else next.set(key, value);
+      return next;
+    });
+
+  const pages = useNotificationPages({ category, unreadOnly: activeTab === "unread" });
+  const notifications = pages.data?.pages.flat() ?? [];
+  const isLoading = pages.isLoading;
+  const unreadCounts = useCategoryUnreadCounts();
+  const { data: total } = useCategoryTotal(category);
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
   const deleteNotification = useDeleteNotification();
   const bulkDelete = useBulkDeleteNotifications();
-  const [activeTab, setActiveTab] = useState<"all" | "unread">("all");
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // A selection never carries over to another view.
+  useEffect(() => { setSelectedIds(new Set()); }, [category, activeTab]);
 
   const handleNavigate = (url: string) => {
     navigate(url);
   };
 
-  const filteredNotifications = activeTab === "unread" 
-    ? notifications.filter(n => !n.is_read)
-    : notifications;
-
-  const unreadCount = notifications.filter(n => !n.is_read).length;
+  const label = categoryLabel(category);
+  const lower = label.toLowerCase();
+  const filteredNotifications = notifications;
+  const unreadCount = unreadCounts[category] ?? 0;
+  const allUnread = unreadCounts.all ?? 0;
+  const markLabel = category === "all" ? "Mark all read" : `Mark ${lower} read`;
 
   const toggleSelect = (id: string) => {
     setSelectedIds(prev => {
@@ -186,7 +206,9 @@ export default function AdminNotifications() {
   };
 
   const handleBulkDelete = () => {
-    bulkDelete.mutate(Array.from(selectedIds), {
+    // Only what is shown in this view can be selected, so only that is deleted.
+    const shown = new Set(filteredNotifications.map(n => n.id));
+    bulkDelete.mutate(Array.from(selectedIds).filter(id => shown.has(id)), {
       onSuccess: () => {
         setSelectedIds(new Set());
         setIsSelectionMode(false);
@@ -228,28 +250,34 @@ export default function AdminNotifications() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => markAllRead.mutate()}
+          onClick={() => markAllRead.mutate(category === "all" ? undefined : category)}
           disabled={markAllRead.isPending}
+          title={markLabel}
+          aria-label={markLabel}
         >
           <CheckCheck className="h-4 w-4 sm:mr-2" />
-          <span className="hidden sm:inline">Mark all read</span>
+          <span className="hidden sm:inline">{markLabel}</span>
         </Button>
       )}
     </div>
   );
 
+  const emptyTitle = category === "all"
+    ? (activeTab === "unread" ? "No unread notifications" : "No notifications yet")
+    : (activeTab === "unread" ? `No unread ${lower} notifications` : `No ${lower} notifications`);
+
   return (
     <PageLayout 
       title="Notifications" 
-      description={unreadCount > 0 ? `${unreadCount} unread` : "All caught up!"}
+      description={allUnread > 0 ? `${allUnread} unread` : "All caught up!"}
       actions={headerActions}
     >
       <div className="space-y-4">
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "all" | "unread")}>
+        <Tabs value={activeTab} onValueChange={(v) => setView("tab", v)}>
           <div className="flex items-center justify-between gap-2">
             <TabsList>
               <TabsTrigger value="all" className="text-xs sm:text-sm">
-                All ({notifications.length})
+                All{total != null ? ` (${total})` : ""}
               </TabsTrigger>
               <TabsTrigger value="unread" className="text-xs sm:text-sm">
                 Unread ({unreadCount})
@@ -277,18 +305,51 @@ export default function AdminNotifications() {
               </Button>
             )}
           </div>
+
+          <div role="group" aria-label="Category" className="mt-3 -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {NOTIFICATION_CATEGORIES.map((c) => {
+              const n = unreadCounts[c.id];
+              const on = c.id === category;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setView("cat", c.id)}
+                  className={cn(
+                    "inline-flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  {c.label}
+                  {!!n && (
+                    <span className={cn("rounded-full px-1.5 py-0.5 text-[11px] leading-none", on ? "bg-primary-foreground/20" : "bg-muted text-foreground")}>
+                      {n}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
           
           <TabsContent value={activeTab} className="mt-4">
             {isLoading ? (
               <div className="flex items-center justify-center py-12">
                 <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full" />
               </div>
+            ) : pages.isError ? (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12 gap-3">
+                  <p className="text-sm text-muted-foreground">Notifications could not be loaded.</p>
+                  <Button variant="outline" size="sm" onClick={() => pages.refetch()}>Try again</Button>
+                </CardContent>
+              </Card>
             ) : filteredNotifications.length === 0 ? (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12">
                   <Bell className="h-12 w-12 text-muted-foreground/40 mb-4" />
                   <p className="text-lg font-medium text-muted-foreground">
-                    {activeTab === "unread" ? "No unread notifications" : "No notifications yet"}
+                    {emptyTitle}
                   </p>
                   <p className="text-sm text-muted-foreground mt-1">
                     {activeTab === "unread" ? "You're all caught up!" : "Notifications will appear here"}
@@ -309,6 +370,13 @@ export default function AdminNotifications() {
                     onToggleSelect={toggleSelect}
                   />
                 ))}
+                {pages.hasNextPage && (
+                  <div className="flex justify-center pt-2">
+                    <Button variant="outline" onClick={() => pages.fetchNextPage()} disabled={pages.isFetchingNextPage}>
+                      {pages.isFetchingNextPage ? "Loading…" : "Load more"}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </TabsContent>

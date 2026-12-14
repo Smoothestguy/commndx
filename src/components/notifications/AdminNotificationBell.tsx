@@ -10,7 +10,9 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useCategoryUnread } from "@/integrations/supabase/hooks/useNotificationCategories";
 import {
   useAdminNotifications,
   useUnreadNotificationCount,
@@ -166,6 +168,9 @@ export function AdminNotificationBell() {
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
   const deleteNotification = useDeleteNotification();
+  const [open, setOpen] = useState(false);
+  // Asked only while the bell is open; the badge itself is unchanged.
+  const { data: onboardingUnread } = useCategoryUnread("onboarding", open);
 
   // Calculate badge state based on priority
   const badgeState = useNotificationBadgeState(
@@ -183,7 +188,7 @@ export function AdminNotificationBell() {
   };
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative text-header-foreground hover:bg-sidebar-accent">
           <Bell className={cn(
@@ -228,6 +233,14 @@ export function AdminNotificationBell() {
             </Button>
           )}
         </div>
+        <Link
+          to="/notifications?cat=onboarding"
+          onClick={() => setOpen(false)}
+          className="flex min-h-9 items-center justify-between gap-2 border-b px-3 py-2 text-xs font-medium text-primary hover:bg-muted/50"
+        >
+          <span>Onboarding{onboardingUnread != null ? ` (${onboardingUnread})` : ""}</span>
+          <ExternalLink className="h-3.5 w-3.5" />
+        </Link>
         <ScrollArea className="h-[300px]">
           {isLoading ? (
             <div className="flex items-center justify-center h-full">
@@ -260,7 +273,7 @@ export function AdminNotificationBell() {
                 variant="ghost"
                 size="sm"
                 className="w-full text-xs"
-                onClick={() => navigate("/notifications")}
+                onClick={() => { setOpen(false); navigate("/notifications"); }}
               >
                 <ExternalLink className="h-3.5 w-3.5 mr-1" />
                 View all notifications
