@@ -1,4 +1,5 @@
 import { PERSONNEL_SAFE_COLUMNS } from "@/lib/personnelColumns";
+import { countByStatus } from "@/lib/personnelCounts";
 import { personnelSearchGroups } from "@/lib/personnelSearch";
 import { createPersonnelOverride, parseDuplicateError } from "@/lib/contactMatches";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -455,22 +456,14 @@ export const usePersonnelStats = () => {
     retry: 1,
     queryFn: async () => {
       const signal = AbortSignal.timeout(15000);
-      const results = await Promise.all([
-        supabase.from('personnel').select('id', { count: 'exact', head: true }).abortSignal(signal),
-        supabase.from('personnel').select('id', { count: 'exact', head: true }).eq('status','active').abortSignal(signal),
-        supabase.from('personnel').select('id', { count: 'exact', head: true }).eq('status','inactive').abortSignal(signal),
-        supabase.from('personnel').select('id', { count: 'exact', head: true }).eq('status','do_not_hire').abortSignal(signal),
+      // One small read of every status (a few hundred rows) instead of four separate counts.
+      const [people, certs] = await Promise.all([
+        supabase.from('personnel').select('status').abortSignal(signal),
         supabase.from('personnel_certifications').select('id', { count: 'exact', head: true }).gte('expiry_date',new Date().toISOString().slice(0,10)).lte('expiry_date',new Date(Date.now()+30*86400000).toISOString().slice(0,10)).abortSignal(signal),
       ]);
-      for (const result of results) if (result.error) throw result.error;
-
-      return {
-        total: results[0].count ?? 0,
-        active: results[1].count ?? 0,
-        inactive: results[2].count ?? 0,
-        doNotHire: results[3].count ?? 0,
-        expiringCerts: results[4].count ?? 0,
-      };
+      if (people.error) throw people.error;
+      if (certs.error) throw certs.error;
+      return { ...countByStatus(people.data ?? []), expiringCerts: certs.count ?? 0 };
     },
   });
 };

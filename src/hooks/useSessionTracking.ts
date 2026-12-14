@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { ownHourlyRate } from "@/lib/ownRate";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -370,11 +371,7 @@ export function useSessionTracking(externalHasAccess?: boolean, externalAccessCh
     const loadSession = async () => {
       try {
         // Fetch hourly rate from personnel table
-        const { data: personnelData } = await supabase
-          .from("personnel")
-          .select("hourly_rate")
-          .eq("user_id", user.id)
-          .maybeSingle();
+        const { data: personnelData } = await ownHourlyRate(user.id);
 
         if (personnelData?.hourly_rate) {
           setHourlyRate(Number(personnelData.hourly_rate));

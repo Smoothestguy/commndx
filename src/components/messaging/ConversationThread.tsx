@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { format, isSameDay } from "date-fns";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -8,12 +8,13 @@ import {
   useDeleteConversationMessage,
   Conversation,
 } from "@/integrations/supabase/hooks/useConversations";
+import { needsMarkRead } from "@/lib/conversationRead";
 import { useTypingIndicator, useTypingSubscription } from "@/hooks/useTypingIndicator";
 import { toast } from "sonner";
 import { MessageBubble } from "./MessageBubble";
 import { MessageInput } from "./MessageInput";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ContactAvatar } from "./ContactAvatar";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Users, Building2, User, ArrowLeft, PanelLeftClose, PanelLeftOpen, ClipboardList } from "lucide-react";
@@ -30,9 +31,8 @@ interface ConversationThreadProps {
 export function ConversationThread({ conversation, onBack, recipientPhone, onToggleSidebar, isSidebarCollapsed }: ConversationThreadProps) {
   const { user } = useAuth();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
 
-  const { data: messages, isLoading } = useConversationMessages(conversation?.id || null);
+  const { data: messages, isLoading, hasOlder, isLoadingOlder, loadOlder } = useConversationMessages(conversation?.id || null);
   const sendMessage = useSendConversationMessage();
   const markAsRead = useMarkConversationAsRead();
   const deleteMessage = useDeleteConversationMessage();
@@ -48,23 +48,40 @@ export function ConversationThread({ conversation, onBack, recipientPhone, onTog
     }
   };
 
-  // Mark as read when conversation is opened
+  // Mark as read once per opened conversation, and only when something in it is actually unread
+  // (opening an already-read thread writes nothing, so nothing is refreshed).
+  const markedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (conversation?.id) {
-      markAsRead.mutate(conversation.id);
-    }
-  }, [conversation?.id]);
+    if (!conversation?.id || !messages || markedFor.current === conversation.id) return;
+    markedFor.current = conversation.id;
+    if (needsMarkRead(conversation.unread_count, messages, user?.id)) markAsRead.mutate(conversation.id);
+  }, [conversation?.id, messages]);
 
-  // Scroll to bottom when messages change
+  const viewport = () => scrollRef.current?.querySelector<HTMLElement>('[data-radix-scroll-area-viewport]') ?? null;
+  const newestId = messages?.[messages.length - 1]?.id;
+  const oldestId = messages?.[0]?.id;
+
+  // Scroll to bottom when the thread opens or a newer message arrives (not when older ones are added above).
   useEffect(() => {
-    if (messages && messages.length > 0 && scrollRef.current) {
-      const scrollContainer = scrollRef.current.querySelector('[data-radix-scroll-area-viewport]');
-      if (scrollContainer) {
-        scrollContainer.scrollTop = scrollContainer.scrollHeight;
-        setHasScrolledToBottom(true);
-      }
-    }
-  }, [messages]);
+    const el = viewport();
+    if (el && newestId) el.scrollTop = el.scrollHeight;
+  }, [conversation?.id, newestId]);
+
+  // Older messages load when the list is scrolled to the top; the message being read stays where it was.
+  const heightBefore = useRef<number | null>(null);
+  useEffect(() => {
+    const el = viewport();
+    if (!el) return;
+    const onScroll = () => {
+      if (el.scrollTop < 80 && hasOlder && !isLoadingOlder) { heightBefore.current = el.scrollHeight; loadOlder(); }
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [conversation?.id, hasOlder, isLoadingOlder, messages === undefined]);
+  useLayoutEffect(() => {
+    const el = viewport();
+    if (el && heightBefore.current != null) { el.scrollTop += el.scrollHeight - heightBefore.current; heightBefore.current = null; }
+  }, [oldestId]);
 
   const handleSendMessage = async (content: string, sendViaSMS?: boolean) => {
     if (!conversation) return;
@@ -167,17 +184,13 @@ export function ConversationThread({ conversation, onBack, recipientPhone, onTog
             {isSidebarCollapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
           </Button>
         )}
-        <Avatar className="h-10 w-10">
-          {conversation.other_participant_photo_url && (
-            <AvatarImage
-              src={conversation.other_participant_photo_url}
-              alt={conversation.other_participant_name || ""}
-            />
-          )}
-          <AvatarFallback className="bg-primary/10 text-primary">
-            {getInitials(conversation.other_participant_name)}
-          </AvatarFallback>
-        </Avatar>
+        <ContactAvatar
+          className="h-10 w-10"
+          photo={conversation.other_participant_photo_url}
+          name={conversation.other_participant_name}
+          initials={getInitials(conversation.other_participant_name)}
+          fallbackClassName="bg-primary/10 text-primary"
+        />
 
         <div className="flex-1 min-w-0">
           <h2 className="font-semibold truncate">{conversation.other_participant_name}</h2>

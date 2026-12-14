@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, FileText, ImageOff, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { cachedSignedUrl, signedDisplayUrl } from "@/lib/signedUrlBatch";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
@@ -10,16 +11,15 @@ export interface MessageMediaItem {
   size?: number;
 }
 
+// Display links are signed together (one request for every attachment shown) and remembered for 55 minutes.
 function useSignedUrl(path: string) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(() => cachedSignedUrl("sms-media", path));
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    supabase.storage.from("sms-media").createSignedUrl(path, 3600).then(({ data, error }) => {
-      if (!active) return;
-      if (error || !data?.signedUrl) setFailed(true);
-      else setUrl(data.signedUrl);
-    });
+    signedDisplayUrl("sms-media", path)
+      .then((signed) => { if (!active) return; if (signed) setUrl(signed); else setFailed(true); })
+      .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [path]);
   return { url, failed };

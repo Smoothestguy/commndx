@@ -31,9 +31,9 @@ export function OnboardingReminderDialog({
   open,
   onOpenChange,
 }: OnboardingReminderDialogProps) {
-  const { data: everyone, isLoading } = useIncompleteOnboardingPersonnel();
+  const { data: everyone, isLoading } = useIncompleteOnboardingPersonnel(open);
   // Agency workers never do FRG onboarding, so they are not "incomplete" and never get this reminder.
-  const kinds = usePersonKinds().data;
+  const kinds = usePersonKinds(open).data;
   const personnel = everyone?.filter((p) => kinds?.[p.id]?.kind !== 'agency');
   const sendBulkSMS = useSendBulkSMS();
 

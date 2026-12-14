@@ -15,20 +15,23 @@ export function useApplicantCertSummary(applicantIds: (string | null | undefined
     staleTime: 5 * 60 * 1000,
     queryFn: async (): Promise<CertSummaryMap> => {
       const out: CertSummaryMap = {};
-      for (let i = 0; i < ids.length; i += 150) {
-        const { data, error } = await supabase
-          .from("applicant_certifications")
-          .select("applicant_id, cert_type, other_label")
-          .in("applicant_id", ids.slice(i, i + 150));
+      // A long list (the whole applicant pool) reads the table in pages instead of nine id-filtered requests in a row.
+      const wanted = new Set(ids);
+      const whole = ids.length > 300;
+      for (let i = 0; ; i += whole ? 1000 : 150) {
+        if (!whole && i >= ids.length) break;
+        const base = supabase.from("applicant_certifications").select("applicant_id, cert_type, other_label");
+        const { data, error } = whole ? await base.order("id").range(i, i + 999) : await base.in("applicant_id", ids.slice(i, i + 150));
         if (error) throw error;
         for (const c of data ?? []) {
-          if (!c.applicant_id) continue;
+          if (!c.applicant_id || !wanted.has(c.applicant_id)) continue;
           const label = c.cert_type === "Other" && c.other_label ? c.other_label : c.cert_type;
           const cur = (out[c.applicant_id] ??= { count: 0, types: [], forklift: false });
           cur.count += 1;
           if (label && !cur.types.includes(label)) cur.types.push(label);
           if (/forklift/i.test(`${c.cert_type} ${c.other_label ?? ""}`)) cur.forklift = true;
         }
+        if (whole && (data?.length ?? 0) < 1000) break;
       }
       return out;
     },

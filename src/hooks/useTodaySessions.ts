@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { sharedRequest } from "@/lib/sharedRequest";
+import { ownHourlyRate } from "@/lib/ownRate";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -40,11 +42,7 @@ export function useTodaySessions(externalHasAccess?: boolean, externalAccessChec
     if (!user) return;
 
     const fetchRate = async () => {
-      const { data } = await supabase
-        .from("personnel")
-        .select("hourly_rate")
-        .eq("user_id", user.id)
-        .maybeSingle();
+      const { data } = await ownHourlyRate(user.id);
 
       if (data?.hourly_rate) {
         setHourlyRate(Number(data.hourly_rate));
@@ -65,12 +63,13 @@ export function useTodaySessions(externalHasAccess?: boolean, externalAccessChec
       try {
         const startOfToday = getStartOfToday();
 
-        const { data, error } = await supabase
+        // The header timer and the phone card both show today's sessions: one request serves both.
+        const { data, error } = await sharedRequest(`today-sessions:${user.id}:${startOfToday}`, 5_000, () => supabase
           .from("user_work_sessions")
           .select("session_start, session_end, is_active, total_idle_seconds")
           .eq("user_id", user.id)
           .gte("session_start", startOfToday)
-          .order("session_start", { ascending: true });
+          .order("session_start", { ascending: true }));
 
         if (error) throw error;
         setTodaySessions(data || []);
@@ -83,8 +82,11 @@ export function useTodaySessions(externalHasAccess?: boolean, externalAccessChec
     fetchTodaySessions();
 
     // Refresh sessions every 30 seconds to catch any new data
-    const interval = setInterval(fetchTodaySessions, 30000);
-    return () => clearInterval(interval);
+    // Not while the tab is in the background; it catches up when the tab is shown again.
+    const interval = setInterval(() => { if (!document.hidden) void fetchTodaySessions(); }, 30000);
+    const onShow = () => { if (!document.hidden) void fetchTodaySessions(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => { clearInterval(interval); document.removeEventListener("visibilitychange", onShow); };
   }, [accessChecked, hasAccess, user]);
 
   // Tick every second to update computed values for active sessions

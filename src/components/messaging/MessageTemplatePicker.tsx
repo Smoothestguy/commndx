@@ -17,7 +17,7 @@ interface Props {
 export function MessageTemplatePicker({ onInsert, disabled, size = "icon" }: Props) {
   const [open, setOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
-  const { data: templates, isLoading } = useMessageTemplates(false);
+  const { data: templates, isLoading } = useMessageTemplates(false, open);
   const { isAdmin, isManager } = useUserRole();
   const canManage = isAdmin || isManager;
 

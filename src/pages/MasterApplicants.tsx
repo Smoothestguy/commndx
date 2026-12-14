@@ -69,7 +69,7 @@ const useMasterApplicants = () =>
       }
       for (let offset=0; ;offset+=500) {
         const {data,error}=await supabase.from('applications').select(`
-          applicant_id, created_at, submitted_at, answers, job_posting_id,
+          id, applicant_id, created_at, submitted_at, job_posting_id,
           job_postings (
             id,
             project_task_orders ( title, projects:project_id (name) )
@@ -78,6 +78,18 @@ const useMasterApplicants = () =>
         .order('created_at',{ascending:false}).order('id').range(offset,offset+499);
         if(error)throw error; apps.push(...(data??[])); if((data??[]).length<500)break;
       }
+
+      // Form answers are large (about 3 MB for the whole pool) and are only read to find a home state for
+      // applicants whose own state field is empty or unreadable, so they are fetched for those applicants only.
+      const noState = new Set(applicants.filter((a) => !recruitingState(a.state)).map((a) => a.id as string));
+      const needAnswers = apps.filter((a) => noState.has(a.applicant_id)).map((a) => a.id as string);
+      const answersById = new Map<string, any>();
+      for (let i = 0; i < needAnswers.length; i += 100) {
+        const { data, error } = await supabase.from('applications').select('id, answers').in('id', needAnswers.slice(i, i + 100));
+        if (error) throw error;
+        for (const row of data ?? []) answersById.set(row.id, row.answers);
+      }
+      for (const a of apps) a.answers = answersById.get(a.id) ?? null;
 
       const byApplicant = new Map<string, { count: number; last?: any; state?: string }>();
       for (const a of ((apps ?? []) as any[]).sort((a,b) => submissionTime(b).localeCompare(submissionTime(a)))) {

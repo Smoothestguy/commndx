@@ -10,8 +10,9 @@ export interface IncompleteOnboardingPersonnel {
   onboarding_status: string | null;
 }
 
-export function useIncompleteOnboardingPersonnel() {
+export function useIncompleteOnboardingPersonnel(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["personnel", "incomplete-onboarding"],
     queryFn: async () => {
       const { data, error } = await supabase

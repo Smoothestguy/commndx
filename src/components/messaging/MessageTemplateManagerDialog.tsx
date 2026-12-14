@@ -49,7 +49,7 @@ const empty: FormState = {
 };
 
 export function MessageTemplateManagerDialog({ open, onOpenChange }: Props) {
-  const { data: templates, isLoading } = useMessageTemplates(true);
+  const { data: templates, isLoading } = useMessageTemplates(true, open);
   const upsert = useUpsertMessageTemplate();
   const del = useDeleteMessageTemplate();
   const { toast } = useToast();

@@ -14,6 +14,7 @@ import { lovable } from "@/integrations/lovable";
 import { useNavigate } from "react-router-dom";
 import { isNetworkError } from "@/utils/authNetwork";
 import { clearSignedUrlCache } from "@/lib/signedUrlBatch";
+import { clearSharedRequests } from "@/lib/sharedRequest";
 
 // Timeout wrapper for promises
 const withTimeout = <T,>(promise: Promise<T>, ms: number, message: string): Promise<T> => {
@@ -313,6 +314,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const currentUserId = user?.id;
 
     await supabase.auth.signOut();
+    clearSharedRequests();
     clearSignedUrlCache(); // remembered photo links belong to the session that asked for them
     await logAuthEvent("sign_out", currentEmail, currentUserId, true);
     navigate("/auth");

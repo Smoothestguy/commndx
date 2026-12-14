@@ -3,7 +3,7 @@ import { format, isToday, isYesterday } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useDeleteConversation, Conversation } from "@/integrations/supabase/hooks/useConversations";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ContactAvatar } from "./ContactAvatar";
 import { Badge } from "@/components/ui/badge";
 import { MessageSquare, User, Users, Building2, Trash2, Search, ClipboardList, UserCircle2 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -169,17 +169,13 @@ export function ConversationList({
               )}
             >
               {/* Column 1: Avatar - fixed 48px */}
-              <Avatar className="h-12 w-12">
-                {conversation.other_participant_photo_url && (
-                  <AvatarImage
-                    src={conversation.other_participant_photo_url}
-                    alt={conversation.other_participant_name || ""}
-                  />
-                )}
-                <AvatarFallback className="bg-[#007AFF]/10 text-[#007AFF] text-sm font-medium">
-                  {getInitials(conversation.other_participant_name)}
-                </AvatarFallback>
-              </Avatar>
+              <ContactAvatar
+                className="h-12 w-12"
+                photo={conversation.other_participant_photo_url}
+                name={conversation.other_participant_name}
+                initials={getInitials(conversation.other_participant_name)}
+                fallbackClassName="bg-[#007AFF]/10 text-[#007AFF] text-sm font-medium"
+              />
 
 
               {/* Column 2: Name + Preview - takes remaining space, truncates */}

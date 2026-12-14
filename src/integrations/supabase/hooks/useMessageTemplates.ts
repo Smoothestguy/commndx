@@ -6,16 +6,22 @@ export type MessageTemplate = Database["public"]["Tables"]["message_templates"][
 export type MessageTemplateInsert = Database["public"]["Tables"]["message_templates"]["Insert"];
 export type MessageTemplateUpdate = Database["public"]["Tables"]["message_templates"]["Update"];
 
-export function useMessageTemplates(includeInactive: boolean = false) {
+export const MESSAGE_TEMPLATES_KEY = ["message-templates"] as const;
+const TEMPLATES_STALE_MS = 30 * 60_000;
+const activeOnly = (rows: MessageTemplate[]) => rows.filter((t) => t.is_active);
+
+/** One shared list for every screen (kept 30 minutes; saving a template refreshes it). `enabled` lets a closed picker ask nothing. */
+export function useMessageTemplates(includeInactive: boolean = false, enabled = true) {
   return useQuery({
-    queryKey: ["message-templates", { includeInactive }],
+    queryKey: MESSAGE_TEMPLATES_KEY,
+    enabled,
+    staleTime: TEMPLATES_STALE_MS,
     queryFn: async () => {
-      let q = supabase.from("message_templates").select("*").order("category").order("sort_order");
-      if (!includeInactive) q = q.eq("is_active", true);
-      const { data, error } = await q;
+      const { data, error } = await supabase.from("message_templates").select("*").order("category").order("sort_order");
       if (error) throw error;
       return (data ?? []) as MessageTemplate[];
     },
+    select: includeInactive ? undefined : activeOnly,
   });
 }
 

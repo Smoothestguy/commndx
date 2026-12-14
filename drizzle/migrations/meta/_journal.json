@@ -1443,6 +1443,13 @@
       "when": 1797255147541,
       "tag": "0205_personnel_portal_required_default_false",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1797258285568,
+      "tag": "0206_speed_pass2_conversations_and_indexes",
+      "breakpoints": true
     }
   ]
 }

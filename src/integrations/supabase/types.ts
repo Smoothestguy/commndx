@@ -18440,6 +18440,54 @@ export type Database = {
         }
         Returns: string
       }
+      conversation_list_for_user: {
+        Args: { p_all?: boolean }
+        Returns: {
+          created_at: string
+          id: string
+          is_owned_by_me: boolean
+          last_message_at: string
+          last_message_preview: string
+          other_id: string
+          other_name: string
+          other_photo: string
+          other_type: string
+          owner_id: string
+          owner_name: string
+          participant_1_id: string
+          participant_1_type: string
+          participant_2_id: string
+          participant_2_type: string
+          unread_count: number
+          updated_at: string
+        }[]
+      }
+      conversation_messages_page: {
+        Args: {
+          p_before?: string
+          p_before_id?: string
+          p_conversation_id: string
+          p_limit?: number
+        }
+        Returns: {
+          content: string
+          conversation_id: string
+          created_at: string
+          delivered_at: string
+          error_code: string
+          error_message: string
+          failed_at: string
+          id: string
+          message_type: string
+          metadata: Json
+          read_at: string
+          retry_count: number
+          sender_id: string
+          sender_name: string
+          sender_type: string
+          status: string
+        }[]
+      }
       correct_asset_placement_dates: {
         Args: {
           p_assignment_id: string

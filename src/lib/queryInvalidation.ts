@@ -22,13 +22,13 @@ const ENTITY_KEYS: Record<Entity, RegExp> = {
   vendors: /^vendors?$|^vendor-(search|documents|invitation|onboarding|hiring|purchase)|^current-(vendor|subcontractor)$|^project-vendor|^event-vendor|^asset-rental-vendors$|^personnel-(by|for)-vendor$|^agency-(accounts|labels)$/,
   vendorBills: /bill/,
   customers: /customer/,
-  notifications: /^admin-notifications|^unread-count$|^mobile-approvals$/,
+  notifications: /^admin-notifications|^mobile-approvals$/,
   estimates: /estimate/,
   changeOrders: /change[-_]orders?|^co[-_]approval/,
   jobOrders: /job[-_]orders?|^project-rooms$|^room-scope-summary$/,
   applications: /applica|^job-posting|^open-postings$|^stale-|^invite-|^recruiting-metrics$|^watchdog-|^duplicate|^quick-apply-stats$|^requests-needing-site$|^project-recruiting-kpi$/,
   assets: /asset/,
-  messages: /^messages$|^conversation|^message-|^applicant-messages$|^site-texts$|^project-customer-messages$|^personnel-communication-log$/,
+  messages: /^messages$|^conversation|^applicant-messages$|^site-texts$|^project-customer-messages$|^personnel-communication-log$/,
 };
 
 export const ENTITIES = Object.keys(ENTITY_KEYS) as Entity[];
@@ -45,6 +45,14 @@ const matchesAny = (root: unknown, entities: Entity[]) => typeof root === "strin
 /** Refresh every list that shows this kind of record. Use this in new saves instead of naming single lists. */
 export function invalidateEntity(client: QueryClient, ...entities: Entity[]) {
   return rawInvalidate(client)({ predicate: (q) => matchesAny(q.queryKey[0], entities) });
+}
+
+/**
+ * Refresh exactly the lists under this name and nothing else. For live traffic (a message arriving, a thread being
+ * read), where widening to every list of the same kind would reload the bell, templates and contact look-ups.
+ */
+export function refreshOnly(client: QueryClient, queryKey: readonly unknown[]) {
+  return rawInvalidate(client)({ queryKey: [...queryKey] });
 }
 
 const RAW = Symbol("rawInvalidate");

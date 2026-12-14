@@ -1,7 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { refreshOnly } from "@/lib/queryInvalidation";
+import { markReadInList, participantLabel, totalUnread } from "@/lib/conversationRead";
 
 export interface Conversation {
   id: string;
@@ -43,343 +45,169 @@ export interface ConversationMessage {
   sender_name?: string;
 }
 
+/** How many messages a thread loads at a time (newest first; older ones load when scrolling up). */
+export const THREAD_PAGE = 50;
+const LIST_STALE_MS = 60_000;
+
+type ListRow = {
+  id: string; participant_1_type: string; participant_1_id: string; participant_2_type: string; participant_2_id: string;
+  last_message_at: string | null; last_message_preview: string | null; created_at: string; updated_at: string;
+  other_type: string; other_id: string; other_name: string | null; other_photo: string | null; unread_count: number;
+  owner_id: string; owner_name: string | null; is_owned_by_me: boolean;
+};
+export type ConversationWithOwner = Conversation & { owner_id?: string; owner_name?: string; is_owned_by_me?: boolean };
+
+
+/** One request for the whole list: names, photos, last message and unread counts come back together. */
+async function fetchConversationList(all: boolean): Promise<ConversationWithOwner[]> {
+  const { data, error } = await (supabase as any).rpc("conversation_list_for_user", { p_all: all });
+  if (error) throw error;
+  return ((data ?? []) as ListRow[]).map((r) => ({
+    id: r.id,
+    participant_1_type: r.participant_1_type as Conversation["participant_1_type"], participant_1_id: r.participant_1_id,
+    participant_2_type: r.participant_2_type as Conversation["participant_2_type"], participant_2_id: r.participant_2_id,
+    last_message_at: r.last_message_at, last_message_preview: r.last_message_preview, created_at: r.created_at, updated_at: r.updated_at,
+    other_participant_name: participantLabel(r.other_type, r.other_name, all),
+    other_participant_type: r.other_type,
+    other_participant_photo_url: r.other_photo ?? null,
+    unread_count: all ? 0 : r.unread_count || 0,
+    ...(all ? { owner_id: r.owner_id, owner_name: participantLabel(r.participant_1_type, r.owner_name, true), is_owned_by_me: r.is_owned_by_me } : {}),
+  }));
+}
+
+const myListKey = (uid: string | undefined) => ["conversations", uid] as const;
+const ALL_LIST_KEY = ["conversations", "all"] as const;
+const byNewest = (a: Conversation, b: Conversation) => (b.last_message_at ?? "").localeCompare(a.last_message_at ?? "") || 0;
+const refresh = (qc: QueryClient, queryKey: readonly unknown[]) => refreshOnly(qc, queryKey);
+
+// One live channel per signed-in user for the three conversation tables, shared by every screen that shows
+// conversations (list, thread, unread badge). Changes are written straight into the cached list where the event
+// carries everything needed; only a new conversation or a new message asks the server again, at most once per burst.
+let live: { uid: string; users: number; stop: () => void } | null = null;
+const queued = new Map<string, ReturnType<typeof setTimeout>>();
+function soon(key: string, run: () => void, ms = 400) {
+  if (queued.has(key)) return;
+  queued.set(key, setTimeout(() => { queued.delete(key); run(); }, ms));
+}
+
+function startLive(uid: string, qc: QueryClient) {
+  const patchLists = (id: string, patch: (c: ConversationWithOwner) => ConversationWithOwner): boolean => {
+    let found = false;
+    for (const key of [myListKey(uid), ALL_LIST_KEY]) {
+      qc.setQueryData<ConversationWithOwner[]>(key, (list) => {
+        if (!list?.some((c) => c.id === id)) return list;
+        found = true;
+        return list.map((c) => (c.id === id ? patch(c) : c)).sort(byNewest);
+      });
+    }
+    return found;
+  };
+  const reloadLists = () => soon("lists", () => void refresh(qc, ["conversations"]));
+  const channel = supabase
+    .channel(`conversations-live-${uid}-${Math.random().toString(36).slice(2)}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, (payload) => {
+      const row = payload.new as { id?: string; last_message_at?: string | null; last_message_preview?: string | null; updated_at?: string } | null;
+      if (payload.eventType !== "UPDATE" || !row?.id) return reloadLists();
+      const known = patchLists(row.id, (c) => ({ ...c, last_message_at: row.last_message_at ?? null, last_message_preview: row.last_message_preview ?? null, updated_at: row.updated_at ?? c.updated_at }));
+      if (!known) reloadLists();
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "conversation_participants" }, (payload) => {
+      const row = (payload.eventType === "DELETE" ? payload.old : payload.new) as { conversation_id?: string; participant_type?: string; participant_id?: string; unread_count?: number } | null;
+      if (payload.eventType === "DELETE") return reloadLists();
+      if (row?.participant_type !== "user" || row.participant_id !== uid || !row.conversation_id) return;
+      const known = qc.getQueryData<ConversationWithOwner[]>(myListKey(uid))?.some((c) => c.id === row.conversation_id);
+      if (!known) return reloadLists();
+      qc.setQueryData<ConversationWithOwner[]>(myListKey(uid), (list) => list?.map((c) => (c.id === row.conversation_id ? { ...c, unread_count: row.unread_count || 0 } : c)));
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "conversation_messages" }, (payload) => {
+      const row = payload.new as (Partial<ConversationMessage> & { id?: string; conversation_id?: string }) | null;
+      if (payload.eventType === "UPDATE" && row?.id && row.conversation_id) {
+        // Read receipts, delivery and failure states: update the message in place, no reload.
+        const key = ["conversation-messages", row.conversation_id];
+        if (!qc.getQueryData(key)) return;
+        qc.setQueryData<InfiniteData<ConversationMessage[]>>(key, (d) => d && ({ ...d, pages: d.pages.map((pg) => pg.map((m) => (m.id === row.id ? { ...m, ...row, sender_name: m.sender_name } as ConversationMessage : m))) }));
+        return;
+      }
+      const conversationId = row?.conversation_id ?? (payload.old as { conversation_id?: string } | null)?.conversation_id;
+      if (conversationId) soon(`thread:${conversationId}`, () => void refresh(qc, ["conversation-messages", conversationId]));
+      else soon("threads", () => void refresh(qc, ["conversation-messages"]));
+    })
+    .subscribe();
+  return () => { void supabase.removeChannel(channel); };
+}
+
+function useConversationLive() {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const uid = user?.id;
+  useEffect(() => {
+    if (!uid) return;
+    if (live && live.uid !== uid) { live.stop(); live = null; }
+    if (!live) live = { uid, users: 0, stop: startLive(uid, qc) };
+    const mine = live;
+    mine.users++;
+    return () => {
+      mine.users--;
+      // Wait a moment before closing: moving between screens unmounts one user of the channel and mounts the next.
+      setTimeout(() => { if (mine.users === 0 && live === mine) { mine.stop(); live = null; } }, 2_000);
+    };
+  }, [uid, qc]);
+}
+
 export function useConversations() {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
-
-  const query = useQuery({
-    queryKey: ["conversations", user?.id],
-    queryFn: async () => {
-      if (!user) return [];
-
-      // Get conversations where the user has a participant row. This supports
-      // shared inbox conversations routed to multiple internal users.
-      const { data: conversations, error } = await supabase
-        .from("conversations")
-        .select(`
-          *,
-          conversation_participants!inner (
-            unread_count,
-            participant_type,
-            participant_id
-          )
-        `)
-        .eq("conversation_participants.participant_type", "user")
-        .eq("conversation_participants.participant_id", user.id)
-        .order("last_message_at", { ascending: false, nullsFirst: false });
-
-      if (error) throw error;
-
-      // Enrich with participant names: one lookup per kind of participant, never one per conversation
-      // (a full inbox used to fire ~100 requests on every screen and held every other request back).
-      const others = (conversations || []).map((conv) => {
-        const isParticipant1 = conv.participant_1_type === "user" && conv.participant_1_id === user.id;
-        const isParticipant2 = conv.participant_2_type === "user" && conv.participant_2_id === user.id;
-        let otherType = isParticipant1 ? conv.participant_2_type : conv.participant_1_type;
-        let otherId = isParticipant1 ? conv.participant_2_id : conv.participant_1_id;
-        if (!isParticipant1 && !isParticipant2) {
-          if (conv.participant_1_type !== "user") {
-            otherType = conv.participant_1_type;
-            otherId = conv.participant_1_id;
-          } else if (conv.participant_2_type !== "user") {
-            otherType = conv.participant_2_type;
-            otherId = conv.participant_2_id;
-          }
-        }
-        return { otherType, otherId };
-      });
-      const idsOf = (type: string) => [...new Set(others.filter((o) => o.otherType === type && o.otherId).map((o) => o.otherId as string))];
-      const byId = async (source: "profiles" | "personnel" | "customers" | "applicants", columns: string, ids: string[]) => {
-        const out = new Map<string, any>();
-        for (let i = 0; i < ids.length; i += 150) {
-          const { data } = await (supabase as any).from(source).select(columns).in("id", ids.slice(i, i + 150));
-          for (const row of data ?? []) out.set(row.id, row);
-        }
-        return out;
-      };
-      const [profiles, people, customers, applicants] = await Promise.all([
-        byId("profiles", "id, first_name, last_name", idsOf("user")),
-        byId("personnel", "id, first_name, last_name, photo_url", idsOf("personnel")),
-        byId("customers", "id, name", idsOf("customer")),
-        byId("applicants", "id, first_name, last_name, photo_url", idsOf("applicant")),
-      ]);
-      const enrichedConversations = (conversations || []).map((conv, i) => {
-        const { otherType, otherId } = others[i];
-        let otherName = "Unknown";
-        let otherPhotoUrl: string | null = null;
-        if (otherType === "user") {
-          const profile = profiles.get(otherId);
-          if (profile) otherName = `${profile.first_name} ${profile.last_name}`.trim() || "Unknown User";
-        } else if (otherType === "personnel") {
-          const person = people.get(otherId);
-          if (person) { otherName = `${person.first_name} ${person.last_name}`.trim(); otherPhotoUrl = person.photo_url || null; }
-        } else if (otherType === "customer") {
-          const customer = customers.get(otherId);
-          if (customer) otherName = customer.name;
-        } else if (otherType === "applicant") {
-          const applicant = applicants.get(otherId);
-          if (applicant) { otherName = `${applicant.first_name} ${applicant.last_name}`.trim(); otherPhotoUrl = applicant.photo_url || null; }
-        }
-        const participantRecord = conv.conversation_participants?.find(
-          (p: any) => p.participant_type === "user" && p.participant_id === user.id
-        );
-        return {
-          ...conv,
-          other_participant_name: otherName,
-          other_participant_type: otherType,
-          other_participant_photo_url: otherPhotoUrl,
-          unread_count: participantRecord?.unread_count || 0,
-        };
-      });
-
-      return enrichedConversations as Conversation[];
-    },
+  useConversationLive();
+  return useQuery({
+    queryKey: myListKey(user?.id),
+    queryFn: () => fetchConversationList(false) as Promise<Conversation[]>,
     enabled: !!user,
+    staleTime: LIST_STALE_MS,
   });
-
-  // Set up realtime subscription for conversations
-  useEffect(() => {
-    if (!user) return;
-
-    const channel = supabase
-      .channel(`conversations-changes-${user.id}-${Math.random().toString(36).slice(2)}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "conversations",
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["conversations"] });
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "conversation_participants",
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["conversations"] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user, queryClient]);
-
-  return query;
 }
 
 /**
  * Admin/manager view of ALL conversations (no participant filter).
- * RLS gates access; only render for admin/manager.
+ * The server's access rules decide what comes back; only render for admin/manager.
  */
 export function useAllConversations(enabled: boolean = true) {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
-
-  const query = useQuery({
-    queryKey: ["conversations", "all"],
-    queryFn: async () => {
-      const { data: conversations, error } = await supabase
-        .from("conversations")
-        .select("*")
-        .order("last_message_at", { ascending: false, nullsFirst: false });
-
-      if (error) throw error;
-
-      const userIds = new Set<string>();
-      const personnelIds = new Set<string>();
-      const customerIds = new Set<string>();
-      const applicantIds = new Set<string>();
-      (conversations || []).forEach((c) => {
-        [
-          [c.participant_1_type, c.participant_1_id],
-          [c.participant_2_type, c.participant_2_id],
-        ].forEach(([t, id]) => {
-          if (!id) return;
-          if (t === "user") userIds.add(id as string);
-          else if (t === "personnel") personnelIds.add(id as string);
-          else if (t === "customer") customerIds.add(id as string);
-          else if (t === "applicant") applicantIds.add(id as string);
-        });
-      });
-
-      const [profilesRes, personnelRes, customersRes, applicantsRes] = await Promise.all([
-        userIds.size
-          ? supabase.from("profiles").select("id, first_name, last_name").in("id", Array.from(userIds))
-          : Promise.resolve({ data: [] as any[] }),
-        personnelIds.size
-          ? supabase.from("personnel").select("id, first_name, last_name, photo_url").in("id", Array.from(personnelIds))
-          : Promise.resolve({ data: [] as any[] }),
-        customerIds.size
-          ? supabase.from("customers").select("id, name").in("id", Array.from(customerIds))
-          : Promise.resolve({ data: [] as any[] }),
-        applicantIds.size
-          ? supabase.from("applicants").select("id, first_name, last_name, photo_url").in("id", Array.from(applicantIds))
-          : Promise.resolve({ data: [] as any[] }),
-      ]);
-
-      const profileMap = new Map<string, string>((profilesRes.data || []).map((p: any) => [p.id, `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim() || "Unknown User"]));
-      const personnelMap = new Map<string, { name: string; photo: string | null }>((personnelRes.data || []).map((p: any) => [p.id, { name: `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim(), photo: p.photo_url || null }]));
-      const customerMap = new Map<string, string>((customersRes.data || []).map((c: any) => [c.id, c.name]));
-      const applicantMap = new Map<string, { name: string; photo: string | null }>((applicantsRes.data || []).map((a: any) => [a.id, { name: `${a.first_name ?? ""} ${a.last_name ?? ""}`.trim(), photo: a.photo_url || null }]));
-
-      const resolve = (type: string, id: string): { name: string; photo: string | null } => {
-        if (type === "user") return { name: profileMap.get(id) || "Unknown User", photo: null };
-        if (type === "personnel") return personnelMap.get(id) || { name: "Unknown", photo: null };
-        if (type === "customer") return { name: customerMap.get(id) || "Unknown", photo: null };
-        if (type === "applicant") return applicantMap.get(id) || { name: "Unknown", photo: null };
-        return { name: "Unknown", photo: null };
-      };
-
-      return (conversations || []).map((conv) => {
-        const isMineP1 = conv.participant_1_type === "user" && conv.participant_1_id === user?.id;
-        let otherType = conv.participant_2_type;
-        let otherId = conv.participant_2_id;
-        if (conv.participant_1_type !== "user") {
-          otherType = conv.participant_1_type;
-          otherId = conv.participant_1_id;
-        }
-        const other = resolve(otherType, otherId);
-        const owner = resolve(conv.participant_1_type, conv.participant_1_id);
-        return {
-          ...conv,
-          other_participant_name: other.name,
-          other_participant_type: otherType,
-          other_participant_photo_url: other.photo,
-          unread_count: 0,
-          owner_id: conv.participant_1_id,
-          owner_name: owner.name,
-          is_owned_by_me: isMineP1,
-        } as Conversation & { owner_id: string; owner_name: string; is_owned_by_me: boolean };
-      });
-    },
+  useConversationLive();
+  return useQuery({
+    queryKey: ALL_LIST_KEY,
+    queryFn: () => fetchConversationList(true),
     enabled: enabled && !!user,
+    staleTime: LIST_STALE_MS,
   });
-
-  useEffect(() => {
-    if (!enabled || !user) return;
-    const channel = supabase
-      .channel(`all-conversations-${user.id}-${Math.random().toString(36).slice(2)}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, () => {
-        queryClient.invalidateQueries({ queryKey: ["conversations", "all"] });
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_messages" }, () => {
-        queryClient.invalidateQueries({ queryKey: ["conversations", "all"] });
-      })
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [enabled, user, queryClient]);
-
-  return query;
 }
 
+type ThreadCursor = { at: string; id: string } | null;
+
+/** The newest THREAD_PAGE messages of a thread, oldest first; `loadOlder` adds the page before them. */
 export function useConversationMessages(conversationId: string | null) {
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-
-  const query = useQuery({
+  useConversationLive();
+  const query = useInfiniteQuery({
     queryKey: ["conversation-messages", conversationId],
-    queryFn: async () => {
-      if (!conversationId) return [];
-
-      const { data: messages, error } = await supabase
-        .from("conversation_messages")
-        .select("*")
-        .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
-
+    initialPageParam: null as ThreadCursor,
+    queryFn: async ({ pageParam }) => {
+      const { data, error } = await (supabase as any).rpc("conversation_messages_page", {
+        p_conversation_id: conversationId, p_limit: THREAD_PAGE, p_before: pageParam?.at ?? null, p_before_id: pageParam?.id ?? null,
+      });
       if (error) throw error;
-
-      // Enrich with sender names
-      const enrichedMessages = await Promise.all(
-        (messages || []).map(async (msg) => {
-          let senderName = "Unknown";
-
-          if (msg.sender_type === "user") {
-            const { data: profile } = await supabase
-              .from("profiles")
-              .select("first_name, last_name")
-              .eq("id", msg.sender_id)
-              .maybeSingle();
-            if (profile) {
-              senderName = `${profile.first_name} ${profile.last_name}`.trim() || "Unknown User";
-            }
-          } else if (msg.sender_type === "personnel") {
-            const { data: personnel } = await supabase
-              .from("personnel")
-              .select("first_name, last_name")
-              .eq("id", msg.sender_id)
-              .maybeSingle();
-            if (personnel) {
-              senderName = `${personnel.first_name} ${personnel.last_name}`.trim();
-            }
-          } else if (msg.sender_type === "customer") {
-            const { data: customer } = await supabase
-              .from("customers")
-              .select("name")
-              .eq("id", msg.sender_id)
-              .maybeSingle();
-            if (customer) {
-              senderName = customer.name;
-            }
-          } else if (msg.sender_type === "applicant") {
-            const { data: applicant } = await supabase
-              .from("applicants")
-              .select("first_name, last_name")
-              .eq("id", msg.sender_id)
-              .maybeSingle();
-            if (applicant) {
-              senderName = `${applicant.first_name} ${applicant.last_name}`.trim();
-            }
-          }
-
-          return {
-            ...msg,
-            sender_name: senderName,
-          };
-        })
-      );
-
-      return enrichedMessages as ConversationMessage[];
+      return (data ?? []) as ConversationMessage[]; // newest first
     },
+    getNextPageParam: (last): ThreadCursor | undefined =>
+      last.length < THREAD_PAGE ? undefined : { at: last[last.length - 1].created_at, id: last[last.length - 1].id },
     enabled: !!conversationId,
+    staleTime: LIST_STALE_MS,
   });
-
-  // Set up realtime subscription for messages
-  useEffect(() => {
-    if (!conversationId) return;
-
-    const channel = supabase
-      .channel(`conversation-messages-${conversationId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "conversation_messages",
-          filter: `conversation_id=eq.${conversationId}`,
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["conversation-messages", conversationId] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [conversationId, queryClient]);
-
-  return query;
+  const data = useMemo(() => (query.data ? query.data.pages.flat().reverse() : undefined), [query.data]);
+  return {
+    data,
+    isLoading: query.isLoading,
+    hasOlder: !!query.hasNextPage,
+    isLoadingOlder: query.isFetchingNextPage,
+    loadOlder: () => { if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage(); },
+  };
 }
 
 export function useSendConversationMessage() {
@@ -483,9 +311,8 @@ export function useSendConversationMessage() {
       return { ...data, smsFailure };
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["conversation-messages", variables.conversationId] });
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      queryClient.invalidateQueries({ queryKey: ["conversations", "all"] });
+      void refreshOnly(queryClient, ["conversation-messages", variables.conversationId]);
+      void refreshOnly(queryClient, ["conversations"]);
     },
   });
 }
@@ -579,8 +406,7 @@ export function useGetOrCreateConversation() {
       return newConv;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      queryClient.invalidateQueries({ queryKey: ["conversations", "all"] });
+      void refreshOnly(queryClient, ["conversations"]);
     },
   });
 }
@@ -619,61 +445,29 @@ export function useMarkConversationAsRead() {
 
       if (messagesError) throw messagesError;
     },
-    onSuccess: (_, conversationId) => {
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      queryClient.invalidateQueries({ queryKey: ["conversation-messages", conversationId] });
+    // The badge and the list are updated in place; nothing is asked from the server again.
+    onMutate: (conversationId) => {
+      const now = new Date().toISOString();
+      queryClient.setQueryData<Conversation[]>(myListKey(user?.id), (list) => markReadInList(list, conversationId));
+      queryClient.setQueryData<InfiniteData<ConversationMessage[]>>(["conversation-messages", conversationId], (d) =>
+        d && ({ ...d, pages: d.pages.map((pg) => pg.map((m) => (!m.read_at && m.sender_id !== user?.id ? { ...m, read_at: now } : m))) }));
     },
+    onError: () => { void refreshOnly(queryClient, ["conversations"]); },
   });
 }
 
+
+
+/** Unread messages across my conversations: read from the same cached list the inbox uses, so it costs no request of its own. */
 export function useTotalUnreadCount() {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
-
-  // Subscribe to participant changes for live updates
-  useEffect(() => {
-    if (!user) return;
-    
-    const channel = supabase
-      .channel(`unread-count-realtime-${user.id}-${Math.random().toString(36).slice(2)}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'conversation_participants',
-        filter: `participant_id=eq.${user.id}`,
-      }, () => {
-        queryClient.invalidateQueries({ queryKey: ['unread-count'] });
-      })
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'conversation_messages',
-      }, () => {
-        queryClient.invalidateQueries({ queryKey: ['unread-count'] });
-      })
-      .subscribe();
-      
-    return () => { 
-      supabase.removeChannel(channel); 
-    };
-  }, [user?.id, queryClient]);
-
+  useConversationLive();
   return useQuery({
-    queryKey: ["unread-count", user?.id],
-    queryFn: async () => {
-      if (!user) return 0;
-
-      const { data, error } = await supabase
-        .from("conversation_participants")
-        .select("unread_count")
-        .eq("participant_type", "user")
-        .eq("participant_id", user.id);
-
-      if (error) throw error;
-
-      return data?.reduce((sum, p) => sum + (p.unread_count || 0), 0) || 0;
-    },
+    queryKey: myListKey(user?.id),
+    queryFn: () => fetchConversationList(false) as Promise<Conversation[]>,
     enabled: !!user,
+    staleTime: LIST_STALE_MS,
+    select: totalUnread,
   });
 }
 
@@ -690,8 +484,8 @@ export function useDeleteConversationMessage() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["conversation-messages"] });
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      void refreshOnly(queryClient, ["conversation-messages"]);
+      void refreshOnly(queryClient, ["conversations"]);
     },
   });
 }
@@ -727,7 +521,7 @@ export function useDeleteConversation() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["conversations", user?.id] });
+      void refreshOnly(queryClient, ["conversations"]);
     },
   });
 }

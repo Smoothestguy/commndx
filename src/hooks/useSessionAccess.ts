@@ -1,67 +1,34 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useUserRole } from "@/hooks/useUserRole";
+import { sharedRequest } from "@/lib/sharedRequest";
 
 /**
  * Shared hook to check if user has access to session tracking features.
  * Access is granted to admins, managers, or users with user_management permission.
+ * The role comes from the shared role lookup (no request of its own); the permission is asked only for other roles.
  */
 export function useSessionAccess() {
   const { user } = useAuth();
-  const [hasAccess, setHasAccess] = useState(false);
-  const [isChecking, setIsChecking] = useState(true);
+  const { isAdmin, isManager, loading: roleLoading, hasError } = useUserRole();
+  const [permitted, setPermitted] = useState<boolean | null>(null);
+  const byRole = isAdmin || isManager;
+  const userId = user?.id ?? null;
 
   useEffect(() => {
-    if (!user) {
-      setHasAccess(false);
-      setIsChecking(false);
-      return;
-    }
-
+    setPermitted(null);
+    if (!userId || roleLoading || hasError || byRole) return;
     let isMounted = true;
+    sharedRequest(`session-access:${userId}`, 10 * 60_000, () =>
+      supabase.from("user_permissions").select("can_view").eq("user_id", userId).eq("module", "user_management").maybeSingle())
+      .then(({ data }) => { if (isMounted) setPermitted(data?.can_view === true); })
+      .catch((e) => { console.error("Error checking session access:", e); if (isMounted) setPermitted(false); });
+    return () => { isMounted = false; };
+  }, [userId, roleLoading, hasError, byRole]);
 
-    const checkAccess = async () => {
-      try {
-        // Check if user is admin or manager
-        const { data: roleData } = await supabase
-          .from("user_roles")
-          .select("role")
-          .eq("user_id", user.id)
-          .in("role", ["admin", "manager"])
-          .limit(1);
-
-        if (!isMounted) return;
-
-        if (roleData?.length) {
-          setHasAccess(true);
-          setIsChecking(false);
-          return;
-        }
-
-        // Check if user has user_management permission
-        const { data: permData } = await supabase
-          .from("user_permissions")
-          .select("can_view")
-          .eq("user_id", user.id)
-          .eq("module", "user_management")
-          .maybeSingle();
-
-        if (!isMounted) return;
-
-        setHasAccess(permData?.can_view === true);
-      } catch (e) {
-        console.error("Error checking session access:", e);
-        if (isMounted) setHasAccess(false);
-      }
-      if (isMounted) setIsChecking(false);
-    };
-
-    checkAccess();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [user]);
-
-  return { hasAccess, isChecking };
+  if (!userId) return { hasAccess: false, isChecking: false };
+  if (byRole) return { hasAccess: true, isChecking: false };
+  if (roleLoading || hasError) return { hasAccess: false, isChecking: true };
+  return { hasAccess: permitted === true, isChecking: permitted === null };
 }

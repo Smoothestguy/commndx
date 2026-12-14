@@ -1,3 +1,10 @@
+# Speed pass 2 (owner, Dec 14 2026) — not published
+- [x] Messages: one-request list and thread (invoker functions), shared live channel that patches the cache, read-in-place, photos signed per visible batch, templates on open, latest 50 + older on scroll up.
+- [x] Shared own-rate / today's-sessions / session-access look-ups; Bills sync badges in one request; Applicant Pool no longer downloads every form answer; People header totals in one request; closed reminder/template windows ask nothing; indexes added.
+- [x] Before/after timings for every menu screen; all tests pass.
+- Not done, waits on the owner: People "Load more" with server-side filters (273 people, one 69 KB request; the table's own sort/filter/export/select-all work on the whole list); showing screens before the role answer (several screens redirect on role and would bounce admins); trimming every list to displayed columns (rows feed edit forms and exports).
+- Not exercised: loading older messages in a real thread (none has more than 50), a real mark-as-read write, a phone.
+
 # Number input zero defaults
 - [x] Shared number focus/blur behavior and blank-zero rate/plain line-item fields; all 927 tests, TypeScript, preview build and read-only Personnel browser check pass. No data changes or publishing.
 

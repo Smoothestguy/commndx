@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { createIdBatcher } from "@/lib/idBatcher";
 import { supabase } from "../client";
 import { toast } from "sonner";
 
@@ -585,20 +586,17 @@ export const useSyncVendorBillToQB = () => {
   });
 };
 
-// Get bill mapping
+// Get bill mapping. A bills list shows one sync badge per row: all rows on screen are looked up in one request.
+const billMappingById = createIdBatcher(async (ids: string[]) => {
+  const { data, error } = await supabase.from("quickbooks_bill_mappings").select("*").in("bill_id", ids);
+  if (error) throw error;
+  return data ?? [];
+}, (row) => row.bill_id);
+
 export const useQuickBooksBillMapping = (billId: string | undefined) => {
   return useQuery({
     queryKey: ["quickbooks-bill-mapping", billId],
-    queryFn: async () => {
-      if (!billId) return null;
-      const { data, error } = await supabase
-        .from("quickbooks_bill_mappings")
-        .select("*")
-        .eq("bill_id", billId)
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () => (billId ? billMappingById(billId) : null),
     enabled: !!billId,
   });
 };
