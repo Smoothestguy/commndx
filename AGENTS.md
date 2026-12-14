@@ -44,4 +44,3 @@
 
 - Location tabs: Task orders, Crew (one day grid, inline times via existing savers), Lodging, Assets, Documents (sheets, uploads, service logs if any); legacy ?tab redirects.
 - RLS auth checks use (SELECT ...) initplans.
-- Notification categories live only in `src/lib/notificationCategories.ts` (type map, `onboarding_` prefix, watch titles) and filter server-side via `applyCategory`; exact category counts stay on the Notifications page/open bell, never on the polled badge. Why: one classification, capped badge cost.
