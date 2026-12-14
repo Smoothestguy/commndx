@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 import { clockValue, militaryDigits, normalizeMilitary, validMilitary } from '@/lib/militaryTime';
+import { handleNumberBlur, handleNumberFocus } from '@/lib/numberInput';
 
 const inputClass = "flex h-[var(--density-input-height)] w-full rounded-[var(--density-radius-md)] border border-input bg-background px-3 py-2 text-[length:var(--density-font-base)] ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 const MilitaryInput = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(({value, defaultValue, onChange, onBlur, onPaste, className, placeholder, ...props}, ref) => {
@@ -31,9 +32,9 @@ const DateMilitaryInput=React.forwardRef<HTMLInputElement,React.ComponentProps<'
 DateMilitaryInput.displayName='DateMilitaryInput';
 
 const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
-  ({ className, type, ...props }, ref) => {
-    if(type==='time')return <MilitaryInput {...props} ref={ref} className={className}/>;
-    if(type==='datetime-local')return <DateMilitaryInput {...props} ref={ref} className={className}/>;
+  ({ className, type, onFocus, onBlur, onChange, ...props }, ref) => {
+    if(type==='time')return <MilitaryInput {...props} onFocus={onFocus} onBlur={onBlur} onChange={onChange} ref={ref} className={className}/>;
+    if(type==='datetime-local')return <DateMilitaryInput {...props} onFocus={onFocus} onBlur={onBlur} onChange={onChange} ref={ref} className={className}/>;
     return (
       <input
         type={type}
@@ -43,6 +44,9 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
         )}
         ref={ref}
         {...props}
+        onFocus={type === "number" ? (event) => handleNumberFocus(event, onFocus) : onFocus}
+        onChange={onChange}
+        onBlur={type === "number" ? (event) => handleNumberBlur(event, onChange, onBlur) : onBlur}
       />
     );
   },

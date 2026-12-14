@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { zeroAsEmpty } from "@/lib/numberInput";
 
 interface QuickRateEditDialogProps {
   open: boolean;
@@ -28,7 +29,7 @@ export function QuickRateEditDialog({
   personnelName,
   currentRate,
 }: QuickRateEditDialogProps) {
-  const [rate, setRate] = useState(currentRate.toString());
+  const [rate, setRate] = useState(String(zeroAsEmpty(currentRate)));
   const queryClient = useQueryClient();
 
   const updateRate = useMutation({

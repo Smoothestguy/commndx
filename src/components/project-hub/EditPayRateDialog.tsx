@@ -34,6 +34,7 @@ import {
   useUpdatePersonnelPayRate,
   RATE_CHANGE_REASONS,
 } from "@/integrations/supabase/hooks/usePersonnelRateHistory";
+import { zeroAsEmpty } from "@/lib/numberInput";
 
 const formSchema = z.object({
   payRate: z.coerce
@@ -130,6 +131,7 @@ export function EditPayRateDialog({
                         placeholder="0.00"
                         className="pl-7"
                         {...field}
+                        value={zeroAsEmpty(field.value)}
                       />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                         /hr

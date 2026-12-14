@@ -1,3 +1,6 @@
+# Number input zero defaults
+- [x] Shared number focus/blur behavior and blank-zero rate/plain line-item fields; all 927 tests, TypeScript, preview build and read-only Personnel browser check pass. No data changes or publishing.
+
 # Agency workers' "missing" markers (owner, Dec 12 2026)
 - [x] Photo is the only profile gap for agency workers ("Missing: photo", blocks badges); "Agency form: complete / incomplete" on the vendor Agency tab, proposed workers and the agency Team page; roster Onboarding column and count, profile page, badge windows and onboarding reminder list follow the same rule.
 - Not checked in a browser: the agency's own Team page (needs an agency login), the bulk badge window, issuing a badge from the Badge menu.

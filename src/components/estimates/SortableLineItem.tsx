@@ -34,6 +34,7 @@ import {
 import { cn } from "@/lib/utils";
 import { InlineProductDialog } from "@/components/products/InlineProductDialog";
 import { Product as FullProduct } from "@/integrations/supabase/hooks/useProducts";
+import { zeroAsEmpty } from "@/lib/numberInput";
 
 interface LineItem {
   id: string;
@@ -483,7 +484,8 @@ export function SortableLineItem({
                   type="number"
                   step="0.01"
                   min="0"
-                  value={item.margin}
+                  value={zeroAsEmpty(item.margin)}
+                  placeholder="0.00"
                   onChange={(e) => onUpdateItem(index, "margin", e.target.value)}
                   className="bg-secondary border-border"
                 />

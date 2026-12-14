@@ -16,6 +16,7 @@ import { useRestorePOLineItems } from "@/integrations/supabase/hooks/usePurchase
 import { formatCurrency } from "@/lib/utils";
 import { Loader2, AlertTriangle, Package } from "lucide-react";
 import { toast } from "sonner";
+import { zeroAsEmpty } from "@/lib/numberInput";
 
 interface LineItemToRestore {
   id: string;
@@ -309,7 +310,8 @@ export function RestoreLineItemsDialog({
                     id="unit_price"
                     type="number"
                     step="0.01"
-                    value={manualItem.unit_price}
+                    value={zeroAsEmpty(manualItem.unit_price)}
+                    placeholder="0.00"
                     onChange={(e) =>
                       setManualItem((prev) => ({
                         ...prev,

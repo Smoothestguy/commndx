@@ -10,6 +10,7 @@ import { Trash2, Plus, Check, ChevronsUpDown, Package, Wrench, HardHat } from "l
 import { useAddJobOrder } from "@/integrations/supabase/hooks/useJobOrders";
 import { useProducts } from "@/integrations/supabase/hooks/useProducts";
 import { cn } from "@/lib/utils";
+import { zeroAsEmpty } from "@/lib/numberInput";
 
 interface LineItem {
   id: string;
@@ -381,7 +382,8 @@ export function CreateJobOrderDialog({
                             type="number"
                             step="0.01"
                             min="0"
-                            value={item.unit_price}
+                            value={zeroAsEmpty(item.unit_price)}
+                            placeholder="0.00"
                             onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)}
                             className="pl-7"
                           />
@@ -394,7 +396,8 @@ export function CreateJobOrderDialog({
                           step="0.01"
                           min="0"
                           max="99"
-                          value={item.markup}
+                          value={zeroAsEmpty(item.markup)}
+                          placeholder="0.00"
                           onChange={(e) => updateLineItem(item.id, "markup", e.target.value)}
                         />
                       </div>

@@ -37,6 +37,7 @@ import { z } from "zod";
 import { toast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { formatCurrency } from "@/lib/utils";
+import { zeroAsEmpty } from "@/lib/numberInput";
 import {
   DndContext,
   closestCenter,
@@ -204,7 +205,8 @@ const SortableLineItem = ({
               type="number"
               min="0"
               step="0.01"
-              value={item.unit_price}
+              value={zeroAsEmpty(item.unit_price)}
+              placeholder="0.00"
               onChange={(e) => onUpdate(index, "unit_price", e.target.value)}
             />
           </div>
@@ -214,7 +216,8 @@ const SortableLineItem = ({
               type="number"
               min="0"
               step="0.01"
-              value={item.markup}
+              value={zeroAsEmpty(item.markup)}
+              placeholder="0.00"
               onChange={(e) => onUpdate(index, "markup", e.target.value)}
             />
           </div>

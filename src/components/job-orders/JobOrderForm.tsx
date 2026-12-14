@@ -20,6 +20,7 @@ import { useProducts } from "@/integrations/supabase/hooks/useProducts";
 import { cn } from "@/lib/utils";
 import { z } from "zod";
 import { toast } from "sonner";
+import { zeroAsEmpty } from "@/lib/numberInput";
 
 const lineItemSchema = z.object({
   description: z.string().min(1, "Description is required").max(2000),
@@ -437,7 +438,8 @@ export const JobOrderForm = ({
                             type="number"
                             step="0.01"
                             min="0"
-                            value={item.unit_price}
+                            value={zeroAsEmpty(item.unit_price)}
+                            placeholder="0.00"
                             onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)}
                             className="h-7 w-[75px] text-xs text-right bg-transparent border-transparent hover:border-border focus:border-primary tabular-nums px-1 ml-auto"
                           />
@@ -449,7 +451,8 @@ export const JobOrderForm = ({
                               step="0.01"
                               min="0"
                               max="99.99"
-                              value={item.margin}
+                              value={zeroAsEmpty(item.margin)}
+                              placeholder="0.00"
                               onChange={(e) => updateLineItem(item.id, "margin", e.target.value)}
                               className="h-7 w-[55px] text-xs text-right bg-transparent border-transparent hover:border-border focus:border-primary tabular-nums px-1"
                             />

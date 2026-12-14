@@ -29,6 +29,7 @@ import { employerIds } from '@/lib/personnelEmployer';
 import { PhotoUpload } from "./PhotoUpload";
 import { Switch } from '@/components/ui/switch';
 import type { Database } from "@/integrations/supabase/types";
+import { optionalNumber, zeroAsUndefined } from "@/lib/numberInput";
 
 type Personnel = Database["public"]["Tables"]["personnel"]["Row"];
 
@@ -115,8 +116,8 @@ export const PersonnelForm = ({ personnel, onSuccess, onCancel, defaultVendorId,
       zip: personnel?.zip || "",
       date_of_birth: personnel?.date_of_birth || "",
       hourly_rate: personnel?.hourly_rate || 0,
-      pay_rate: (personnel as any)?.pay_rate || personnel?.hourly_rate || 0,
-      bill_rate: (personnel as any)?.bill_rate || 0,
+      pay_rate: zeroAsUndefined((personnel as any)?.pay_rate || personnel?.hourly_rate),
+      bill_rate: zeroAsUndefined((personnel as any)?.bill_rate),
       status: (personnel?.status as any) || "active",
       ssn_last_four: personnel?.ssn_last_four || "",
       work_authorization_type: (personnel?.work_authorization_type as any) || undefined,
@@ -483,7 +484,8 @@ export const PersonnelForm = ({ personnel, onSuccess, onCancel, defaultVendorId,
                       type="number"
                       step="0.01"
                       className="pl-7"
-                      {...register("pay_rate", { valueAsNumber: true })}
+                      placeholder="0.00"
+                      {...register("pay_rate", { setValueAs: optionalNumber })}
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
@@ -500,7 +502,8 @@ export const PersonnelForm = ({ personnel, onSuccess, onCancel, defaultVendorId,
                       type="number"
                       step="0.01"
                       className="pl-7"
-                      {...register("bill_rate", { valueAsNumber: true })}
+                      placeholder="0.00"
+                      {...register("bill_rate", { setValueAs: optionalNumber })}
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">

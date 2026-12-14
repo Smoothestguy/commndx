@@ -35,6 +35,7 @@ import {
   useDeleteRateBracket,
   ProjectRateBracket 
 } from "@/integrations/supabase/hooks/useProjectRateBrackets";
+import { zeroAsEmpty } from "@/lib/numberInput";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -85,7 +86,7 @@ export function ProjectRateBracketsSection({ projectId }: ProjectRateBracketsSec
     setEditingBracket(bracket);
     setFormData({
       name: bracket.name,
-      bill_rate: bracket.bill_rate.toString(),
+      bill_rate: String(zeroAsEmpty(bracket.bill_rate)),
       overtime_multiplier: bracket.overtime_multiplier.toString(),
       is_billable: bracket.is_billable,
     });
@@ -303,7 +304,7 @@ export function ProjectRateBracketsSection({ projectId }: ProjectRateBracketsSec
                       type="number"
                       step="0.01"
                       min="0"
-                      placeholder="25.00"
+                      placeholder="0.00"
                       value={formData.bill_rate}
                       onChange={(e) => setFormData({ ...formData, bill_rate: e.target.value })}
                     />
