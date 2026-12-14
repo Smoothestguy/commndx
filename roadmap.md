@@ -1,3 +1,7 @@
+# Messages Open profile links (owner, Dec 14 2026) — not published
+- [x] Clickable contact name and Open profile button using the participant id/type already returned by the conversation list; personnel, applicant, customer and vendor destinations; unsupported contacts have no link. Applicant Pool opens the linked record; browser Back retains the conversation URL.
+- [x] Verified signed in with writes blocked: personnel profile and applicant record, clickable name, Close stays closed, Back restores both exact conversation URLs, Ctrl-click opens a native browser tab, no page errors. Customer link destination observed; vendor and unsupported-contact hiding covered by unit tests.
+
 # Staffing Map rebuild (owner, Dec 14 2026) — PAUSED by the owner, do not continue until asked
 - Paused Dec 14: the Event map (`EventOverview.tsx`), the Staffing Map page and `PersonnelApplicantMap.tsx` are back to the published version. The rebuild is kept, unused, in `paused/staffing-map-rebuild/` (also in commit 4cc2ebf8); see its README for how to resume.
 - [ ] When resumed: move the files back, confirm the build, run all tests, open both maps in a browser, measure after (before: 55 requests, 1.81 s, 3,085 KB of code), record the rules in src/AGENTS.md and memory.

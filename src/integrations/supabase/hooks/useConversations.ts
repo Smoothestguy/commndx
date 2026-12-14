@@ -18,6 +18,7 @@ export interface Conversation {
   // Joined data
   other_participant_name?: string;
   other_participant_type?: string;
+  other_participant_id?: string;
   other_participant_photo_url?: string | null;
   unread_count?: number;
 }
@@ -69,6 +70,7 @@ async function fetchConversationList(all: boolean): Promise<ConversationWithOwne
     last_message_at: r.last_message_at, last_message_preview: r.last_message_preview, created_at: r.created_at, updated_at: r.updated_at,
     other_participant_name: participantLabel(r.other_type, r.other_name, all),
     other_participant_type: r.other_type,
+    other_participant_id: r.other_id,
     other_participant_photo_url: r.other_photo ?? null,
     unread_count: all ? 0 : r.unread_count || 0,
     ...(all ? { owner_id: r.owner_id, owner_name: participantLabel(r.participant_1_type, r.owner_name, true), is_owned_by_me: r.is_owned_by_me } : {}),

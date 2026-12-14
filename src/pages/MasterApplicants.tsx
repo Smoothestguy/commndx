@@ -10,7 +10,8 @@ import { ApplicantTagBadges, ApplicantNoteLine } from "@/components/staffing/App
 import { useApplicantCertSummary } from "@/hooks/useApplicantCertSummary";
 import { formatApplicantLocation } from "@/lib/applicantLocation";
 import { useApplicantLocations } from "@/hooks/useZipLookup";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ApplicantStarButton } from "@/components/staffing/ApplicantStarButton";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
@@ -129,8 +130,16 @@ export default function MasterApplicants() {
   const qc=useQueryClient(),{isAdmin,isManager}=useUserRole();
   const [editor,setEditor]=useState<{id?:string;first_name:string;last_name:string;email:string;phone:string}|null>(null);
   const [editing,setEditing]=useState(false),[saving,setSaving]=useState(false);
+  const [searchParams,setSearchParams]=useSearchParams();
+  const applicantId=searchParams.get('applicant');
   const openApplicant=(r:Row,edit:boolean)=>{setEditing(edit);setEditor({id:r.id,first_name:r.first_name,last_name:r.last_name,email:r.email,phone:r.phone??''});};
+  const closeApplicant=()=>{setEditor(null);if(applicantId)setSearchParams(prev=>{const next=new URLSearchParams(prev);next.delete('applicant');return next;},{replace:true});};
   const { data: rawData, isLoading } = useMasterApplicants();
+  useEffect(()=>{
+    if(!applicantId||!rawData||editor?.id===applicantId)return;
+    const row=rawData.find(r=>r.id===applicantId);
+    if(row)openApplicant(row,false);
+  },[applicantId,rawData,editor?.id]);
   const resolveLocation = useApplicantLocations(rawData ?? []);
   const data = useMemo(() => rawData?.map(resolveLocation), [rawData, resolveLocation]);
   const [search, setSearch] = useSessionState("master-applicants:search", "");
@@ -278,7 +287,7 @@ export default function MasterApplicants() {
         applicantIds={Array.from(selected)}
       />
       <ApplicantMergeDialog candidates={mergePair} onClose={()=>setMergePair(null)} onMerged={()=>setSelection([])}/>
-      <Dialog open={!!editor} onOpenChange={o=>{if(!o&&!saving)setEditor(null);}}><DialogContent><DialogHeader><DialogTitle>{editing?(editor?.id?'Edit applicant':'Add applicant'):'Applicant'}</DialogTitle></DialogHeader>{editor?.id && <ApplicantDuplicateActions applicant={{...editor,id:editor.id}}/>}{editor&&<form onSubmit={async e=>{e.preventDefault();if(!editing||!(isAdmin||isManager))return;setSaving(true);try{const {id,...fields}=editor;const payload={...fields,phone:fields.phone||null};const result=id?await supabase.from('applicants').update(payload).eq('id',id):await supabase.from('applicants').insert({...payload,status:'new'});if(result.error)throw result.error;await qc.invalidateQueries({queryKey:['master-applicants']});setEditor(null);}catch(e){toast.error(e instanceof Error?e.message:'Could not save applicant');}finally{setSaving(false);}}} className="space-y-3">{(['first_name','last_name','email','phone'] as const).map(key=><label key={key} className="block space-y-1 text-sm"><span>{key.replace(/_/g,' ')}</span><Input readOnly={!editing} required={key!=='phone'} type={key==='email'?'email':key==='phone'?'tel':'text'} value={editor[key]} onChange={e=>setEditor({...editor,[key]:e.target.value})}/></label>)}<DialogFooter><Button type="button" variant="outline" disabled={saving} onClick={()=>setEditor(null)}>Close</Button>{editing&&<Button type="submit" disabled={saving}>Save</Button>}</DialogFooter></form>}</DialogContent></Dialog>
+      <Dialog open={!!editor} onOpenChange={o=>{if(!o&&!saving)closeApplicant();}}><DialogContent><DialogHeader><DialogTitle>{editing?(editor?.id?'Edit applicant':'Add applicant'):'Applicant'}</DialogTitle></DialogHeader>{editor?.id && <ApplicantDuplicateActions applicant={{...editor,id:editor.id}}/>}{editor&&<form onSubmit={async e=>{e.preventDefault();if(!editing||!(isAdmin||isManager))return;setSaving(true);try{const {id,...fields}=editor;const payload={...fields,phone:fields.phone||null};const result=id?await supabase.from('applicants').update(payload).eq('id',id):await supabase.from('applicants').insert({...payload,status:'new'});if(result.error)throw result.error;await qc.invalidateQueries({queryKey:['master-applicants']});setEditor(null);}catch(e){toast.error(e instanceof Error?e.message:'Could not save applicant');}finally{setSaving(false);}}} className="space-y-3">{(['first_name','last_name','email','phone'] as const).map(key=><label key={key} className="block space-y-1 text-sm"><span>{key.replace(/_/g,' ')}</span><Input readOnly={!editing} required={key!=='phone'} type={key==='email'?'email':key==='phone'?'tel':'text'} value={editor[key]} onChange={e=>setEditor({...editor,[key]:e.target.value})}/></label>)}<DialogFooter><Button type="button" variant="outline" disabled={saving} onClick={closeApplicant}>Close</Button>{editing&&<Button type="submit" disabled={saving}>Save</Button>}</DialogFooter></form>}</DialogContent></Dialog>
     </div>
   );
 }

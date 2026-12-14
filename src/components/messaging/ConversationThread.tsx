@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import { format, isSameDay } from "date-fns";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -9,6 +10,7 @@ import {
   Conversation,
 } from "@/integrations/supabase/hooks/useConversations";
 import { needsMarkRead } from "@/lib/conversationRead";
+import { conversationProfileHref } from "@/lib/conversationProfile";
 import { useTypingIndicator, useTypingSubscription } from "@/hooks/useTypingIndicator";
 import { toast } from "sonner";
 import { MessageBubble } from "./MessageBubble";
@@ -157,6 +159,8 @@ export function ConversationThread({ conversation, onBack, recipientPhone, onTog
     );
   }
 
+  const profileHref = conversationProfileHref(conversation);
+
   // Group messages by date
   const groupedMessages: { date: Date; messages: typeof messages }[] = [];
   messages?.forEach((message) => {
@@ -193,7 +197,18 @@ export function ConversationThread({ conversation, onBack, recipientPhone, onTog
         />
 
         <div className="flex-1 min-w-0">
-          <h2 className="font-semibold truncate">{conversation.other_participant_name}</h2>
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="font-semibold truncate min-w-0">
+              {profileHref ? (
+                <Link to={profileHref} data-native-new-tab className="hover:underline underline-offset-2">{conversation.other_participant_name}</Link>
+              ) : conversation.other_participant_name}
+            </h2>
+            {profileHref && (
+              <Button asChild variant="outline" size="sm" className="h-7 shrink-0 px-2">
+                <Link to={profileHref} data-native-new-tab>Open profile</Link>
+              </Button>
+            )}
+          </div>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             {getParticipantIcon(conversation.other_participant_type)}
             <span>{getParticipantTypeLabel(conversation.other_participant_type)}</span>

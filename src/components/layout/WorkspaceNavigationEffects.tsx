@@ -11,7 +11,7 @@ export function WorkspaceNavigationEffects(){
  const routeKey=useRef(location.key),restoring=useRef(false);
  useEffect(()=>{try{positions.current=JSON.parse(sessionStorage.getItem(scope)||'{}');}catch{}},[scope]);
  useEffect(()=>{
-  const internal=(event:MouseEvent)=>{if(!event.ctrlKey&&!event.metaKey&&event.button!==1)return;const anchor=(event.target as Element)?.closest?.('a[href]');if(!anchor)return;const url=new URL(anchor.getAttribute('href')||'',window.location.href);if(url.origin!==window.location.origin||!shouldTrackWorkspace(url.pathname)||anchor.hasAttribute('download'))return;event.preventDefault();event.stopPropagation();tabs.openTab(url.pathname+url.search+url.hash);};
+  const internal=(event:MouseEvent)=>{if(!event.ctrlKey&&!event.metaKey&&event.button!==1)return;const anchor=(event.target as Element)?.closest?.('a[href]');if(!anchor)return;const url=new URL(anchor.getAttribute('href')||'',window.location.href);if(url.origin!==window.location.origin||!shouldTrackWorkspace(url.pathname)||anchor.hasAttribute('download')||anchor.hasAttribute('data-native-new-tab'))return;event.preventDefault();event.stopPropagation();tabs.openTab(url.pathname+url.search+url.hash);};
   document.addEventListener('click',internal,true);document.addEventListener('auxclick',internal,true);
   return ()=>{document.removeEventListener('click',internal,true);document.removeEventListener('auxclick',internal,true);};
  },[tabs.openTab]);
