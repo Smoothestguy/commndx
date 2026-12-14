@@ -7,42 +7,15 @@ const corsHeaders = {
 
 const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
 
-interface VerificationResult {
-  verified: boolean;
-  documentType: 'ssn_card' | 'government_id' | 'other' | 'unknown';
-  confidence: 'high' | 'medium' | 'low';
-  issues: string[];
-  message: string;
-  extracted_ssn_last4?: string;
-  extracted_name?: string;
-  ssn_matches?: boolean;
-  /** Readability only: true/false per field, never the value. */
-  readable?: Record<string, boolean>;
-  /** What is wrong with the photo itself. */
-  photo?: Record<string, boolean>;
-}
+import { normalizeAnswer, parseAnswer, type VerificationResult } from "./parse.ts";
 
-// Readability answers the worker's upload step acts on. Only yes/no per field; the values are never asked for here.
-const READABLE_FIELDS: Record<string, string[]> = {
-  government_id: ['name', 'date_of_birth', 'id_number', 'expiration_date'],
-  ssn_card: ['name', 'number'],
-};
-const PHOTO_FLAGS = ['glare', 'blurry', 'cut_off', 'too_far', 'too_dark'];
-const yesNo = (source: unknown, keys: string[], fallback: boolean | undefined): Record<string, boolean> | undefined => {
-  if (!source || typeof source !== 'object') return undefined;
-  const out: Record<string, boolean> = {};
-  for (const k of keys) {
-    const v = (source as Record<string, unknown>)[k];
-    if (typeof v === 'boolean') out[k] = v; else if (fallback !== undefined) out[k] = fallback;
-  }
-  return out;
-};
 const READABILITY_RULES = (fields: string) => `
 READABILITY (answer strictly from what a person could read in THIS image):
 - "readable": for each of ${fields}, true only if every character of that field can be read with certainty. Glare, blur, a finger, a shadow or a cut-off edge over any part of the field makes it false. Never guess a field you cannot read.
 - "photo": glare (light reflection hides part of the card), blurry, cut_off (not all 4 corners are in the image), too_far (the card fills less than about a third of the image), too_dark.
 - "documentType": what the image actually shows: "government_id", "ssn_card", or "other" for anything else.
-- Do NOT include any ID number, document number or date of birth in your answer.`;
+- Do NOT include any ID number, document number or date of birth in your answer.
+- Keep "message" to one short sentence and "issues" to at most 3 short items.`;
 
 const getSSNCardVerificationPrompt = (expectedSSNLast4?: string) => {
   return `You are a document verification expert. Analyze this Social Security Card image.
@@ -180,14 +153,14 @@ serve(async (req) => {
       ? imageBase64 
       : `data:${mimeType};base64,${imageBase64}`;
 
-    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+    const ask = () => fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${LOVABLE_API_KEY}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: 'google/gemini-3.8-flash',
         messages: [
           {
             role: 'user',
@@ -201,104 +174,46 @@ serve(async (req) => {
       }),
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('AI API error:', response.status, errorText);
-      
-      if (response.status === 429) {
+    // An answer that cannot be read is asked for once more. If that fails too, the app is told the check is
+    // unavailable (it saves the document as "Not checked"); the worker never sees a technical message.
+    let result: VerificationResult | null = null;
+    for (let attempt = 1; attempt <= 2 && !result; attempt++) {
+      const response = await ask();
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('AI API error:', response.status, errorText);
+
+        if (response.status === 429) {
+          return new Response(
+            JSON.stringify({ error: 'Rate limit exceeded. Please try again later.' }),
+            { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        if (response.status === 402) {
+          return new Response(
+            JSON.stringify({ error: 'AI service credits exhausted.' }),
+            { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
         return new Response(
-          JSON.stringify({ error: 'Rate limit exceeded. Please try again later.' }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          JSON.stringify({ error: 'AI verification service error' }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: 'AI service credits exhausted.' }),
-          { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      
-      return new Response(
-        JSON.stringify({ error: 'AI verification service error' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
 
-    const aiResponse = await response.json();
-    const content = aiResponse.choices?.[0]?.message?.content;
-
-    if (!content) {
-      console.error('No content in AI response');
-      return new Response(
-        JSON.stringify({ error: 'AI returned empty response' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-
-    // Parse the JSON response
-    let result: VerificationResult;
-    try {
-      // Extract JSON from the response (handle markdown code blocks)
-      let jsonStr = content;
-      const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
-      if (jsonMatch) {
-        jsonStr = jsonMatch[1].trim();
-      } else {
-        // Try to find JSON object directly
-        const objectMatch = content.match(/\{[\s\S]*\}/);
-        if (objectMatch) {
-          jsonStr = objectMatch[0];
-        }
-      }
-      
-      result = JSON.parse(jsonStr);
-      
-      // Validate the result structure
-      if (typeof result.verified !== 'boolean') {
-        result.verified = false;
-      }
-      if (!['ssn_card', 'government_id', 'other', 'unknown'].includes(result.documentType)) {
-        result.documentType = 'unknown';
-      }
-      result.readable = yesNo(result.readable, READABLE_FIELDS[expectedDocumentType], undefined);
-      result.photo = yesNo(result.photo, PHOTO_FLAGS, false);
-      if (!['high', 'medium', 'low'].includes(result.confidence)) {
-        result.confidence = 'low';
-      }
-      if (!Array.isArray(result.issues)) {
-        result.issues = [];
-      }
-      if (typeof result.message !== 'string') {
-        result.message = result.verified 
-          ? 'Document verified successfully' 
-          : 'Document verification failed';
-      }
-
-      // SSN mismatch override - if SSN was provided but doesn't match, fail verification
-      if (expectedDocumentType === 'ssn_card' && expectedSSNLast4) {
-        if (result.ssn_matches === false) {
-          result.verified = false;
-          result.confidence = 'high';
-          if (!result.issues.includes('SSN on card does not match entered SSN')) {
-            result.issues.push('SSN on card does not match entered SSN');
-          }
-          result.message = 'The SSN on your card does not match the number you entered. Please verify and try again.';
-        } else if (result.ssn_matches === true && result.verified) {
-          result.message = 'SSN card verified and matches your entered SSN.';
-        }
-      }
-
-    } catch (parseError) {
+      const aiResponse = await response.json().catch(() => null);
       // The answer can hold a name or SSN digits: never write it to the logs.
-      console.error('Failed to parse AI response as JSON:', parseError instanceof Error ? parseError.message : 'parse error');
-      result = {
-        verified: false,
-        documentType: 'unknown',
-        confidence: 'low',
-        issues: ['Could not parse verification response'],
-        message: 'Unable to verify document. Please try again with a clearer image.'
-      };
+      result = normalizeAnswer(parseAnswer(aiResponse?.choices?.[0]?.message?.content), expectedDocumentType, expectedSSNLast4);
+      if (!result) console.error(`Answer could not be read (attempt ${attempt} of 2)`);
+    }
+
+    if (!result) {
+      return new Response(
+        JSON.stringify({ unavailable: true }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     console.log(`Verification done: verified=${result.verified} type=${result.documentType} confidence=${result.confidence}`);

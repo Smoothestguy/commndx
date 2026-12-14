@@ -7,7 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import type { RegistrationDocument } from "@/integrations/supabase/hooks/usePersonnelRegistrations";
 import { usePublicLang } from "@/lib/publicLang";
 import {
-  CHECK_WORDS, PHOTO_THRESHOLDS, aiProblems, decide, deviceProblems, measurePixels, problemText, storedCheck,
+  CHECK_WORDS, PHOTO_THRESHOLDS, UPLOAD_WORDS, aiProblems, decide, deviceProblems, measurePixels, problemText, savedResultText, storedCheck,
+  uploadFailedText, uploadedText, usableAnswer, verifiedText,
   type AiAnswer, type AiProblems, type Box, type CheckedType, type PhotoMetrics, type StoredCheck,
 } from "@/lib/idPhotoCheck";
 
@@ -133,8 +134,8 @@ export const CategoryDocumentUpload = ({
           expectedSSN: documentType === 'ssn_card' && digits.length >= 4 ? digits.slice(-4) : undefined,
         },
       }).then((response) => {
-        if (response.error || !response.data || typeof (response.data as VerificationResult).verified !== "boolean") return null;
-        return response.data as VerificationResult;
+        // An answer that could not be read is the same as no answer: the document is saved as Not checked.
+        return response.error ? null : usableAnswer(response.data as VerificationResult | null);
       });
       const giveUp = new Promise<null>((resolve) => setTimeout(() => resolve(null), PHOTO_THRESHOLDS.aiTimeoutMs));
       return await Promise.race([call, giveUp]);
@@ -154,7 +155,7 @@ export const CategoryDocumentUpload = ({
       .upload(filePath, file);
 
     if (error) {
-      toast.error(`Failed to upload ${file.name}`);
+      toast.error(uploadFailedText(file.name, lang));
       console.error("Upload error:", error);
       return null;
     }
@@ -175,13 +176,11 @@ export const CategoryDocumentUpload = ({
     try {
       const result = await uploadFile(file);
       if (!result) return;
-      if (!check) { onUpload(result); toast.success(`${label} uploaded successfully`); return; }
+      if (!check) { onUpload(result); toast.success(uploadedText(label, lang)); return; }
       const verification: VerificationResult = { ...(answer ?? { verified: false, documentType: 'unknown', confidence: 'low', issues: [], message: '' }), check };
       onUpload({ ...result, verification });
       setFailure(null);
-      if (check.status === "not_checked") toast.success(`${label} uploaded (verification unavailable)`);
-      else if (check.status === "passed" && answer?.verified) toast.success(answer.message || `${label} verified successfully`);
-      else toast.success(`${label} uploaded successfully`);
+      toast.success(check.status === "passed" && answer?.verified ? verifiedText(label, lang) : uploadedText(label, lang));
     } finally {
       setUploading(false);
     }
@@ -190,11 +189,11 @@ export const CategoryDocumentUpload = ({
   const handleFile = useCallback(
     async (file: File) => {
       if (!ALLOWED_TYPES.includes(file.type)) {
-        toast.error("Invalid file type. Please upload JPG, PNG, WebP, or PDF.");
+        toast.error(UPLOAD_WORDS.invalidType[lang]);
         return;
       }
       if (file.size > MAX_SIZE) {
-        toast.error("File too large. Maximum size is 10MB.");
+        toast.error(UPLOAD_WORDS.tooLarge[lang]);
         return;
       }
       if (!checked) { await save(file, null, null); return; }
@@ -228,7 +227,7 @@ export const CategoryDocumentUpload = ({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [documentType, label, onUpload, sessionId, expectedSSN, checked]
+    [documentType, label, onUpload, sessionId, expectedSSN, checked, lang]
   );
 
   const openPicker = () => {
@@ -261,7 +260,7 @@ export const CategoryDocumentUpload = ({
         .from("personnel-documents")
         .remove([existingDocument.path]);
       onRemove();
-      toast.success("Document removed");
+      toast.success(UPLOAD_WORDS.removed[lang]);
     }
   };
 
@@ -313,26 +312,16 @@ export const CategoryDocumentUpload = ({
                     {(flagged === "unclear" ? CHECK_WORDS.unclear : CHECK_WORDS.notChecked)[lang]}
                   </p>
                 )}
-                {verification && !flagged && (
-                  <div className="mt-1">
-                    {verification.verified ? (
-                      <span className={`text-xs ${verification.confidence === 'high' ? 'text-success' : 'text-warning'}`}>
-                        ✓ Verified ({verification.confidence} confidence)
+                {verification && !flagged && (() => {
+                  const line = savedResultText(verification, lang);
+                  return (
+                    <div className="mt-1" data-no-translate data-testid="photo-check-result">
+                      <span className={`text-xs ${!line.ok ? 'text-destructive' : verification.confidence === 'high' ? 'text-success' : 'text-warning'}`}>
+                        {line.text}
                       </span>
-                    ) : (
-                      <span className="text-xs text-destructive">
-                        ✗ {verification.message}
-                      </span>
-                    )}
-                    {verification.issues && verification.issues.length > 0 && (
-                      <div className="mt-1">
-                        {verification.issues.map((issue, idx) => (
-                          <p key={idx} className="text-xs text-muted-foreground">• {issue}</p>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
             <Button
@@ -353,10 +342,10 @@ export const CategoryDocumentUpload = ({
   if (failure && !uploading && !verifying) {
     const type = documentType as CheckedType;
     return (
-      <div className="rounded-lg border-2 border-destructive/50 bg-destructive/5 p-4 space-y-3 text-center" role="alert" data-no-translate data-testid="photo-check-failed">
+      <div className="rounded-lg border-2 border-destructive/50 bg-destructive/5 p-4 space-y-3 text-center" role="alert" data-testid="photo-check-failed">
         <p className="text-sm font-medium">{label} {required && <span className="text-destructive">*</span>}</p>
         {failure.preview && (
-          <div className="relative mx-auto w-fit">
+          <div className="relative mx-auto w-fit" data-no-translate>
             <img src={failure.preview} alt="" className="max-h-48 rounded-md" />
             {failure.box && (
               <div
@@ -370,13 +359,13 @@ export const CategoryDocumentUpload = ({
             )}
           </div>
         )}
-        <div className="space-y-1">
+        <div className="space-y-1" data-no-translate>
           {failure.problems.reasons.map((r) => (
             <p key={r} className="text-sm text-destructive">{problemText(r, lang, type, failure.problems)}</p>
           ))}
         </div>
-        {failure.canContinue && <p className="text-xs text-muted-foreground">{CHECK_WORDS.mayContinue[lang]}</p>}
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        {failure.canContinue && <p className="text-xs text-muted-foreground" data-no-translate>{CHECK_WORDS.mayContinue[lang]}</p>}
+        <div className="flex flex-wrap items-center justify-center gap-2" data-no-translate>
           <Button type="button" size="sm" onClick={openPicker}>{CHECK_WORDS.retake[lang]}</Button>
           {failure.canContinue && (
             <Button
@@ -413,8 +402,8 @@ export const CategoryDocumentUpload = ({
       {uploading || verifying ? (
         <div className="flex items-center justify-center gap-2">
           <Loader2 className="h-5 w-5 animate-spin text-primary" />
-          <span className="text-sm text-muted-foreground">
-            {verifying ? "AI is verifying document..." : "Uploading..."}
+          <span className="text-sm text-muted-foreground" data-no-translate>
+            {(verifying ? UPLOAD_WORDS.checking : UPLOAD_WORDS.uploading)[lang]}
           </span>
         </div>
       ) : (
@@ -429,9 +418,9 @@ export const CategoryDocumentUpload = ({
             <p className="text-xs text-muted-foreground">{helperText}</p>
           )}
           {VERIFIABLE_DOCUMENT_TYPES.includes(documentType) && (
-            <p className="text-xs text-primary flex items-center justify-center gap-1">
+            <p className="text-xs text-primary flex items-center justify-center gap-1" data-no-translate>
               <Shield className="h-3 w-3" />
-              AI verification enabled
+              {UPLOAD_WORDS.checkEnabled[lang]}
             </p>
           )}
           <Button
@@ -439,11 +428,12 @@ export const CategoryDocumentUpload = ({
             variant="outline"
             size="sm"
             onClick={openPicker}
+            data-no-translate
           >
-            Select File
+            {UPLOAD_WORDS.selectFile[lang]}
           </Button>
-          <p className="text-xs text-muted-foreground">
-            JPG, PNG, WebP, or PDF (max 10MB)
+          <p className="text-xs text-muted-foreground" data-no-translate>
+            {UPLOAD_WORDS.formats[lang]}
           </p>
         </div>
       )}

@@ -212,3 +212,45 @@ export const CHECK_WORDS = {
   notChecked: { en: "Not checked", es: "No revisada" },
   glareArea: { en: "Glare", es: "Reflejo" },
 } as const satisfies Record<string, Record<Lang, string>>;
+
+/** The automatic check's answer when it can be acted on; null (saved as Not checked) for anything else, such as an answer that could not be read. */
+export function usableAnswer<T>(data: T): T | null {
+  const a = data as { verified?: unknown; documentType?: unknown; readable?: unknown; unavailable?: unknown } | null;
+  if (!a || typeof a !== "object" || a.unavailable === true || typeof a.verified !== "boolean") return null;
+  const knownType = a.documentType === "government_id" || a.documentType === "ssn_card" || a.documentType === "other";
+  if (!knownType && (!a.readable || typeof a.readable !== "object")) return null;
+  return data;
+}
+
+/** Everything else the upload box says, in both languages. The label comes from the screen, so Spanish toasts do not repeat it. */
+export const UPLOAD_WORDS = {
+  selectFile: { en: "Select File", es: "Seleccionar archivo" },
+  formats: { en: "JPG, PNG, WebP, or PDF (max 10MB)", es: "JPG, PNG, WebP o PDF (máx. 10MB)" },
+  checking: { en: "AI is verifying document...", es: "La IA está verificando el documento..." },
+  uploading: { en: "Uploading...", es: "Subiendo..." },
+  checkEnabled: { en: "AI verification enabled", es: "Verificación con IA activada" },
+  removed: { en: "Document removed", es: "Documento eliminado" },
+  invalidType: { en: "Invalid file type. Please upload JPG, PNG, WebP, or PDF.", es: "Tipo de archivo no válido. Suba un JPG, PNG, WebP o PDF." },
+  tooLarge: { en: "File too large. Maximum size is 10MB.", es: "El archivo es demasiado grande. El máximo es 10MB." },
+} as const satisfies Record<string, Record<Lang, string>>;
+export const uploadedText = (label: string, lang: Lang) => (lang === "es" ? "Documento subido correctamente" : `${label} uploaded successfully`);
+export const verifiedText = (label: string, lang: Lang) => (lang === "es" ? "Documento verificado correctamente" : `${label} verified successfully`);
+export const uploadFailedText = (fileName: string, lang: Lang) => (lang === "es" ? `No se pudo subir ${fileName}` : `Failed to upload ${fileName}`);
+
+const CONFIDENCE: Record<string, Record<Lang, string>> = { high: { en: "high", es: "alta" }, medium: { en: "medium", es: "media" }, low: { en: "low", es: "baja" } };
+/** The line under a saved document. Fixed wording only: the check's own free text is never shown to the worker. */
+export function savedResultText(v: { verified?: boolean; confidence?: string; ssn_matches?: boolean }, lang: Lang): { ok: boolean; text: string } {
+  const es = lang === "es";
+  if (v.verified) {
+    const c = CONFIDENCE[v.confidence ?? ""]?.[lang];
+    return { ok: true, text: es ? `✓ Verificado${c ? ` (confianza ${c})` : ""}` : `✓ Verified${c ? ` (${c} confidence)` : ""}` };
+  }
+  if (v.ssn_matches === false) {
+    return { ok: false, text: es
+      ? "✗ El número de su tarjeta no coincide con el número de Seguro Social que escribió. Revise el número o suba la tarjeta correcta."
+      : "✗ The number on your card does not match the Social Security number you entered. Check the number or upload the right card." };
+  }
+  return { ok: false, text: es
+    ? "✗ No pudimos verificar este documento. Elimínelo y suba una foto clara del original."
+    : "✗ We couldn't verify this document. Remove it and upload a clear photo of the original." };
+}
