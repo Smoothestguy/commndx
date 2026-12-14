@@ -1,3 +1,8 @@
+# Onboarding Review queue (owner, Dec 14 2026) — not published
+- [x] Workforce → Onboarding Review below Personnel with a count badge; queue, switch for inactive / do not hire, side panel, Complete I-9 & Next, Skip, J/K/arrows/Enter; tests pass. Checked signed in with saves blocked: list, badge, panel, keys, skip, instant removal and return after a failed save.
+- Not exercised: a real "Complete" save and the notification marking on live data (would change a real worker), a phone.
+- Owner to know: no document has an AI check result yet (0 of 300), so "Unverified document" shows on everyone with documents.
+
 # Speed pass 2 (owner, Dec 14 2026) — not published
 - [x] Messages: one-request list and thread (invoker functions), shared live channel that patches the cache, read-in-place, photos signed per visible batch, templates on open, latest 50 + older on scroll up.
 - [x] Shared own-rate / today's-sessions / session-access look-ups; Bills sync badges in one request; Applicant Pool no longer downloads every form answer; People header totals in one request; closed reminder/template windows ask nothing; indexes added.

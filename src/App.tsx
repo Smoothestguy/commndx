@@ -91,6 +91,7 @@ const AcceptInvitation = lazy(() => import("./pages/AcceptInvitation"));
 const CustomerOps = lazy(() => import("./pages/customer-ops/CustomerOps"));
 const ApproveEstimate = lazy(() => import("./pages/ApproveEstimate"));
 const Personnel = lazy(() => import("./pages/Personnel"));
+const OnboardingReview = lazy(() => import("./pages/OnboardingReview"));
 const PersonnelDetail = lazy(() => import("./pages/PersonnelDetail"));
 const PersonnelRegistrationPortal = lazy(() => import("./pages/PersonnelRegistrationPortal"));
 const PersonnelInviteRegister = lazy(() => import("./pages/PersonnelInviteRegister"));
@@ -612,6 +613,7 @@ const App = () => {
                         element={<ProjectAssignments />}
                       />
                       <Route path="/personnel" element={<Personnel />} />
+                      <Route path="/personnel/onboarding-review" element={<OnboardingReview />} />
                       <Route
                         path="/personnel/:id"
                         element={<PersonnelDetail />}

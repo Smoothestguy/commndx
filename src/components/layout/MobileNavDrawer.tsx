@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useOnboardingReviewCount } from "@/integrations/supabase/hooks/useOnboardingReview";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
@@ -26,6 +27,12 @@ import logo from "@/assets/logo.png";
 interface MobileNavDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+function ReviewBadge() {
+  const { data: n = 0 } = useOnboardingReviewCount();
+  if (!n) return null;
+  return <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">{n > 99 ? "99+" : n}</Badge>;
 }
 
 export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
@@ -94,6 +101,7 @@ export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
                           {unreadCount > 9 ? "9+" : unreadCount}
                         </Badge>
                       )}
+                      {item.badge === "onboarding-review" && <ReviewBadge />}
                     </NavLink>
                   );
                 });

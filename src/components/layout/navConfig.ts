@@ -37,6 +37,7 @@ import {
   Eye,
   Star,
   Tent,
+  ClipboardCheck,
 } from "lucide-react";
 
 export type NavItem = {
@@ -47,7 +48,8 @@ export type NavItem = {
   requiresManager?: boolean;
   /** Admin, manager or accounting (financial modules). */
   requiresFinance?: boolean;
-  badge?: "unread";
+  /** "unread" = unread messages; "onboarding-review" = workers waiting in the Onboarding Review queue. */
+  badge?: "unread" | "onboarding-review";
 };
 
 export type NavSection = {
@@ -76,6 +78,7 @@ export const sections: NavSection[] = [
     requiresManager: true,
     items: [
       { name: "Personnel", href: "/personnel", icon: Users },
+      { name: "Onboarding Review", href: "/personnel/onboarding-review", icon: ClipboardCheck, requiresManager: true, badge: "onboarding-review" },
       { name: "Bench", href: "/personnel?segment=bench", icon: Star },
       { name: "Staffing Map", href: "/staffing/map", icon: Map, requiresManager: true },
       { name: "Crew Assignments", href: "/project-assignments", icon: ClipboardList },
@@ -159,6 +162,8 @@ export function isNavItemActive(href: string, pathname: string, search: string) 
   if (path === "/") return pathname === "/";
   const pathMatch = pathname === path || pathname.startsWith(path + "/");
   if (!pathMatch) return false;
+  // A menu entry with its own longer address (Onboarding Review under /personnel) is not "Personnel".
+  if (pathname !== path && sections.some((sec) => sec.items.some((i) => { const p = i.href.split("?")[0]; return p !== path && p.startsWith(path + "/") && (pathname === p || pathname.startsWith(p + "/")); }))) return false;
   const params = new URLSearchParams(search);
   if (query) {
     const want = new URLSearchParams(query);

@@ -25,8 +25,16 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTotalUnreadCount } from "@/integrations/supabase/hooks/useConversations";
 import { cn } from "@/lib/utils";
+import { useOnboardingReviewCount } from "@/integrations/supabase/hooks/useOnboardingReview";
 import { sections, isItemVisible, isSectionVisible, isNavItemActive, type NavItem as Item } from "./navConfig";
 
+
+/** How many workers wait in Onboarding Review; rendered only for people who see that entry. */
+function ReviewBadge() {
+  const { data: n = 0 } = useOnboardingReviewCount();
+  if (!n) return null;
+  return <SidebarMenuBadge aria-label={`${n} waiting for review`}>{n > 99 ? "99+" : n}</SidebarMenuBadge>;
+}
 
 function SidebarNavItem({ item, isActive, unreadCount }: { item: Item; isActive: boolean; unreadCount: number }) {
   const Icon = item.icon;
@@ -43,6 +51,7 @@ function SidebarNavItem({ item, isActive, unreadCount }: { item: Item; isActive:
           {unreadCount > 9 ? "9+" : unreadCount}
         </SidebarMenuBadge>
       )}
+      {item.badge === "onboarding-review" && <ReviewBadge />}
     </SidebarMenuItem>
   );
 }

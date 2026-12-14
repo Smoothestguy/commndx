@@ -42,6 +42,7 @@ export const ROUTE_CHUNKS: [pattern: string, load: () => Promise<unknown>][] = [
   ["/field/:projectId", () => import("@/pages/FieldMode")],
   ["/invoices/:id", () => import("@/pages/InvoiceDetail")],
   ["/job-orders/:id", () => import("@/pages/JobOrderDetail")],
+  ["/personnel/onboarding-review", () => import("@/pages/OnboardingReview")],
   ["/personnel/:id", () => import("@/pages/PersonnelDetail")],
   ["/projects/:id", () => import("@/pages/ProjectDetail")],
   ["/purchase-orders/:id", () => import("@/pages/PurchaseOrderDetail")],

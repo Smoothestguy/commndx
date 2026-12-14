@@ -12,7 +12,7 @@ export type Entity =
   | "vendorBills" | "customers" | "notifications" | "estimates" | "changeOrders" | "jobOrders" | "applications" | "assets" | "messages";
 
 const ENTITY_KEYS: Record<Entity, RegExp> = {
-  personnel: /personnel|^workforce|^bench-|^on-site-now$|^master-applicants$|^staff-profile-gaps|^profile-gaps$|^project-people$|^site-roster-people$|^co-roster$|^demobe-roster$|^mobe-rows$/,
+  personnel: /personnel|^onboarding-review$|^workforce|^bench-|^on-site-now$|^master-applicants$|^staff-profile-gaps|^profile-gaps$|^project-people$|^site-roster-people$|^co-roster$|^demobe-roster$|^mobe-rows$/,
   projects: /^projects?$|^project-(stats|types|closeout|recruiting|roster|people|personnel|vendors|assignments?|day-people)|^events?$|^event-|^recent-projects-panel$|^status-project-options$|^clock-enabled-projects$|^assigned-projects$|^home-daily$/,
   locations: /location|^site-|^home-daily$|^event-on-site$|^checkin-|^arrival-rows$|^visits-window$|^today-visits$|^to-engine|^task-order|^attendance-roster$/,
   assignments: /assignment|roster|^crews?$|^crew-|^assign-site-options$|^project-people$|^on-site-now$|^my-day$|^phone-today$|^location-staffing|^global-location-staffing$|^workforce-pool$|^bench-last-projects$/,
