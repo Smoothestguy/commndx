@@ -1450,6 +1450,13 @@
       "when": 1797258285568,
       "tag": "0206_speed_pass2_conversations_and_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1797264269738,
+      "tag": "0207_portal_not_required_on_onboarding_completed",
+      "breakpoints": true
     }
   ]
 }
