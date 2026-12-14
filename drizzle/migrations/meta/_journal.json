@@ -1457,6 +1457,13 @@
       "when": 1797264269738,
       "tag": "0207_portal_not_required_on_onboarding_completed",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797266590491,
+      "tag": "0208_onboarding_documents_save_photo_check",
+      "breakpoints": true
     }
   ]
 }

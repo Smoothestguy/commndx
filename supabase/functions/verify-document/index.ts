@@ -9,14 +9,40 @@ const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
 
 interface VerificationResult {
   verified: boolean;
-  documentType: 'ssn_card' | 'government_id' | 'unknown';
+  documentType: 'ssn_card' | 'government_id' | 'other' | 'unknown';
   confidence: 'high' | 'medium' | 'low';
   issues: string[];
   message: string;
   extracted_ssn_last4?: string;
   extracted_name?: string;
   ssn_matches?: boolean;
+  /** Readability only: true/false per field, never the value. */
+  readable?: Record<string, boolean>;
+  /** What is wrong with the photo itself. */
+  photo?: Record<string, boolean>;
 }
+
+// Readability answers the worker's upload step acts on. Only yes/no per field; the values are never asked for here.
+const READABLE_FIELDS: Record<string, string[]> = {
+  government_id: ['name', 'date_of_birth', 'id_number', 'expiration_date'],
+  ssn_card: ['name', 'number'],
+};
+const PHOTO_FLAGS = ['glare', 'blurry', 'cut_off', 'too_far', 'too_dark'];
+const yesNo = (source: unknown, keys: string[], fallback: boolean | undefined): Record<string, boolean> | undefined => {
+  if (!source || typeof source !== 'object') return undefined;
+  const out: Record<string, boolean> = {};
+  for (const k of keys) {
+    const v = (source as Record<string, unknown>)[k];
+    if (typeof v === 'boolean') out[k] = v; else if (fallback !== undefined) out[k] = fallback;
+  }
+  return out;
+};
+const READABILITY_RULES = (fields: string) => `
+READABILITY (answer strictly from what a person could read in THIS image):
+- "readable": for each of ${fields}, true only if every character of that field can be read with certainty. Glare, blur, a finger, a shadow or a cut-off edge over any part of the field makes it false. Never guess a field you cannot read.
+- "photo": glare (light reflection hides part of the card), blurry, cut_off (not all 4 corners are in the image), too_far (the card fills less than about a third of the image), too_dark.
+- "documentType": what the image actually shows: "government_id", "ssn_card", or "other" for anything else.
+- Do NOT include any ID number, document number or date of birth in your answer.`;
 
 const getSSNCardVerificationPrompt = (expectedSSNLast4?: string) => {
   return `You are a document verification expert. Analyze this Social Security Card image.
@@ -45,14 +71,17 @@ ${expectedSSNLast4 ? `
 Respond with this exact JSON structure:
 {
   "verified": true/false,
-  "documentType": "ssn_card",
+  "documentType": "ssn_card" | "government_id" | "other",
   "confidence": "high" | "medium" | "low",
   "extracted_ssn_last4": "1234",
   "extracted_name": "John Doe",
   "ssn_matches": true/false,
+  "readable": { "name": true/false, "number": true/false },
+  "photo": { "glare": true/false, "blurry": true/false, "cut_off": true/false, "too_far": true/false, "too_dark": true/false },
   "issues": ["issue1", "issue2"],
   "message": "Human-readable summary of verification result"
 }
+${READABILITY_RULES('name and number (all 9 digits)')}
 
 Verification Guidelines:
 - verified=true: Document appears legitimate AND ${expectedSSNLast4 ? 'SSN matches entered value AND' : ''} is a real SSN card
@@ -85,12 +114,15 @@ Check the following:
 Respond with this exact JSON structure:
 {
   "verified": true/false,
-  "documentType": "government_id",
+  "documentType": "government_id" | "ssn_card" | "other",
   "confidence": "high" | "medium" | "low",
   "extracted_name": "John Doe",
+  "readable": { "name": true/false, "date_of_birth": true/false, "id_number": true/false, "expiration_date": true/false },
+  "photo": { "glare": true/false, "blurry": true/false, "cut_off": true/false, "too_far": true/false, "too_dark": true/false },
   "issues": ["issue1", "issue2"],
   "message": "Human-readable summary of verification result"
 }
+${READABILITY_RULES('name, date_of_birth, id_number (the license / ID / passport number) and expiration_date (true when this kind of ID has no expiration date)')}
 
 Verification Guidelines:
 - verified=true: Document appears legitimate and is a valid government ID
@@ -109,7 +141,7 @@ serve(async (req) => {
   try {
     const { imageBase64, imageType, expectedDocumentType, expectedSSN } = await req.json();
 
-    if (!imageBase64) {
+    if (typeof imageBase64 !== 'string' || !imageBase64 || imageBase64.length > 9_000_000) {
       return new Response(
         JSON.stringify({ error: 'No image provided' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -132,9 +164,8 @@ serve(async (req) => {
     }
 
     // Extract last 4 digits of expected SSN for cross-verification
-    const expectedSSNLast4 = expectedSSN && expectedSSN.length >= 4 
-      ? expectedSSN.slice(-4) 
-      : undefined;
+    const ssnDigits = typeof expectedSSN === 'string' ? expectedSSN.replace(/\D/g, '') : '';
+    const expectedSSNLast4 = ssnDigits.length >= 4 ? ssnDigits.slice(-4) : undefined;
 
     console.log(`Verifying document: expected type = ${expectedDocumentType}, has expected SSN = ${!!expectedSSNLast4}`);
 
@@ -144,7 +175,7 @@ serve(async (req) => {
       : getGovernmentIDVerificationPrompt();
     
     // Prepare the image URL
-    const mimeType = imageType || 'image/jpeg';
+    const mimeType = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(imageType) ? imageType : 'image/jpeg';
     const imageUrl = imageBase64.startsWith('data:') 
       ? imageBase64 
       : `data:${mimeType};base64,${imageBase64}`;
@@ -204,7 +235,6 @@ serve(async (req) => {
       );
     }
 
-    console.log('AI response content:', content);
 
     // Parse the JSON response
     let result: VerificationResult;
@@ -228,9 +258,11 @@ serve(async (req) => {
       if (typeof result.verified !== 'boolean') {
         result.verified = false;
       }
-      if (!['ssn_card', 'government_id', 'unknown'].includes(result.documentType)) {
+      if (!['ssn_card', 'government_id', 'other', 'unknown'].includes(result.documentType)) {
         result.documentType = 'unknown';
       }
+      result.readable = yesNo(result.readable, READABLE_FIELDS[expectedDocumentType], undefined);
+      result.photo = yesNo(result.photo, PHOTO_FLAGS, false);
       if (!['high', 'medium', 'low'].includes(result.confidence)) {
         result.confidence = 'low';
       }
@@ -258,7 +290,8 @@ serve(async (req) => {
       }
 
     } catch (parseError) {
-      console.error('Failed to parse AI response as JSON:', parseError, content);
+      // The answer can hold a name or SSN digits: never write it to the logs.
+      console.error('Failed to parse AI response as JSON:', parseError instanceof Error ? parseError.message : 'parse error');
       result = {
         verified: false,
         documentType: 'unknown',
@@ -268,7 +301,7 @@ serve(async (req) => {
       };
     }
 
-    console.log('Verification result:', result);
+    console.log(`Verification done: verified=${result.verified} type=${result.documentType} confidence=${result.confidence}`);
 
     return new Response(
       JSON.stringify(result),

@@ -1,3 +1,4 @@
+import { checkForSave } from "@/lib/idPhotoCheck";
 import { readDevices, type LinkLock } from "@/lib/linkGate";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -234,6 +235,8 @@ export function useCompleteOnboarding() {
         path: doc.path,
         fileType: (doc as { type?: string }).type || null, // The MIME type is stored in 'type' from upload
         fileSize: (doc as { fileSize?: number }).fileSize || 0,
+        // Photo readability result (status, reasons, unreadable fields); never anything read off the card
+        check: checkForSave(doc),
       }));
 
       // Use the security definer function to complete onboarding

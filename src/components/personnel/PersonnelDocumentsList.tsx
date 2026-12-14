@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/use-toast";
+import { UNCLEAR_PHOTO, isUnclearPhoto } from "@/lib/idPhotoCheck";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -268,6 +269,9 @@ export function PersonnelDocumentsList({
                       <Badge variant="secondary" className="text-xs">
                         {getDocumentTypeLabel(doc.document_type)}
                       </Badge>
+                      {isUnclearPhoto(doc) && (
+                        <Badge variant="outline" className="text-xs border-warning text-warning">{UNCLEAR_PHOTO}</Badge>
+                      )}
                       <span>{formatFileSize(doc.file_size)}</span>
                       <span>•</span>
                       <span>{format(new Date(doc.uploaded_at), "MMM d, yyyy")}</span>

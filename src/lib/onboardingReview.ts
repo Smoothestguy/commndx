@@ -2,6 +2,7 @@
  * Onboarding Review queue: workers who finished onboarding and still need their Form I-9 recorded.
  * One rule for the list, the menu badge and the tests; nothing here writes by itself.
  */
+import { UNCLEAR_PHOTO, isUnclearPhoto } from "./idPhotoCheck";
 import { applyCategory } from "./notificationCategories";
 
 export const REVIEW_PATH = "/personnel/onboarding-review";
@@ -43,17 +44,17 @@ export function reviewQueue<T extends Pick<ReviewWorker, "id" | "status" | "onbo
     .sort((a, b) => at(a) - at(b) || a.id.localeCompare(b.id));
 }
 
-export type ReviewFlag = "missing_id" | "missing_ssn_card" | "missing_w9" | "missing_direct_deposit" | "unverified_document";
+export type ReviewFlag = "missing_id" | "missing_ssn_card" | "missing_w9" | "missing_direct_deposit" | "unclear_photo" | "unverified_document";
 export const FLAG_LABEL: Record<ReviewFlag, string> = {
   missing_id: "Missing ID", missing_ssn_card: "Missing SSN card", missing_w9: "Missing W-9",
-  missing_direct_deposit: "Missing direct deposit", unverified_document: "Unverified document",
+  missing_direct_deposit: "Missing direct deposit", unclear_photo: UNCLEAR_PHOTO, unverified_document: "Unverified document",
 };
 const ID_TYPES = ["government_id", "passport", "drivers_license", "green_card_front", "work_permit"];
 
 /** What the reviewer should look at first. A rejected W-9 counts as missing. */
 export function reviewFlags(
   p: Pick<ReviewWorker, "id_document_url" | "w9_signed_at" | "bank_account_last4" | "direct_deposit_signed_at">,
-  docs: Pick<ReviewDoc, "document_type" | "ai_verified">[], w9s: Pick<ReviewW9, "status">[],
+  docs: (Pick<ReviewDoc, "document_type" | "ai_verified"> & { ai_verification_result?: unknown })[], w9s: Pick<ReviewW9, "status">[],
 ): ReviewFlag[] {
   const flags: ReviewFlag[] = [];
   if (!p.id_document_url && !docs.some((d) => ID_TYPES.includes(d.document_type))) flags.push("missing_id");
@@ -61,12 +62,14 @@ export function reviewFlags(
   const usableW9 = w9s.length ? w9s.some((w) => w.status !== "rejected") : !!p.w9_signed_at;
   if (!usableW9) flags.push("missing_w9");
   if (!p.bank_account_last4 && !p.direct_deposit_signed_at) flags.push("missing_direct_deposit");
-  if (docs.some((d) => d.ai_verified !== true)) flags.push("unverified_document");
+  if (docs.some(isUnclearPhoto)) flags.push("unclear_photo");
+  if (docs.some((d) => d.ai_verified !== true && !isUnclearPhoto(d))) flags.push("unverified_document");
   return flags;
 }
 
 /** Wording for one document's automatic check. */
-export function verificationLabel(d: Pick<ReviewDoc, "ai_verified" | "ai_verification_confidence">): string {
+export function verificationLabel(d: Pick<ReviewDoc, "ai_verified" | "ai_verification_confidence"> & { ai_verification_result?: unknown }): string {
+  if (isUnclearPhoto(d)) return UNCLEAR_PHOTO;
   if (d.ai_verified === true) return d.ai_verification_confidence ? `Verified (${d.ai_verification_confidence})` : "Verified";
   if (d.ai_verified === false) return d.ai_verification_confidence ? `Not verified (${d.ai_verification_confidence})` : "Not verified";
   return "Not checked";

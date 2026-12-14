@@ -12,6 +12,8 @@ export interface PersonnelDocument {
   file_size: number | null;
   uploaded_at: string;
   created_at: string;
+  ai_verified?: boolean | null;
+  ai_verification_result?: unknown;
 }
 
 /**

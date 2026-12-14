@@ -27,6 +27,7 @@ import { EmergencyContactForm } from "@/components/personnel/registration/Emerge
 import { SSNInput } from "@/components/personnel/registration/SSNInput";
 import { ITINInput } from "@/components/personnel/registration/ITINInput";
 import { CategoryDocumentUpload } from "@/components/personnel/registration/CategoryDocumentUpload";
+import { documentUsable } from "@/lib/idPhotoCheck";
 import { DirectDepositForm } from "@/components/personnel/onboarding/DirectDepositForm";
 import { W9TaxForm } from "@/components/personnel/onboarding/W9TaxForm";
 import { ContractorAgreementForm } from "@/components/personnel/onboarding/ContractorAgreementForm";
@@ -476,8 +477,8 @@ const PersonnelOnboarding = () => {
       return true;
     }
     
-    // Must be verified (high or medium confidence acceptable)
-    return verification.verified === true;
+    // Verified, or kept after three unclear photos / when the check could not run (flagged for the office)
+    return documentUsable(doc);
   };
 
   const canProceed = () => {
