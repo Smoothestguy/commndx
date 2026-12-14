@@ -736,3 +736,7 @@
 - [ ] 8 Central refresh map done and applied to every save; tab-return refresh on. Still open: optimistic edits with rollback; live updates (conflicts with the earlier "only conversations are live" rule and needs a database change) — waits on the owner.
 - [x] 9 "New version available – tap to reload" bar.
 - [x] 10 Before/after measured in a lab browser; all tests pass.
+
+## Double onboarding submits (Dec 14 2026)
+- [x] One-tap guard on the onboarding Submit button (also vendor and registration forms), link locked on the server, documents saved once, one "Onboarding Complete" notice per worker per 10 minutes, file size sent, Trash keeps a file another row still uses.
+- [ ] Remove the existing duplicates (5 extra document rows for 2 workers, 54 extra notification rows for 9 workers) and then add a uniqueness rule on worker + file — waits on the owner's approval.

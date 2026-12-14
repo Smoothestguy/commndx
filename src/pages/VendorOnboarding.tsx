@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
+import { runOnce } from "@/lib/onboardingSubmit";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -140,7 +141,10 @@ export default function VendorOnboarding() {
   const handleNext = () => { if (currentStep < STEPS.length && canProceed()) setCurrentStep((p) => p + 1); };
   const handleBack = () => { if (currentStep > 1) setCurrentStep((p) => p - 1); };
 
-  const handleSubmit = async () => {
+  // One tap, one submit (same guard as worker onboarding).
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const handleSubmit = () => runOnce(submittingRef, setSubmitting, async () => {
     if (!canProceed() || !validationResult?.token || !validationResult?.vendor) return;
     await completeOnboarding.mutateAsync({
       token: validationResult.token.token,
@@ -148,7 +152,7 @@ export default function VendorOnboarding() {
       formData,
     });
     navigate("/vendor-onboarding-complete", { replace: true });
-  };
+  });
 
   if (isLoading) {
     return (
@@ -265,8 +269,8 @@ export default function VendorOnboarding() {
           {currentStep < STEPS.length ? (
             <Button onClick={handleNext} disabled={!canProceed()}>Next<ChevronRight className="ml-2 h-4 w-4" /></Button>
           ) : (
-            <Button onClick={handleSubmit} disabled={!canProceed() || completeOnboarding.isPending}>
-              {completeOnboarding.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Submitting...</> : "Submit Registration"}
+            <Button onClick={handleSubmit} disabled={!canProceed() || submitting || completeOnboarding.isPending}>
+              {submitting || completeOnboarding.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Submitting...</> : "Submit Registration"}
             </Button>
           )}
         </div>

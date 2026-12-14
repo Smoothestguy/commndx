@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
+import { runOnce } from "@/lib/onboardingSubmit";
 import { toast } from "sonner";
 import { ContactVerificationStep, verificationResolved, type ContactVerificationValue } from "@/components/verification/ContactVerificationStep";
 import { contactsNeedingCode } from "@/lib/contactVerification";
@@ -204,7 +205,10 @@ const PersonnelRegistrationPortal = () => {
     }
   };
 
-  const handleSubmit = async () => {
+  // One tap, one submit (same guard as worker onboarding).
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const handleSubmit = () => runOnce(submittingRef, setSubmitting, async () => {
     if (!canProceed()) return;
     const need = contactsNeedingCode(null, {}, { email: formData.email, phone: formData.phone });
     if (!verificationResolved(need, contactProofs)) {
@@ -214,7 +218,7 @@ const PersonnelRegistrationPortal = () => {
 
     await submitRegistration.mutateAsync({ ...formData, email_verification_proof: contactProofs.email.proof ?? null, phone_verification_proof: contactProofs.phone.proof ?? null });
     setSubmitted(true);
-  };
+  });
 
   if (submitted) {
     return (
@@ -847,9 +851,9 @@ const PersonnelRegistrationPortal = () => {
                 <Button
                   type="button"
                   onClick={handleSubmit}
-                  disabled={!canProceed() || submitRegistration.isPending}
+                  disabled={!canProceed() || submitting || submitRegistration.isPending}
                 >
-                  {submitRegistration.isPending ? (
+                  {submitting || submitRegistration.isPending ? (
                     <>
                       <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                       Submitting...

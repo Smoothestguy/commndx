@@ -1,4 +1,5 @@
 import { checkForSave } from "@/lib/idPhotoCheck";
+import { uniqueDocuments } from "@/lib/onboardingSubmit";
 import { readDevices, type LinkLock } from "@/lib/linkGate";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -232,7 +233,7 @@ export function useCompleteOnboarding() {
 
       // Prepare documents array for the RPC function
       // Map the document fields correctly - CategoryDocumentUpload uses 'type' for MIME type
-      const documentsPayload = formData.documents.map(doc => ({
+      const documentsPayload = uniqueDocuments(formData.documents).map(doc => ({
         type: doc.document_type,
         name: doc.name,
         path: doc.path,

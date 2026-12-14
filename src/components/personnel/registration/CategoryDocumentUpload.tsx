@@ -164,6 +164,7 @@ export const CategoryDocumentUpload = ({
       name: file.name,
       path: filePath,
       type: file.type,
+      fileSize: file.size,
       uploaded_at: new Date().toISOString(),
       document_type: documentType,
       label: label,

@@ -6,6 +6,7 @@ import { useOnboardingDraft } from "@/hooks/useOnboardingDraft";
 import { draftAnswers, draftSecrets, draftSignatures, filledOrSaved, savedTime, savedToUse } from "@/lib/onboardingDraft";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { runOnce, SUBMITTING_WORDS } from "@/lib/onboardingSubmit";
 import { toast } from "sonner";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -635,7 +636,12 @@ const PersonnelOnboarding = () => {
     }
   };
 
-  const handleSubmit = async () => {
+  // One tap, one submit: the flag is set before the first await, so a second tap during the saves below does nothing.
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const handleSubmit = () => runOnce(submittingRef, setSubmitting, submitOnboarding);
+
+  const submitOnboarding = async () => {
     // Use cached validation data if current query data is unavailable (handles refetch states)
     const tokenData = validationResult?.token || cachedValidation?.token;
     const personnelData = validationResult?.personnel || cachedValidation?.personnel;
@@ -1541,12 +1547,12 @@ const PersonnelOnboarding = () => {
               ) : (
                 <Button
                   onClick={handleSubmit}
-                  disabled={!canProceed() || completeOnboarding.isPending}
+                  disabled={!canProceed() || submitting || completeOnboarding.isPending}
                 >
-                  {completeOnboarding.isPending ? (
+                  {submitting || completeOnboarding.isPending ? (
                     <>
                       <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Submitting...
+                      {SUBMITTING_WORDS[lang === "es" ? "es" : "en"]}
                     </>
                   ) : (
                     <>

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { canRemoveStoredFile } from "@/lib/onboardingSubmit";
 
 export interface PersonnelDocument {
   id: string;
@@ -46,14 +47,22 @@ export function useDeletePersonnelDocument() {
 
   return useMutation({
     mutationFn: async ({ documentId, filePath }: { documentId: string; filePath: string }) => {
-      // Delete from storage first
-      const { error: storageError } = await supabase.storage
-        .from("personnel-documents")
-        .remove([filePath]);
+      // The stored file goes only when no other document row still points at it (a double save leaves two rows on one file).
+      const { count, error: lookupError } = await supabase
+        .from("personnel_documents")
+        .select("id", { count: "exact", head: true })
+        .eq("file_path", filePath)
+        .neq("id", documentId);
 
-      if (storageError) {
-        console.warn("[Documents] Storage deletion warning:", storageError);
-        // Continue anyway - file might already be deleted or in different location
+      if (canRemoveStoredFile(count, !!lookupError)) {
+        const { error: storageError } = await supabase.storage
+          .from("personnel-documents")
+          .remove([filePath]);
+
+        if (storageError) {
+          console.warn("[Documents] Storage deletion warning:", storageError);
+          // Continue anyway - file might already be deleted or in different location
+        }
       }
 
       // Delete from database

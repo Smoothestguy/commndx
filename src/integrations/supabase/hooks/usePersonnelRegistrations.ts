@@ -28,6 +28,8 @@ export interface RegistrationDocument {
   uploaded_at: string;
   document_type?: DocumentType;
   label?: string;
+  /** Bytes, kept so the saved document shows its size. */
+  fileSize?: number;
 }
 
 export type CitizenshipStatus = 'us_citizen' | 'non_us_citizen';

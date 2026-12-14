@@ -17730,6 +17730,15 @@ export type Database = {
           banking_info_updated_at: string
         }[]
       }
+      admin_notify_once: {
+        Args: {
+          p_minutes: number
+          p_related_id: string
+          p_rows: Json
+          p_type: string
+        }
+        Returns: number
+      }
       agency_accept_terms: {
         Args: {
           p_name: string

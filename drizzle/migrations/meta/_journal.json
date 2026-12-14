@@ -1471,6 +1471,13 @@
       "when": 1797268679953,
       "tag": "0209_onboarding_save_home_point",
       "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1797283095727,
+      "tag": "0210_onboarding_single_submit",
+      "breakpoints": true
     }
   ]
 }

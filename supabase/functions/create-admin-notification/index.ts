@@ -69,7 +69,7 @@ serve(async (req: Request) => {
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     const body: CreateNotificationRequest = await req.json();
-    console.log("Creating admin notification:", body);
+    console.log("Creating admin notification:", body?.notification_type, body?.related_id ?? "");
 
     // Office staff and other server functions may send any notification. Everyone else (the public worker
     // registration and onboarding pages) may only announce a record that really exists, with text written
@@ -200,6 +200,23 @@ serve(async (req: Request) => {
       count: 1,
     }));
 
+    // "Onboarding Complete" is written once per worker: the database takes simultaneous requests in turn and
+    // writes nothing when the same notice already exists for that worker within the window.
+    if (notification_type === "onboarding_complete" && typeof related_id === "string" && UUID.test(related_id)) {
+      const { data: written, error: onceError } = await supabase.rpc("admin_notify_once", {
+        p_type: notification_type, p_related_id: related_id, p_minutes: ONCE_MINUTES,
+        p_rows: notifications.map(({ user_id, title, message, link_url, metadata, priority, group_key }) => ({ user_id, title, message, link_url, metadata, priority, group_key })),
+      });
+      if (!onceError) {
+        return new Response(
+          JSON.stringify(written ? { success: true, count: written, priority: finalPriority } : { success: true, message: "Already notified", count: 0 }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      // The notice still goes out if the once-only write is unavailable.
+      console.error("Once-only notification write failed:", onceError.code);
+    }
+
     const { error: insertError } = await supabase
       .from("admin_notifications")
       .insert(notifications);
@@ -226,6 +243,8 @@ serve(async (req: Request) => {
 });
 
 
+/** One "Onboarding Complete" notice per worker within this many minutes. */
+const ONCE_MINUTES = 10;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clean = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 
