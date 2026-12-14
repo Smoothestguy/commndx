@@ -1464,6 +1464,13 @@
       "when": 1797266590491,
       "tag": "0208_onboarding_documents_save_photo_check",
       "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1797268679953,
+      "tag": "0209_onboarding_save_home_point",
+      "breakpoints": true
     }
   ]
 }

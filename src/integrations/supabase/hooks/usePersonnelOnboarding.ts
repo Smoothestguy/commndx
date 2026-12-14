@@ -205,6 +205,7 @@ export function useCompleteOnboarding() {
       icaSignature,
       itin,
       useSaved,
+      homePoint,
     }: {
       token: string;
       personnelId: string;
@@ -223,6 +224,8 @@ export function useCompleteOnboarding() {
       itin?: string;
       /** Saved values (encrypted numbers, signatures) the server should use for boxes the worker left empty. */
       useSaved?: string[];
+      /** Map point found for the typed address (Census match or picked suggestion); saved for the Staffing Map. */
+      homePoint?: { lat: number; lng: number; source: "census" | "mapbox" } | null;
     }) => {
 
       console.log("[Onboarding] Starting onboarding completion for personnel:", personnelId);
@@ -273,7 +276,7 @@ export function useCompleteOnboarding() {
         p_itin: itin || null,
       };
       // The server finishes onboarding only for a device that passed the code step: the link alone is refused.
-      let { data, error } = await (supabase as any).rpc("complete_personnel_onboarding_saved", { p_args: completionArgs, p_devices: readDevices(), p_use_saved: useSaved ?? [] });
+      let { data, error } = await (supabase as any).rpc("complete_personnel_onboarding_saved", { p_args: homePoint ? { ...completionArgs, p_home: homePoint } : completionArgs, p_devices: readDevices(), p_use_saved: useSaved ?? [] });
       if (error && ((error as any).code === "PGRST202" || /could not find the function/i.test(String(error.message ?? "")))) {
         ({ data, error } = await (supabase as any).rpc("complete_personnel_onboarding", { ...completionArgs, p_devices: readDevices() }));
       }

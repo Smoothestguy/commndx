@@ -28,6 +28,9 @@ import { SSNInput } from "@/components/personnel/registration/SSNInput";
 import { ITINInput } from "@/components/personnel/registration/ITINInput";
 import { CategoryDocumentUpload } from "@/components/personnel/registration/CategoryDocumentUpload";
 import { documentUsable } from "@/lib/idPhotoCheck";
+import { AddressStep, checkAddress } from "@/components/personnel/onboarding/AddressStep";
+import { ADDRESS_WORDS, addressKey, addressStepComplete, afterCheck, assembleStreet, needsAddressCheck, pointForSave, safeHomePoint, withSplitUnit, type HasUnit, type HomePoint } from "@/lib/onboardingAddress";
+import { usePublicLang } from "@/lib/publicLang";
 import { DirectDepositForm } from "@/components/personnel/onboarding/DirectDepositForm";
 import { W9TaxForm } from "@/components/personnel/onboarding/W9TaxForm";
 import { ContractorAgreementForm } from "@/components/personnel/onboarding/ContractorAgreementForm";
@@ -129,6 +132,11 @@ const TAX_CLASSIFICATION_LABELS: Record<string, string> = {
 
 // Extended form data to include new fields
 interface ExtendedOnboardingFormData extends OnboardingFormData {
+  /** Apartment question on the Address step; the unit is joined to the street line when the form is sent. */
+  has_unit: HasUnit;
+  unit: string;
+  home_point: HomePoint | null;
+  address_ok_key: string;
   itin: string;
   bank_name: string;
   bank_account_type: string;
@@ -154,6 +162,10 @@ const createDefaultFormData = (): ExtendedOnboardingFormData => ({
   city: "",
   state: "",
   zip: "",
+  has_unit: "",
+  unit: "",
+  home_point: null,
+  address_ok_key: "",
   ssn_full: "",
   itin: "",
   citizenship_status: undefined,
@@ -180,8 +192,13 @@ const normalizeFormData = (raw: unknown): ExtendedOnboardingFormData => {
   const citizenship = raw.citizenship_status;
   const immigration = raw.immigration_status;
 
-  return {
+  // A street line saved with the unit at the end (older progress) is split back into street and unit.
+  return withSplitUnit({
     ...defaults,
+    has_unit: raw.has_unit === "yes" || raw.has_unit === "no" ? raw.has_unit : "",
+    unit: toSafeString(raw.unit),
+    home_point: safeHomePoint(raw.home_point),
+    address_ok_key: toSafeString(raw.address_ok_key),
     first_name: toSafeString(raw.first_name),
     last_name: toSafeString(raw.last_name),
     email: toSafeString(raw.email),
@@ -218,7 +235,7 @@ const normalizeFormData = (raw: unknown): ExtendedOnboardingFormData => {
     w9_signature: typeof raw.w9_signature === "string" ? raw.w9_signature : null,
     w9_certification: toSafeBoolean(raw.w9_certification),
     ica_signature: typeof raw.ica_signature === "string" ? raw.ica_signature : null,
-  };
+  });
 };
 
 const PersonnelOnboarding = () => {
@@ -377,7 +394,7 @@ const PersonnelOnboarding = () => {
     if (!validationResult?.personnel || initialized) return;
     const p = validationResult.personnel;
     const wasRestored = restoredFromStorage.current;
-    setFormData((prev) => ({
+    setFormData((prev) => withSplitUnit({
       ...prev,
       first_name: (wasRestored && prev.first_name) ? prev.first_name : (p.first_name || prev.first_name),
       last_name: (wasRestored && prev.last_name) ? prev.last_name : (p.last_name || prev.last_name),
@@ -437,6 +454,14 @@ const PersonnelOnboarding = () => {
     window.location.reload();
   };
 
+  const { lang } = usePublicLang(false);
+  const [addressCheck, setAddressCheck] = useState<"idle" | "checking" | "unconfirmed">("idle");
+  const addressIdentity = addressKey(formData);
+  // A changed address clears the "couldn't confirm" notice.
+  useEffect(() => { setAddressCheck((s) => (s === "unconfirmed" ? "idle" : s)); }, [addressIdentity]);
+  /** The street line as it is saved and printed: street plus "Apt 4B" when there is a unit. */
+  const streetLine = assembleStreet(formData.address, formData.has_unit, formData.unit);
+
   const updateField = (field: keyof ExtendedOnboardingFormData, value: string | boolean | CitizenshipStatus | ImmigrationStatus | undefined | null) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
@@ -493,12 +518,8 @@ const PersonnelOnboarding = () => {
           !!sizes.shirt && !!sizes.boot
         );
       case 2:
-        return (
-          !!formData.address && formData.address.trim() !== "" &&
-          !!formData.city && formData.city.trim() !== "" &&
-          !!formData.state && formData.state.trim() !== "" &&
-          !!formData.zip && formData.zip.trim() !== ""
-        );
+        // Street, city, state, ZIP and the apartment answer (Yes needs the unit)
+        return addressStepComplete(formData);
 
       case 3: {
         // Citizenship status is always required
@@ -585,11 +606,27 @@ const PersonnelOnboarding = () => {
     }
   };
 
-  const handleNext = () => {
-    if (currentStep < STEPS.length && canProceed()) {
-      saveStepNow(currentStep + 1);
-      setCurrentStep((prev) => clampStep(prev + 1));
+  const goNext = () => {
+    saveStepNow(currentStep + 1);
+    setCurrentStep((prev) => clampStep(prev + 1));
+  };
+  const handleNext = async () => {
+    if (!(currentStep < STEPS.length && canProceed()) || addressCheck === "checking") return;
+    // Address step: one free check per address. No match asks the worker to look again; an error or a slow answer moves on.
+    if (currentStep === 2 && token && needsAddressCheck(formData)) {
+      const key = addressKey(formData);
+      setAddressCheck("checking");
+      const result = await checkAddress(token, formData);
+      if (result?.match === false) { setAddressCheck("unconfirmed"); return; }
+      setAddressCheck("idle");
+      setFormData((prev) => (addressKey(prev) === key ? afterCheck(prev, result) : prev));
     }
+    goNext();
+  };
+  const confirmAddressAnyway = () => {
+    setFormData((prev) => afterCheck(prev, null));
+    setAddressCheck("idle");
+    goNext();
   };
 
   const handleBack = () => {
@@ -686,7 +723,8 @@ const PersonnelOnboarding = () => {
       await completeOnboarding.mutateAsync({
         token: tokenData.token,
         personnelId: personnelData.id,
-        formData: formData as OnboardingFormData,
+        formData: { ...formData, address: streetLine } as OnboardingFormData,
+        homePoint: pointForSave(formData),
         // Pass extended fields separately
         bankName: formData.bank_name,
         bankAccountType: formData.bank_account_type,
@@ -1006,50 +1044,13 @@ const PersonnelOnboarding = () => {
 
             {/* Step 2: Address */}
             {currentStep === 2 && (
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="address">Street Address</Label>
-                  <Input
-                    id="address"
-                    value={formData.address}
-                    onChange={(e) => updateField("address", e.target.value)}
-                    placeholder="123 Main Street"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="space-y-2 sm:col-span-2">
-                    <Label htmlFor="city">City</Label>
-                    <Input
-                      id="city"
-                      value={formData.city}
-                      onChange={(e) => updateField("city", e.target.value)}
-                      placeholder="Austin"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="state">State</Label>
-                    <Input
-                      id="state"
-                      value={formData.state}
-                      onChange={(e) => updateField("state", e.target.value)}
-                      placeholder="TX"
-                      maxLength={2}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="zip">ZIP Code</Label>
-                  <Input
-                    id="zip"
-                    value={formData.zip}
-                    onChange={(e) => updateField("zip", e.target.value)}
-                    placeholder="78701"
-                    maxLength={10}
-                  />
-                </div>
-              </div>
+              <AddressStep<ExtendedOnboardingFormData>
+                form={formData}
+                onChange={setFormData}
+                unconfirmed={addressCheck === "unconfirmed"}
+                onEdit={() => setAddressCheck("idle")}
+                onContinue={confirmAddressAnyway}
+              />
             )}
 
             {/* Step 3: Work Authorization */}
@@ -1332,7 +1333,7 @@ const PersonnelOnboarding = () => {
                 personnelData={{
                   first_name: formData.first_name,
                   last_name: formData.last_name,
-                  address: formData.address || "",
+                  address: streetLine,
                   city: formData.city || "",
                   state: formData.state || "",
                   zip: formData.zip || "",
@@ -1351,7 +1352,7 @@ const PersonnelOnboarding = () => {
                 personnelData={{
                   first_name: formData.first_name,
                   last_name: formData.last_name,
-                  address: formData.address || "",
+                  address: streetLine,
                   city: formData.city || "",
                   state: formData.state || "",
                   zip: formData.zip || "",
@@ -1410,7 +1411,7 @@ const PersonnelOnboarding = () => {
                   <h3 className="font-medium">Address</h3>
                   <div className="grid grid-cols-2 gap-2 text-sm">
                     <span className="text-muted-foreground">Street:</span>
-                    <span>{formData.address || "Not provided"}</span>
+                    <span>{streetLine || "Not provided"}</span>
                     <span className="text-muted-foreground">City, State ZIP:</span>
                     <span>
                       {[formData.city, formData.state, formData.zip].filter(Boolean).join(", ") || "Not provided"}
@@ -1532,7 +1533,8 @@ const PersonnelOnboarding = () => {
               </Button>
 
               {currentStep < STEPS.length ? (
-                <Button onClick={handleNext} disabled={!canProceed()}>
+                <Button onClick={handleNext} disabled={!canProceed() || addressCheck === "checking"}>
+                  {addressCheck === "checking" && <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-label={ADDRESS_WORDS.checking[lang]} />}
                   Next
                   <ChevronRight className="h-4 w-4 ml-1" />
                 </Button>
