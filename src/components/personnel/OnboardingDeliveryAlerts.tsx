@@ -10,7 +10,7 @@ import { getCurrentPersonnelOnboardingLink, sendPersonnelOnboardingLink } from '
 import { toast } from 'sonner';
 export function OnboardingDeliveryBadges({ personnelId }: { personnelId: string }) {
   const { isAdmin, isManager } = useUserRole();
-  const { data } = useQuery({ queryKey: ['onboarding-delivery-warning', personnelId], enabled: isAdmin || isManager, refetchInterval: 15000,
+  const { data } = useQuery({ queryKey: ['onboarding-delivery-warning', personnelId], enabled: isAdmin || isManager, staleTime: 60_000, refetchInterval: 120_000,
     queryFn: async () => { const { data, error } = await supabase.rpc('get_onboarding_delivery_warning', { p_personnel_id: personnelId }); if (error) throw error; return data as { email_bounced?: boolean; not_opened?: boolean }; } });
   return <>{data?.email_bounced && <Badge variant="destructive" className="gap-1"><AlertTriangle className="h-3 w-3" />Email bounced</Badge>}{data?.not_opened && <Badge variant="outline" className="gap-1 text-destructive"><AlertTriangle className="h-3 w-3" />Onboarding link not opened</Badge>}</>;
 }

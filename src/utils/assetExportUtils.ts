@@ -1,5 +1,5 @@
 import { ownershipText } from '@/lib/assetDetails';
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
 import type { AssetAssignmentWithDetails } from "@/integrations/supabase/hooks/useAssetAssignments";
 
 export interface AssetExportRow {
@@ -98,11 +98,12 @@ export function exportAssetsToCSV(
   URL.revokeObjectURL(url);
 }
 
-export function exportAssetsToXLSX(
+export async function exportAssetsToXLSX(
   data: AssetExportRow[],
   columns: AssetExportColumn[],
   filename: string
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const visibleColumns = columns.filter((c) => c.visible);
   const headers = visibleColumns.map((c) => c.label);
 
@@ -134,11 +135,11 @@ export interface AssetExportOptions {
   selectedIds?: string[];
 }
 
-export function performAssetExport(
+export async function performAssetExport(
   allData: AssetExportRow[],
   options: AssetExportOptions,
   filename: string
-): void {
+): Promise<void> {
   let dataToExport = allData;
 
   if (options.scope === "selected" && options.selectedIds?.length) {
@@ -151,6 +152,6 @@ export function performAssetExport(
   if (options.format === "csv") {
     exportAssetsToCSV(dataToExport, options.columns, fullFilename);
   } else {
-    exportAssetsToXLSX(dataToExport, options.columns, fullFilename);
+    await exportAssetsToXLSX(dataToExport, options.columns, fullFilename);
   }
 }

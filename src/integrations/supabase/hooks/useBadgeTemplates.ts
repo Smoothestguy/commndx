@@ -7,9 +7,10 @@ type BadgeTemplate = Database["public"]["Tables"]["badge_templates"]["Row"];
 type BadgeTemplateInsert = Database["public"]["Tables"]["badge_templates"]["Insert"];
 type BadgeTemplateUpdate = Database["public"]["Tables"]["badge_templates"]["Update"];
 
-export const useBadgeTemplates = () => {
+export const useBadgeTemplates = (enabled = true) => {
   return useQuery({
     queryKey: ["badge-templates"],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("badge_templates")
@@ -51,9 +52,10 @@ export const useBadgeTemplateById = (id: string | undefined) => {
   });
 };
 
-export const useDefaultBadgeTemplate = () => {
+export const useDefaultBadgeTemplate = (enabled = true) => {
   return useQuery({
     queryKey: ["default-badge-template"],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("badge_templates")

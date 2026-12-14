@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import { money, otLine, weekDays, type WeekStatement } from "@/lib/agencyTaskOrder";
 import { weekRangeUS } from "@/lib/emailTemplates";
 
@@ -7,7 +7,8 @@ const hoursOf = (n: unknown) => (Number(n) ? String(Number(n)) : "-");
 export const statementFileName = (number: string | null | undefined, weekStart: string) => `statement-${(number || "week").toLowerCase()}-${weekStart}.pdf`;
 
 /** The weekly statement as a PDF: daily hours per person and the amounts at the agency task order rates. Hours only, never punch times or locations. */
-export function buildAgencyStatementPdf(s: WeekStatement, info: StatementPdfInfo): jsPDF {
+export async function buildAgencyStatementPdf(s: WeekStatement, info: StatementPdfInfo): Promise<jsPDF> {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
   const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight(), m = 40;
   const days = weekDays(s.week_start);
@@ -46,6 +47,6 @@ export function buildAgencyStatementPdf(s: WeekStatement, info: StatementPdfInfo
   return doc;
 }
 /** Builds and saves the file from the click that asked for it. */
-export function downloadAgencyStatement(s: WeekStatement, info: StatementPdfInfo) {
-  buildAgencyStatementPdf(s, info).save(statementFileName(info.number, s.week_start));
+export async function downloadAgencyStatement(s: WeekStatement, info: StatementPdfInfo) {
+  (await buildAgencyStatementPdf(s, info)).save(statementFileName(info.number, s.week_start));
 }

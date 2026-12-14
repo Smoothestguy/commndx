@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { createPortal } from 'react-dom';
 import { useUserRole } from '@/hooks/useUserRole';
 import { CARD_HOLD_MS, cancelCardHold, canEditSelection } from '@/lib/cardInteraction';
-import * as XLSX from "xlsx";
 import {
   DndContext,
   closestCenter,
@@ -422,7 +421,9 @@ export function EnhancedDataTable<T extends { id: string | number }>({
 
   const handleSort = (key: string, direction: 'asc' | 'desc') => setSort(key, direction);
 
-  const exportRows = (format: "xlsx" | "csv", selected = false) => {
+  // The spreadsheet library is fetched on the first export, never with the list.
+  const exportRows = async (format: "xlsx" | "csv", selected = false) => {
+    const XLSX = await import("xlsx");
     const rows = selected ? selectedRows : processedData;
     const cols = visibleColumns.filter(c => !c.noExport && c.header);
     const sheet = XLSX.utils.json_to_sheet(rows.map(r => Object.fromEntries(cols.map(c => [c.header, cellText(r, c)]))));

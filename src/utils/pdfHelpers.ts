@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 
 // ==================== CONSTANTS ====================
 export const PDF_COLORS = {

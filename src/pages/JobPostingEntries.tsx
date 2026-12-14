@@ -122,12 +122,12 @@ export default function JobPostingEntries() {
     }
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     const selected = selectedIds.size > 0
       ? filteredApplications.filter((app) => selectedIds.has(app.id))
       : filteredApplications;
     try {
-      exportApplicationsToPDF(selected, formTemplates || []);
+      await exportApplicationsToPDF(selected, formTemplates || []);
       toast.success("Exported to PDF");
     } catch {
       toast.error("Failed to export");

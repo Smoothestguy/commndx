@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from "jspdf";
 import { format } from 'date-fns';
 
 export interface DirectDepositFormData {
@@ -17,7 +17,8 @@ export interface DirectDepositFormData {
   signedAt?: string | null;
 }
 
-export function generateDirectDeposit(data: DirectDepositFormData): jsPDF {
+export async function generateDirectDeposit(data: DirectDepositFormData): Promise<jsPDF> {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'pt',
@@ -262,8 +263,8 @@ export function generateDirectDeposit(data: DirectDepositFormData): jsPDF {
   return doc;
 }
 
-export function downloadDirectDepositForm(data: DirectDepositFormData): void {
-  const doc = generateDirectDeposit(data);
+export async function downloadDirectDepositForm(data: DirectDepositFormData): Promise<void> {
+  const doc = await generateDirectDeposit(data);
   const fileName = `Direct_Deposit_Authorization_${data.name?.replace(/\s+/g, '_') || 'Form'}.pdf`;
   doc.save(fileName);
 }

@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
 import type { PersonnelColumnConfig, PersonnelRowData } from "./types";
 
 function formatCurrency(value: number | null): string {
@@ -85,12 +85,13 @@ export function exportPersonnelToCSV(
   URL.revokeObjectURL(url);
 }
 
-export function exportPersonnelToXLSX(
+export async function exportPersonnelToXLSX(
   data: PersonnelRowData[],
   columns: PersonnelColumnConfig[],
   filename: string,
   isAdmin: boolean
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const visibleColumns = columns.filter((c) => c.visible);
   const headers = visibleColumns.map((c) => c.label);
 

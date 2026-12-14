@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import {
   PDF_COLORS,
   PDF_FONTS,
@@ -72,6 +72,7 @@ export const generateWorkOrderPDF = async (
   data: WorkOrderPdfData,
   companyInfo?: CompanyInfo | null
 ): Promise<jsPDF> => {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();

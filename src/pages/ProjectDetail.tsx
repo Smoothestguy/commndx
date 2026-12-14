@@ -182,7 +182,7 @@ const ProjectDetail = () => {
         ? Math.round(msList.reduce((s, m) => s + (m.completion_percentage || 0), 0) / msList.length)
         : (jobOrders.length ? Math.round(jobOrders.filter((j) => j.status === "completed").length / jobOrders.length * 100) : 0);
 
-      generateProjectReportPDF({
+      await generateProjectReportPDF({
         project: { name: project.name, status: project.status, start_date: project.start_date, end_date: project.end_date },
         customer: { name: derivedCustomers.map(r => getCustomerDisplayName(customers.data?.find(c => c.id === r.id))).join(", "), company: null, email: "", phone: null },
         estimates,

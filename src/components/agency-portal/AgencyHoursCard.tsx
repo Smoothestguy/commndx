@@ -56,7 +56,7 @@ export function AgencyHoursCard({ taskOrderId }: { taskOrderId: string }) {
   const download = async () => {
     if (!live?.statement) return;
     const { downloadAgencyStatement } = await import('@/utils/agencyStatementPdf');
-    downloadAgencyStatement(live.statement, { agency: me.agency_name, number: live.number, status: INVOICE_LABEL[live.status], dueDate: live.due_date ? formatLocalDate(live.due_date, 'MMM d, yyyy') : null });
+    await downloadAgencyStatement(live.statement, { agency: me.agency_name, number: live.number, status: INVOICE_LABEL[live.status], dueDate: live.due_date ? formatLocalDate(live.due_date, 'MMM d, yyyy') : null });
   };
   return (
     <Card data-testid="agency-hours">

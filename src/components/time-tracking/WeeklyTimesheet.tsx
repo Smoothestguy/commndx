@@ -667,7 +667,7 @@ export function WeeklyTimesheet({
           toast.success("Excel file downloaded successfully");
           break;
         case "pdf":
-          exportTimeEntriesToPDF(exportData, `${filenamePrefix}-${weekLabel}`);
+          await exportTimeEntriesToPDF(exportData, `${filenamePrefix}-${weekLabel}`);
           toast.success("PDF file downloaded successfully");
           break;
         case "csv":

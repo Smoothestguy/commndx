@@ -802,12 +802,12 @@ export default function StaffingApplications() {
                       Export as Excel
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onClick={() => {
+                      onClick={async () => {
                         const selected = (filteredApplications || []).filter(
                           (app) => selectedIds.has(app.id)
                         );
                         try {
-                          exportApplicationsToPDF(selected);
+                          await exportApplicationsToPDF(selected);
                           toast.success("Exported to PDF");
                         } catch (e) {
                           toast.error("Failed to export");

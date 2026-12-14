@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import { format } from "date-fns";
 import { PDF_COLORS, PDF_MARGIN, setColor } from "./pdfHelpers";
 import type { VisitRow, VisitPerson } from "@/integrations/supabase/hooks/useFieldMode";
@@ -47,6 +47,7 @@ export async function loadImage(src: string): Promise<{ dataUrl: string; w: numb
 }
 
 export async function generateSignInSheetPDF(data: SignInSheetData) {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();

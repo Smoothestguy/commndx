@@ -5,6 +5,7 @@ import {
   useState,
   ReactNode,
   useCallback,
+  useMemo,
   useRef,
 } from "react";
 import { User, Session } from "@supabase/supabase-js";
@@ -12,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useNavigate } from "react-router-dom";
 import { isNetworkError } from "@/utils/authNetwork";
+import { clearSignedUrlCache } from "@/lib/signedUrlBatch";
 
 // Timeout wrapper for promises
 const withTimeout = <T,>(promise: Promise<T>, ms: number, message: string): Promise<T> => {
@@ -311,6 +313,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const currentUserId = user?.id;
 
     await supabase.auth.signOut();
+    clearSignedUrlCache(); // remembered photo links belong to the session that asked for them
     await logAuthEvent("sign_out", currentEmail, currentUserId, true);
     navigate("/auth");
   }, [user, navigate]);
@@ -468,21 +471,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
+  // One stable object while nothing changed, so the many components that read it do not re-render on every render here.
+  const value = useMemo(
+    () => ({ user, session, loading, signUp, signIn, signInWithGoogle, signInWithApple, signInWithMicrosoft, signInWithLovable, signOut }),
+    [user, session, loading, signUp, signIn, signInWithGoogle, signInWithApple, signInWithMicrosoft, signInWithLovable, signOut],
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        session,
-        loading,
-        signUp,
-        signIn,
-        signInWithGoogle,
-        signInWithApple,
-        signInWithMicrosoft,
-        signInWithLovable,
-        signOut,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

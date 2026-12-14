@@ -9,7 +9,7 @@ import { useBulkImportRooms, RoomScopeSummaryItem } from "@/integrations/supabas
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, Upload, FileSpreadsheet, FileImage } from "lucide-react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
 
 interface ImportRoomsDialogProps {
   open: boolean;
@@ -96,7 +96,7 @@ function detectSpecialNotes(showerSize: string): { cleanSize: string; notes: str
   return { cleanSize, notes };
 }
 
-function parseSpreadsheet(workbook: XLSX.WorkBook): ImportRoomRow[] {
+function parseSpreadsheet(XLSX: typeof import("xlsx"), workbook: XLSX.WorkBook): ImportRoomRow[] {
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rawData = XLSX.utils.sheet_to_json<any>(sheet, { header: 1, defval: '' });
 
@@ -176,8 +176,9 @@ export function ImportRoomsDialog({ open, onOpenChange, projectId, summaryItems 
 
     try {
       const buffer = await file.arrayBuffer();
+      const XLSX = await import("xlsx");
       const workbook = XLSX.read(buffer, { type: 'array' });
-      const rows = parseSpreadsheet(workbook);
+      const rows = parseSpreadsheet(XLSX, workbook);
       if (rows.length === 0) {
         toast.error('No room data found in file');
         return;

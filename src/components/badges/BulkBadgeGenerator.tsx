@@ -30,9 +30,10 @@ export const BulkBadgeGenerator = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
 
-  const { data: templates } = useBadgeTemplates();
-  const { data: defaultTemplate } = useDefaultBadgeTemplate();
-  const { data: personnelList } = usePersonnelWithRelations({ status: "active" });
+  // Nothing is fetched until the window is opened.
+  const { data: templates } = useBadgeTemplates(open);
+  const { data: defaultTemplate } = useDefaultBadgeTemplate(open);
+  const { data: personnelList } = usePersonnelWithRelations({ status: "active" }, open);
 
   // Set default template when dialog opens
   useEffect(() => {

@@ -71,7 +71,10 @@ export default defineConfig(({ mode }) => ({
             "map-libs": ["mapbox-gl"],
             "vendor": ["react", "react-dom", "react-router-dom"],
             "ui": ["@radix-ui/react-dialog", "@radix-ui/react-select", "@radix-ui/react-tabs"],
+            // Every icon shared by two pages used to become a request of its own (about 50 per staff page).
+            "icons": ["lucide-react"],
           };
+          // Do not group src/ folders here: a shared app chunk drags the data client into the public apply page.
           for (const [name, pkgs] of Object.entries(groups)) {
             if (pkgs.some((pkg) => id.includes(`/node_modules/${pkg}/`))) return name;
           }

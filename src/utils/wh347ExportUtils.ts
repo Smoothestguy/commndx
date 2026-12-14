@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import { format, addDays, startOfWeek, parseISO } from "date-fns";
 
 export interface WH347PersonnelData {
@@ -231,7 +231,8 @@ export function organizeEntriesForWH347(
 }
 
 // Generate WH-347 PDF (Portrait, matching official DOL form)
-export function generateWH347PDF(data: WH347ExportData): void {
+export async function generateWH347PDF(data: WH347ExportData): Promise<void> {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "mm",

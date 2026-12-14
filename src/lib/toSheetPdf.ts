@@ -1,8 +1,9 @@
-import {jsPDF} from 'jspdf';
+import type { jsPDF } from "jspdf";
 import {signatureImageUrl} from '@/utils/signedDocumentExport';
 import {fitSignatureInCell,stripWhiteBackground} from './signatureInk';
 import {displayClock,localTime} from './signinSheets';
 export async function downloadToSheet(input:{number:string;customerRef:string;kind:string;timezone:string;requirements:{label:string;count:number}[];entries:{personnel_id:string;role_label:string;in_at:string;out_at:string;signature_url:string}[];names:Record<string,string>}){
+  const { jsPDF } = await import("jspdf");
  const pdf=new jsPDF({unit:'pt',format:'letter'});let y=115;
  const header=()=>{pdf.setFontSize(16).text(`FRG — ${input.kind.toUpperCase()} SIGN-IN SHEET`,36,42);pdf.setFontSize(10).text(`${input.number} · Customer ref: ${input.customerRef||'—'} · ${input.timezone}`,36,62);pdf.text('Name / Role                         In / Out         Hours          Signature',36,91);};header();
  const rows=input.requirements.flatMap(r=>{const signed=input.entries.filter(e=>e.role_label.toLowerCase()===r.label.toLowerCase());return Array.from({length:Math.max(r.count,signed.length)},(_,i)=>({role:r.label,entry:signed[i]}));});

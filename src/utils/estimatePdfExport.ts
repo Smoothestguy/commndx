@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 
 const formatCurrencyForPDF = (amount: number): string => {
   return new Intl.NumberFormat("en-US", {
@@ -56,6 +56,7 @@ interface EstimateData {
 }
 
 export const generateEstimatePDF = async (estimate: EstimateData): Promise<void> => {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();

@@ -698,3 +698,15 @@
 # Notification categories (owner, Dec 14 2026)
 - [x] Category chips with unread counts, server-side filtering, address-bar view, scoped "Mark … read", Load more (50), per-category empty state, bell "Onboarding (n)" shortcut.
 - Not checked: pressing "Mark onboarding read" or Delete on real notifications (the check was read-only); "Select all" covers the rows loaded so far.
+
+# Staff app speed pass (owner, Dec 14 2026) — not published, for owner review
+- [x] 1 Spreadsheet, PDF and map tools load on first use (five target screens no longer download them).
+- [x] 2 Icons grouped into one file; screens preload at app start and on link hover/focus/touch. Shared app code was not grouped (it made the public apply page heavier).
+- [x] 3 Role kept for the session; sign-in state memoized; screen code starts loading in parallel with sign-in. Data still waits for the role check.
+- [x] 4 Photo links: one request per list, remembered 55 minutes, lazy images.
+- [ ] 5 Dedupe: side panel totals and badge window no longer load on every screen. Still open: two self look-ups of the user's own rate, list columns on other screens, customers `select *` on People.
+- [ ] 6 "Load more" on People and other large lists (needs filters, counts and search moved to the server first).
+- [ ] 7 One combined request for the per-card onboarding warnings (needs a new database function; interval lengthened to 2 minutes meanwhile).
+- [ ] 8 Central refresh map done and applied to every save; tab-return refresh on. Still open: optimistic edits with rollback; live updates (conflicts with the earlier "only conversations are live" rule and needs a database change) — waits on the owner.
+- [x] 9 "New version available – tap to reload" bar.
+- [x] 10 Before/after measured in a lab browser; all tests pass.

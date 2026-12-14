@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import QRCode from "qrcode";
 import type { Json } from "@/integrations/supabase/types";
 
@@ -204,6 +204,7 @@ export const generateBadgePDF = async (
   personnel: BadgeData,
   template: BadgeTemplate
 ): Promise<void> => {
+  const { jsPDF } = await import("jspdf");
   const badgeWidth = 3.375;
   const badgeHeight = 2.125;
   const headerHeight = 0.4;
@@ -464,6 +465,7 @@ export const generateBulkBadgePDF = async (
   personnelList: BadgeData[],
   template: BadgeTemplate
 ): Promise<void> => {
+  const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({
     orientation: "portrait",
     unit: "in",

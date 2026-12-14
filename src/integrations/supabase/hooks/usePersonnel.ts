@@ -113,9 +113,10 @@ export const useAssignPersonnelToVendor = () => {
 export const usePersonnelWithRelations = (filters?: {
   status?: string;
   search?: string;
-}) => {
+}, enabled = true) => {
   return useQuery({
     queryKey: ["personnel-with-relations", filters],
+    enabled,
     queryFn: async () => {
       let query = supabase
         .from("personnel")

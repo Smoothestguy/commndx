@@ -50,7 +50,7 @@ export function TrackerWeeks({ weeks, onOpen, openLabel }: { weeks: TrackerWeek[
 export function InvoiceTracker({ invoices, weeks, side, actions, agencyName }: { invoices: TrackerInvoice[]; weeks: TrackerWeek[]; side: 'agency' | 'staff'; actions?: (inv: TrackerInvoice) => ReactNode; agencyName: string }) {
   const download = async (i: TrackerInvoice) => {
     const { downloadAgencyStatement } = await import('@/utils/agencyStatementPdf');
-    downloadAgencyStatement(i.statement, { agency: agencyName, number: i.number, status: [INVOICE_LABEL[i.status], payStatus(i) ? PAY_LABEL[payStatus(i)!] : null].filter(Boolean).join(', '), site: i.location_name, project: i.project_name,
+    await downloadAgencyStatement(i.statement, { agency: agencyName, number: i.number, status: [INVOICE_LABEL[i.status], payStatus(i) ? PAY_LABEL[payStatus(i)!] : null].filter(Boolean).join(', '), site: i.location_name, project: i.project_name,
       invoiceDate: formatLocalDate(i.invoice_date, 'MMM d, yyyy'), dueDate: formatLocalDate(i.due_date, 'MMM d, yyyy'), netDays: i.net_days, paid: i.status === 'approved' ? Number(i.paid_amount) : null, balance: i.status === 'approved' ? Number(i.balance) : null });
   };
   const [params, setParams] = useSearchParams();

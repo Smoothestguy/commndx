@@ -1,6 +1,6 @@
 import { format } from "date-fns";
-import jsPDF from "jspdf";
-import ExcelJS from "exceljs";
+import type { jsPDF } from "jspdf";
+import type ExcelJS from "exceljs";
 import type { Application } from "@/integrations/supabase/hooks/useStaffingApplications";
 import type { ApplicationFormTemplate, FormField } from "@/integrations/supabase/hooks/useApplicationFormTemplates";
 
@@ -253,6 +253,7 @@ export async function exportApplicationsToExcel(
   templates: ApplicationFormTemplate[],
   filename = "applications"
 ): Promise<void> {
+  const ExcelJS = (await import("exceljs")).default;
   if (applications.length === 0) {
     throw new Error("No applications to export");
   }
@@ -418,11 +419,12 @@ export async function exportApplicationsToExcel(
   URL.revokeObjectURL(url);
 }
 
-export function exportApplicationsToPDF(
+export async function exportApplicationsToPDF(
   applications: Application[], 
   templates: ApplicationFormTemplate[] = [],
   filename = "applications"
-): void {
+): Promise<void> {
+  const { jsPDF } = await import("jspdf");
   if (applications.length === 0) {
     throw new Error("No applications to export");
   }

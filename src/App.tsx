@@ -200,6 +200,9 @@ const ApplicationFormBuilder = lazy(() => import("./pages/ApplicationFormBuilder
 const PersonnelOnboarding = lazy(() => import("./pages/PersonnelOnboarding"));
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ConnectionBar } from "./components/ConnectionBar";
+import { NewVersionBar } from "./components/NewVersionBar";
+import { installEntityInvalidation } from "@/lib/queryInvalidation";
+import { installLinkPreload, preloadRoute } from "@/lib/routePreload";
 const OnboardingComplete = lazy(() => import("./pages/OnboardingComplete"));
 const AdminNotifications = lazy(() => import("./pages/AdminNotifications"));
 const SessionHistory = lazy(() => import("./pages/SessionHistory"));
@@ -215,8 +218,14 @@ const VendorOnboarding = lazy(() => import("./pages/VendorOnboarding"));
 const VendorOnboardingComplete = lazy(() => import("./pages/VendorOnboardingComplete"));
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
+  // Coming back to the tab refreshes what is on screen if it is older than 30 seconds; timers stay paused while the tab is hidden.
+  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true, refetchIntervalInBackground: false } },
 });
+// Every save refreshes all lists that show the same kind of record (see src/lib/queryInvalidation.ts).
+installEntityInvalidation(queryClient);
+// Start downloading the screen being opened now, in parallel with sign-in, instead of after the role check;
+// then any staff link that is hovered, focused or touched preloads its screen.
+if (typeof window !== "undefined") { preloadRoute(window.location.pathname); installLinkPreload(); }
 // Rarely-changing lookups: reuse for 5 minutes; mutations still invalidate them.
 for (const key of ["customers", "vendors", "projects", "products", "expense-categories"]) {
   queryClient.setQueryDefaults([key], { staleTime: 5 * 60_000 });
@@ -268,6 +277,7 @@ const App = () => {
                   <MessageDrawerProvider>
                   <RateCrewHost />
                   <ConnectionBar />
+                  <NewVersionBar />
                   <RouteErrorBoundary><Suspense fallback={<RouteSkeleton />}><Routes>
                     <Route path="/auth" element={<Auth />} />
                     <Route path="/auth/callback" element={<AuthCallback />} />

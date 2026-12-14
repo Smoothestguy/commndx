@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { getSignedUrl } from "@/utils/signedUrlUtils";
+import { getPathFromUrl } from "@/utils/signedUrlUtils";
+import { signedDisplayUrl } from "@/lib/signedUrlBatch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useOptimizedPhoto } from '@/hooks/useOptimizedPhoto';
@@ -44,7 +45,8 @@ export function SecureImage({
     setLoading(true);
     setImageError(false);
     
-    getSignedUrl(optimized.bucket ?? bucket, imagePath)
+    // Batched with every other picture asked for in the same moment, and remembered for the session.
+    signedDisplayUrl(optimized.bucket ?? bucket, getPathFromUrl(imagePath, optimized.bucket ?? bucket))
       .then((signedUrl) => {
         if (!cancelled) {
           setUrl(signedUrl);
@@ -87,6 +89,8 @@ export function SecureImage({
     <img 
       src={url} 
       alt={alt} 
+      loading="lazy"
+      decoding="async"
       className={className}
       onLoad={handleLoad}
       onError={handleError}

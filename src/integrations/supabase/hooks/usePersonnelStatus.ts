@@ -32,7 +32,7 @@ export function useAllCurrentStatuses() {
     queryKey: ALL_KEY,
     staleTime: 30_000,
     queryFn: async () => {
-      const { data, error } = await db.from("personnel_current_status").select("*").limit(10000);
+      const { data, error } = await db.from("personnel_current_status").select("personnel_id,first_name,last_name,status,project_id,project_name,effective_at,note,set_by").limit(10000);
       if (error) throw error;
       const map: Record<string, CurrentStatus> = {};
       for (const r of data ?? []) if (r.personnel_id) map[r.personnel_id] = r as CurrentStatus;

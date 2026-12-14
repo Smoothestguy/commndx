@@ -1,5 +1,5 @@
 // PDF Generator for 1099-NEC forms - v2
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import type { PDFDocument, StandardFonts } from "pdf-lib";
 
 export interface Form1099NECData {
   year: string;
@@ -84,6 +84,7 @@ function fillFormCopy(
 }
 
 export async function generate1099NECPDF(formData: Form1099NECData): Promise<Blob> {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
   const templateUrl = "/forms/1099-nec-fillable.pdf";
   const existingPdfBytes = await fetch(templateUrl).then(function(res) {
     return res.arrayBuffer();

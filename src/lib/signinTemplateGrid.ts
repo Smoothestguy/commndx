@@ -1,10 +1,11 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import type { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 
 /** Remove the spreadsheet-export grid, not the intentionally ruled table.
  * Recognize the legacy letter template's drawing geometry and translucent
  * grid group. Never rewrite storage originals or unrelated customer PDFs.
  */
 export async function cleanSigninTemplateGrid(original: ArrayBuffer): Promise<Uint8Array> {
+  const { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } = await import("pdf-lib");
   const pdf = await PDFDocument.load(original);
   let changed = false;
   for (const page of pdf.getPages()) {

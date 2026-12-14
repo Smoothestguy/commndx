@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from "jspdf";
 import { format } from 'date-fns';
 
 export interface ICAFormData {
@@ -8,7 +8,8 @@ export interface ICAFormData {
   signedAt?: string | null;
 }
 
-export function generateICA(data: ICAFormData): jsPDF {
+export async function generateICA(data: ICAFormData): Promise<jsPDF> {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'pt',
@@ -221,8 +222,8 @@ export function generateICA(data: ICAFormData): jsPDF {
   return doc;
 }
 
-export function downloadICAForm(data: ICAFormData): void {
-  const doc = generateICA(data);
+export async function downloadICAForm(data: ICAFormData): Promise<void> {
+  const doc = await generateICA(data);
   const fileName = `Independent_Contractor_Agreement_${data.contractorName?.replace(/\s+/g, '_') || 'Form'}.pdf`;
   doc.save(fileName);
 }

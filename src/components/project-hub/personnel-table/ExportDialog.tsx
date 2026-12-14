@@ -94,7 +94,7 @@ export function ExportDialog({
       if (format === "csv") {
         exportPersonnelToCSV(exportData, visibleColumns, filename, isAdmin);
       } else {
-        exportPersonnelToXLSX(exportData, visibleColumns, filename, isAdmin);
+        await exportPersonnelToXLSX(exportData, visibleColumns, filename, isAdmin);
       }
 
       // Log the export action

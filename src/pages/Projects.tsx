@@ -15,7 +15,6 @@ import { StatusPill, EnhancedDataTable, EnhancedColumn } from "@/components/shar
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Plus, Loader2, Users as UsersIcon, User, Archive, ArchiveRestore, X, Download } from "lucide-react";
-import * as XLSX from "xlsx";
 import { ProjectContextMenu, ProjectRowActionsMenu, ProjectMenuItems } from "@/components/projects/ProjectContextMenu";
 import { SearchInput } from "@/components/ui/search-input";
 import { PullToRefreshWrapper } from "@/components/shared/PullToRefreshWrapper";
@@ -179,7 +178,7 @@ const Projects = () => {
   const isStale = (p: Project) =>
     activeTab === "active" && !!p.updated_at && new Date(p.updated_at).getTime() < staleThreshold;
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const rows = filteredProjects.map((p) => ({
       Name: p.name,
       Type: types.data?.find(t=>t.id===p.type_id)?.code || '',
@@ -193,6 +192,7 @@ const Projects = () => {
       State: p.state || "",
       "Crew Count": assignmentCounts?.[p.id] ?? 0,
     }));
+    const XLSX = await import("xlsx");
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Projects");

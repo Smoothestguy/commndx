@@ -198,7 +198,7 @@ const PurchaseOrderDetail = () => {
       contact_email: project.poc_email,
     } : undefined;
     
-    generatePurchaseOrderPDF(purchaseOrder, addendums, projectInfo);
+    void generatePurchaseOrderPDF(purchaseOrder, addendums, projectInfo);
   };
 
   const handleDownloadWorkOrder = async () => {

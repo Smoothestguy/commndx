@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import { InvoiceWithLineItems } from "@/integrations/supabase/hooks/useInvoices";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -68,6 +68,7 @@ export const generateInvoicePDF = async (
   invoice: InvoiceWithLineItems,
   companyInfo?: CompanyInfo | null
 ): Promise<void> => {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   const company = companyInfo || getDefaultCompanyInfo();

@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import { format } from "date-fns";
 import { formatCurrencyForPDF, PDF_MARGIN, PDF_COLORS, setColor } from "./pdfHelpers";
 
@@ -60,7 +60,8 @@ interface ProjectReportData {
   overallCompletion: number;
 }
 
-export const generateProjectReportPDF = (data: ProjectReportData) => {
+export const generateProjectReportPDF = async (data: ProjectReportData) => {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
   let yPos = 20;
   const pageWidth = doc.internal.pageSize.getWidth();

@@ -44,7 +44,8 @@ export const readCachedNavRole = (userId?: string | null): AppRole | null => {
 };
 
 type Wrapped = { value: unknown; timedOut: boolean; error: unknown | null };
-const ROLE_LOOKUP_TTL_MS = 30_000;
+// Kept for the whole signed-in session: asked once, forgotten on sign-out, on a failed lookup and on Retry.
+const ROLE_LOOKUP_TTL_MS = Number.POSITIVE_INFINITY;
 const roleLookups = new Map<string, { at: number; promise: Promise<[Wrapped, Wrapped, Wrapped]> }>();
 /**
  * The three role lookups, shared by every component that asks within a short window. A list that renders one
@@ -143,6 +144,7 @@ function setRoleUser(userId: string | null) {
   generation++;
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
   attempt = 0;
+  roleLookups.clear();
   if (!userId) { emit(SIGNED_OUT); return; }
   emit({ ...IDLE, userId });
   void load(userId);

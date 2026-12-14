@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
 import type { PersonnelProjectAssignment, PersonnelWithAssignment, RateBracketInfo } from "@/integrations/supabase/hooks/usePersonnelProjectAssignments";
 
 export interface PersonnelAssignmentExportRow {
@@ -104,11 +104,12 @@ export function exportToCSV(
   URL.revokeObjectURL(url);
 }
 
-export function exportToXLSX(
+export async function exportToXLSX(
   data: PersonnelAssignmentExportRow[],
   columns: ExportColumn[],
   filename: string
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const visibleColumns = columns.filter((c) => c.visible);
   const headers = visibleColumns.map((c) => c.label);
 
@@ -146,11 +147,11 @@ export interface ExportOptions {
   selectedIds?: string[];
 }
 
-export function performExport(
+export async function performExport(
   allData: PersonnelAssignmentExportRow[],
   options: ExportOptions,
   filename: string
-): void {
+): Promise<void> {
   let dataToExport = allData;
 
   if (options.scope === "selected" && options.selectedIds?.length) {
@@ -163,6 +164,6 @@ export function performExport(
   if (options.format === "csv") {
     exportToCSV(dataToExport, options.columns, fullFilename);
   } else {
-    exportToXLSX(dataToExport, options.columns, fullFilename);
+    await exportToXLSX(dataToExport, options.columns, fullFilename);
   }
 }

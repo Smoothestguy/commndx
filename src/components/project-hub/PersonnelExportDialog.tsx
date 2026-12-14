@@ -81,7 +81,7 @@ export function PersonnelExportDialog({
 
     const exportData = assignments.map(transformAssignmentToExportRow);
 
-    performExport(
+    void performExport(
       exportData,
       {
         format,

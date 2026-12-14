@@ -1,5 +1,5 @@
 // PDF Generator for W-9 forms - v2
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import type { PDFDocument, StandardFonts } from "pdf-lib";
 
 export interface W9PDFFormData {
   name: string;
@@ -32,6 +32,7 @@ function safeSetTextField(
 }
 
 export async function generateW9PDF(formData: W9PDFFormData): Promise<Blob> {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
   const templateUrl = "/forms/w9-fillable.pdf";
   const existingPdfBytes = await fetch(templateUrl).then(function(res) {
     return res.arrayBuffer();

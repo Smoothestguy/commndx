@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from "jspdf";
 import { formatLocalDate } from './dateUtils';
 import { formatChanges, formatTotals, kindLabel, type HistoryRow } from './taskOrderHistory';
 
@@ -11,7 +11,8 @@ export const historyCells = (r: HistoryRow) => [r.customer_ref ? `${r.number}\nC
 const HEADERS = ['TO #', 'Kind', 'Effective', 'Changes', 'Resulting totals', 'Entered by'];
 
 const ascii = (t: string) => t.replace(/−/g, '-').replace(/→/g, '->').replace(/—/g, '-');
-export function printTaskOrderHistory(header: HistoryHeader, rows: HistoryRow[], fileBase: string) {
+export async function printTaskOrderHistory(header: HistoryHeader, rows: HistoryRow[], fileBase: string) {
+  const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
   const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 36;
   let y = M;

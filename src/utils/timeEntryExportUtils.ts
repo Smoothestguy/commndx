@@ -1,6 +1,6 @@
 import { format, startOfWeek, endOfWeek } from "date-fns";
-import jsPDF from "jspdf";
-import ExcelJS from "exceljs";
+import type { jsPDF } from "jspdf";
+import type ExcelJS from "exceljs";
 import type { TimeEntryWithDetails } from "@/integrations/supabase/hooks/useTimeEntries";
 import { FF_PAYROLL, isFfPayroll, splitByPayType } from "@/lib/payType";
 
@@ -351,6 +351,7 @@ export async function exportTimeEntriesToExcel(
   data: TimeEntryExportData,
   filename = "time-entries"
 ): Promise<void> {
+  const ExcelJS = (await import("exceljs")).default;
   const { 
     entries, 
     overtimeMultiplier = 1.5,
@@ -445,10 +446,11 @@ export async function exportTimeEntriesToExcel(
 }
 
 // Export to PDF
-export function exportTimeEntriesToPDF(
+export async function exportTimeEntriesToPDF(
   data: TimeEntryExportData,
   filename = "time-entries"
-): void {
+): Promise<void> {
+  const { jsPDF } = await import("jspdf");
   const { 
     entries, 
     weekStart, 

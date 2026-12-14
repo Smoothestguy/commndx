@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import { PurchaseOrderWithLineItems } from "@/integrations/supabase/hooks/usePurchaseOrders";
 
 const formatCurrencyForPDF = (amount: number): string => {
@@ -28,11 +28,12 @@ export interface ProjectInfoForPDF {
   contact_email?: string | null;
 }
 
-export const generatePurchaseOrderPDF = (
+export const generatePurchaseOrderPDF = async (
   purchaseOrder: PurchaseOrderWithLineItems,
   addendums?: POAddendum[],
   projectInfo?: ProjectInfoForPDF
 ) => {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.width;
   

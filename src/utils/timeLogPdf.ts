@@ -1,4 +1,4 @@
-import jsPDF from "jspdf";
+import type { jsPDF } from "jspdf";
 import { format } from "date-fns";
 import { PDF_COLORS, PDF_MARGIN, setColor } from "./pdfHelpers";
 import { loadImage } from "./signInSheetPdf";
@@ -6,6 +6,7 @@ import type { TrailRow } from "@/integrations/supabase/hooks/useFieldMode";
 
 /** Per-person time log from personnel_location_trail rows (one person, one window). */
 export async function generateTimeLogPDF(d: { personName: string; projectName: string; from: string; to: string; rows: TrailRow[] }) {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();

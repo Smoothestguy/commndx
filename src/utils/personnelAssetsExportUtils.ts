@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
 import type { PersonnelWithAssets } from "@/integrations/supabase/hooks/usePersonnelWithAssets";
 import { format } from "date-fns";
 
@@ -29,10 +29,11 @@ const REASON_LABELS: Record<string, string> = {
  * Sheet 1: Assigned Personnel (summary)
  * Sheet 2: Personnel Assets (detailed)
  */
-export function exportPersonnelWithAssetsToXLSX(
+export async function exportPersonnelWithAssetsToXLSX(
   data: PersonnelWithAssetsExtended[],
   options: ExportOptions
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const workbook = XLSX.utils.book_new();
   
   // ============ Sheet 1: Assigned Personnel (Summary) ============

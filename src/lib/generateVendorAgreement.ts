@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from "jspdf";
 import { format } from 'date-fns';
 
 export interface VendorAgreementData {
@@ -9,7 +9,8 @@ export interface VendorAgreementData {
   signedAt?: string | null;
 }
 
-export function generateVendorAgreement(data: VendorAgreementData): jsPDF {
+export async function generateVendorAgreement(data: VendorAgreementData): Promise<jsPDF> {
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'pt',
@@ -203,8 +204,8 @@ export function generateVendorAgreement(data: VendorAgreementData): jsPDF {
   return doc;
 }
 
-export function downloadVendorAgreement(data: VendorAgreementData): void {
-  const doc = generateVendorAgreement(data);
+export async function downloadVendorAgreement(data: VendorAgreementData): Promise<void> {
+  const doc = await generateVendorAgreement(data);
   const fileName = `Vendor_Agreement_${data.vendorName?.replace(/\s+/g, '_') || 'Form'}.pdf`;
   doc.save(fileName);
 }

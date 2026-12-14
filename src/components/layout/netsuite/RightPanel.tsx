@@ -128,6 +128,7 @@ export function RightPanel({ collapsed, onToggleCollapse, backgroundColor, textC
   // Fetch summary stats
   const { data: invoiceStats } = useQuery({
     queryKey: ["invoice-stats-panel"],
+    enabled: !collapsed, // the closed panel shows no numbers
     queryFn: async () => {
       const { data, error } = await supabase
         .from("invoices")
@@ -145,6 +146,7 @@ export function RightPanel({ collapsed, onToggleCollapse, backgroundColor, textC
 
   const { data: projectStats } = useQuery({
     queryKey: ["project-stats-panel"],
+    enabled: !collapsed, // the closed panel shows no numbers
     queryFn: async () => {
       const { data, error } = await supabase
         .from("projects")
@@ -162,6 +164,7 @@ export function RightPanel({ collapsed, onToggleCollapse, backgroundColor, textC
 
   const { data: personnelStats } = useQuery({
     queryKey: ["personnel-stats-panel"],
+    enabled: !collapsed, // the closed panel shows no numbers
     queryFn: async () => {
       const { data, error } = await supabase
         .from("personnel")
