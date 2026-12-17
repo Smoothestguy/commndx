@@ -201,6 +201,7 @@ const ApplicationFormBuilder = lazy(() => import("./pages/ApplicationFormBuilder
 const PersonnelOnboarding = lazy(() => import("./pages/PersonnelOnboarding"));
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ConnectionBar } from "./components/ConnectionBar";
+import { queryRetry } from "./lib/connectionState";
 import { NewVersionBar } from "./components/NewVersionBar";
 import { installEntityInvalidation } from "@/lib/queryInvalidation";
 import { installLinkPreload, preloadRoute } from "@/lib/routePreload";
@@ -219,8 +220,9 @@ const VendorOnboarding = lazy(() => import("./pages/VendorOnboarding"));
 const VendorOnboardingComplete = lazy(() => import("./pages/VendorOnboardingComplete"));
 
 const queryClient = new QueryClient({
+  // A missing record ("no rows") is a final answer and is never asked for again; real failures keep the normal retries.
   // Coming back to the tab refreshes what is on screen if it is older than 30 seconds; timers stay paused while the tab is hidden.
-  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true, refetchIntervalInBackground: false } },
+  defaultOptions: { queries: { retry: queryRetry, staleTime: 30_000, refetchOnWindowFocus: true, refetchIntervalInBackground: false } },
 });
 // Every save refreshes all lists that show the same kind of record (see src/lib/queryInvalidation.ts).
 installEntityInvalidation(queryClient);
