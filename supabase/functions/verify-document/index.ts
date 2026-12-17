@@ -8,6 +8,28 @@ const corsHeaders = {
 const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
 
 import { normalizeAnswer, parseAnswer, type VerificationResult } from "./parse.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { clientIp, staffExempt } from "../_shared/attemptLimits.ts";
+
+const unavailable = () =>
+  new Response(JSON.stringify({ unavailable: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+/** Signed-out workers use this check, so it stays open, but counted: a limit per network address and one for the
+ *  whole day (numbers in the `document_check_limits` setting). Signed-in office staff are not counted. Over a
+ *  limit, or if the count itself fails, the answer is "unavailable": the page saves the document as "Not checked"
+ *  and the worker carries on. */
+async function checkAllowed(req: Request): Promise<boolean> {
+  try {
+    if (await staffExempt(req)) return true;
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    const { data, error } = await db.rpc('document_check_allowed', { p_ip: clientIp(req) });
+    if (error) console.error('Document check limit could not be read:', error.message);
+    return !error && data === true;
+  } catch {
+    console.error('Document check limit failed');
+    return false;
+  }
+}
 
 const READABILITY_RULES = (fields: string) => `
 READABILITY (answer strictly from what a person could read in THIS image):
@@ -136,6 +158,11 @@ serve(async (req) => {
       );
     }
 
+    if (!(await checkAllowed(req))) {
+      console.log('Document check skipped: over the limit or limit unavailable');
+      return unavailable();
+    }
+
     // Extract last 4 digits of expected SSN for cross-verification
     const ssnDigits = typeof expectedSSN === 'string' ? expectedSSN.replace(/\D/g, '') : '';
     const expectedSSNLast4 = ssnDigits.length >= 4 ? ssnDigits.slice(-4) : undefined;
@@ -181,8 +208,8 @@ serve(async (req) => {
       const response = await ask();
 
       if (!response.ok) {
-        const errorText = await response.text();
-        console.error('AI API error:', response.status, errorText);
+        await response.text().catch(() => '');
+        console.error('AI API error:', response.status);
 
         if (response.status === 429) {
           return new Response(
@@ -210,10 +237,7 @@ serve(async (req) => {
     }
 
     if (!result) {
-      return new Response(
-        JSON.stringify({ unavailable: true }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return unavailable();
     }
 
     console.log(`Verification done: verified=${result.verified} type=${result.documentType} confidence=${result.confidence}`);

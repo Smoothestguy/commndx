@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { PDFDocument } from "https://esm.sh/pdf-lib@1.17.1";
+import { requireCaller, MANAGER_ROLES } from '../_shared/requireCaller.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -59,10 +60,9 @@ function setTextField(
       try {
         const field = form.getTextField(name);
         field.setText(value || "");
-        console.log(`Set field ${name} = "${value?.substring(0, 30)}..."`);
         return true;
       } catch (e) {
-        console.log(`Field ${name} exists but failed to set:`, e);
+        console.log("A text field could not be set:", e instanceof Error ? e.message : "error");
       }
     }
     // Try partial match (case-insensitive)
@@ -73,10 +73,9 @@ function setTextField(
       try {
         const field = form.getTextField(match);
         field.setText(value || "");
-        console.log(`Set field ${match} (matched from ${name}) = "${value?.substring(0, 30)}..."`);
         return true;
       } catch (e) {
-        console.log(`Field ${match} exists but failed to set:`, e);
+        console.log("A text field could not be set:", e instanceof Error ? e.message : "error");
       }
     }
   }
@@ -198,8 +197,6 @@ function fillWH347Page(
   for (let i = 0; i < employees.length; i++) {
     const emp = employees[i];
     const rowNum = i + 1; // Row number on THIS page (1-8)
-    
-    console.log(`\n--- Row ${rowNum}: ${emp.name} ---`);
 
     // Combined Name/Address/SSN field (nameAddrSSN1, nameAddrSSN2, etc.)
     const ssnMasked = emp.ssnLastFour ? `XXX-XX-${emp.ssnLastFour}` : "";
@@ -381,6 +378,9 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  const caller = await requireCaller(req, MANAGER_ROLES);
+  if (caller instanceof Response) return caller;
+
   try {
     const { formData } = (await req.json()) as { formData: WH347FormData };
 
@@ -430,7 +430,6 @@ serve(async (req) => {
       const form = pdfDoc.getForm();
       const fields = form.getFields();
       const allFieldNames = fields.map((f) => f.getName());
-      console.log("Available PDF fields:", JSON.stringify(allFieldNames, null, 2));
 
       fillWH347Page(form, allFieldNames, formData, formData.employees.slice(0, EMPLOYEES_PER_PAGE), 1, 1);
       form.flatten();
@@ -462,10 +461,6 @@ serve(async (req) => {
         const form = pagePdfDoc.getForm();
         const fields = form.getFields();
         const allFieldNames = fields.map((f) => f.getName());
-        
-        if (page === 1) {
-          console.log("Available PDF fields:", JSON.stringify(allFieldNames, null, 2));
-        }
         
         fillWH347Page(form, allFieldNames, formData, pageEmployees, page, totalPages);
         form.flatten();

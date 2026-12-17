@@ -14,6 +14,18 @@ interface ResendLinkRequest {
   email: string;
 }
 
+/** One staff notice per email address per hour for a request that leads nowhere (unknown email or onboarding
+ *  already finished), so repeated requests cannot flood the notifications. If the check fails, no notice is written. */
+// deno-lint-ignore no-explicit-any
+async function noticeOnce(db: any, email: string): Promise<boolean> {
+  try {
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email)));
+    const hash = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const { data, error } = await db.rpc("attempt_once", { p_action: "resend_link_notice", p_subject: `email:${hash}`, p_minutes: 60 });
+    return !error && data === true;
+  } catch { return false; }
+}
+
 const handler = async (req: Request): Promise<Response> => {
   // Handle CORS preflight requests
   if (req.method === "OPTIONS") {
@@ -47,8 +59,8 @@ const handler = async (req: Request): Promise<Response> => {
 
     if (personnelError || !personnel) {
       console.log("[Resend Onboarding] No personnel found for email:", normalizedEmail);
-      // Log failed attempt
-      await supabase.from("admin_notifications").insert({
+      // Log failed attempt (at most one notice per email per hour)
+      if (await noticeOnce(supabase, normalizedEmail)) await supabase.from("admin_notifications").insert({
         notification_type: "onboarding_link_request_failed",
         title: "Onboarding Link Request - Not Found",
         message: `Someone requested a new onboarding link for ${normalizedEmail} but no personnel record was found.`,
@@ -69,7 +81,7 @@ const handler = async (req: Request): Promise<Response> => {
     // Check if onboarding is already completed
     if (personnel.onboarding_status === "completed") {
       console.log("[Resend Onboarding] Onboarding already completed for:", normalizedEmail);
-      await supabase.from("admin_notifications").insert({
+      if (await noticeOnce(supabase, normalizedEmail)) await supabase.from("admin_notifications").insert({
         notification_type: "onboarding_link_request_completed",
         title: "Onboarding Link Request - Already Complete",
         message: `${personnel.first_name} ${personnel.last_name} (${normalizedEmail}) requested a new link but onboarding is already completed.`,

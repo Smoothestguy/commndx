@@ -18267,6 +18267,10 @@ export type Database = {
         Args: { p_ip: string; p_subjects: string[] }
         Returns: number
       }
+      attempt_once: {
+        Args: { p_action: string; p_minutes: number; p_subject: string }
+        Returns: boolean
+      }
       attempt_open: {
         Args: {
           p_contact?: string
@@ -18651,6 +18655,7 @@ export type Database = {
         Args: { p_ids: string[]; p_reason?: string }
         Returns: undefined
       }
+      document_check_allowed: { Args: { p_ip: string }; Returns: boolean }
       edit_application_by_token: {
         Args: { p_answers: Json; p_applicant: Json; p_token: string }
         Returns: Json
