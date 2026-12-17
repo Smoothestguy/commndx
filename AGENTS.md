@@ -44,4 +44,3 @@
 
 - Location tabs: Task orders, Crew (one day grid, inline times via existing savers), Lodging, Assets, Documents (sheets, uploads, service logs if any); legacy ?tab redirects.
 - RLS auth checks use (SELECT ...) initplans.
-- "No rows" (PGRST116) is a final answer: QueryClient defaults never retry it and ConnectionBar neither counts nor refetches it (rules in `src/lib/connectionState.ts`). Why: missing records looped on "Loading".
